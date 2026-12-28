@@ -1,0 +1,15 @@
+{
+  "id": "diguo-balance-siphon",
+  "version": 1,
+  "name": "Diguo Balance Siphon",
+  "brand": "Diguo",
+  "type": "brewer",
+  "category": "siphon",
+  "details": "Belgian balance (vacuum) brewer, 500 ml, with a cloth filter. Its grind sits with pour-over, like other siphons.",
+  "defaultMethod": "pourover",
+  "filterFits": [
+    {
+      "fit": "siphon"
+    }
+  ]
+}

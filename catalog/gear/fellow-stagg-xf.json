@@ -1,11 +1,16 @@
 {
   "id": "fellow-stagg-xf",
-  "version": 1,
+  "version": 2,
   "name": "Fellow Stagg [XF]",
   "brand": "Fellow",
   "type": "brewer",
   "coffeejsonId": "fellow-stagg-xf",
   "category": "cone-dripper",
   "details": "Larger double-walled dripper.",
-  "defaultMethod": "pourover"
+  "defaultMethod": "pourover",
+  "filterFits": [
+    {
+      "fit": "stagg-xf"
+    }
+  ]
 }

@@ -1,0 +1,29 @@
+{
+  "id": "normcore-puck-screen",
+  "version": 1,
+  "name": "Normcore Puck Screen",
+  "brand": "Normcore",
+  "material": "metal",
+  "details": "316 stainless steel, 1.7 mm thick; sits on top of the coffee.",
+  "sizes": [
+    {
+      "label": "58.5 mm",
+      "fits": [
+        "espresso-58"
+      ]
+    },
+    {
+      "label": "53.3 mm",
+      "fits": [
+        "espresso-54"
+      ]
+    },
+    {
+      "label": "51 mm",
+      "fits": [
+        "espresso-51"
+      ]
+    }
+  ],
+  "source": "https://www.normcorewares.com/products/normcore-espresso-puck-screen-316-stainless-steel"
+}

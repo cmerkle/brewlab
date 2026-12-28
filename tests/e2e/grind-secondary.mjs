@@ -21,6 +21,7 @@ const withoutGrinder = await blank.json();
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ ...devices["iPhone 13"] });
 const page = await ctx.newPage();
+page.on("dialog", (d) => d.accept()); // leaving a form with something in it asks
 try {
   await page.goto(`${base}/#/brew/recipes`);
   const blankCard = page.getByTestId(`recipe-${withoutGrinder.id}`);
@@ -53,9 +54,9 @@ try {
   assert.equal(await page.locator("#lg-grind-secondary").inputValue(), "F");
   console.log("Secondary settings follow their grinder and survive active-brew recovery.");
   await page.evaluate(() => localStorage.removeItem("brewlab.activeBrew"));
-  await page.goto(`${base}/#/brew/gear`);
+  await page.goto(`${base}/#/brew/gear/grinders`);
   await page.getByTestId(`gear-${grinders[0].id}`).getByRole("button", { name: "Edit" }).click();
-  assert.equal(await page.getByRole("checkbox", { name: "This grinder has a separate secondary adjustment" }).isChecked(), true);
+  assert.equal(await page.getByRole("switch", { name: "This grinder has a separate secondary adjustment" }).isChecked(), true);
   assert.equal(await page.locator("#ge-secondary-label").inputValue(), "Micro setting");
   console.log("The grinder editor exposes the configured adjustment name.");
   await page.getByRole("button", { name: "Back", exact: true }).click();

@@ -1,6 +1,13 @@
 // Dialing in (the coffee page's card): the best cup and its settings, what changed from one cup to the next, and the
 // cups on the compass (the dial-in scales). Pure functions over a coffee's brews; the card is src/web/brew/DialIn.tsx.
 
+import { filtersKey, filtersWords, sameFilters, type FiltersUsed } from "./coffeefilter.js";
+import { bladeWords } from "./blade.js";
+import type { Step } from "./brew.js";
+import { stepParts } from "./grind.js";
+import { groundWith, preGroundWords, PRE_GROUND } from "./grindsize.js";
+import { basketOf, basketWords, pulseCount, pulsesLogged, type AidenProfile } from "./aiden.js";
+
 export interface DialBrew {
   id: number;
   brewedAt: string;
@@ -11,23 +18,50 @@ export interface DialBrew {
   grinderId: string | null;
   grinderName: string | null;
   grindSetting: number | null;
+  /** Bought ground, and its size: no grinder or setting. */
+  preGround?: boolean;
+  grindSize?: string | null;
+  /** How long a blade grinder ran (seconds). */
+  grindTimeSec?: number | null;
   brewerName: string | null;
   recipeName: string | null;
   waterName?: string | null;
+  /** Coffee filters (null = not recorded, which counts as the same as any). */
+  filters?: FiltersUsed;
   sliders?: Record<string, number>;
   recipeId?: number | null;
   brewerId?: string | null;
   waterId?: number | null;
   totalTimeSec?: number | null;
+  steps?: readonly Step[] | null;
+  method?: string | null;
+  aidenProgram?: AidenProfile | null;
 }
+
+/** How an Aiden poured a cup, in words ("bloom, then 2 pulses"); null for a cup it didn't make. */
+export function programWords(b: Pick<DialBrew, "steps" | "aidenProgram" | "waterG" | "method">): string | null {
+  if (b.aidenProgram) return basketWords(b.aidenProgram, basketOf(b.waterG, b.method)).replace(/^./, (c) => c.toLowerCase());
+  const n = pulsesLogged(b.steps);
+  return n == null ? null : `${b.steps![0].label === "Bloom" ? "bloom, then " : ""}${n === 1 ? "one pour" : `${n} pulses`}`;
+}
+const pulsesOf = (c: DialBrew) => (c.aidenProgram ? pulseCount(c.aidenProgram, basketOf(c.waterG, c.method)) : pulsesLogged(c.steps));
+/** Whether two cups were poured differently by the Aiden, as far as both say: by their programs, else their number of pulses. */
+const programDiffers = (a: DialBrew, b: DialBrew) => {
+  if (a.aidenProgram && b.aidenProgram) return programWords(a) !== programWords(b);
+  const [x, y] = [a, b].map(pulsesOf);
+  return x != null && y != null && x !== y;
+};
 
 /** The ratio as written (1:16, 1:15.5), to a tenth. */
 export const ratioOf = (b: Pick<DialBrew, "doseG" | "waterG">): number | null => (b.doseG > 0 ? Math.round((b.waterG / b.doseG) * 10) / 10 : null);
 
 /** What makes two cups "made the same way" (gear, grind, temperature, ratio, dose, recipe, water). */
 export function settingsKey(b: DialBrew): string {
-  return [b.grinderId ?? b.grinderName ?? "", b.grindSetting ?? "", b.tempC ?? "", ratioOf(b) ?? "", b.doseG, b.recipeName ?? "", b.brewerName ?? "", b.waterName ?? ""].join("|");
+  return [preGroundWords(b) ?? b.grinderId ?? b.grinderName ?? "", b.grindSetting ?? bladeWords(b) ?? "", b.tempC ?? "", ratioOf(b) ?? "", b.doseG, b.recipeName ?? "", b.brewerName ?? "", b.waterName ?? "", pulsesOf(b) ?? ""].join("|");
 }
+
+/** Made the same way, as far as both say: a filter that isn't recorded doesn't set two cups apart. */
+const sameWay = (a: DialBrew, b: DialBrew) => settingsKey(a) === settingsKey(b) && sameFilters(a.filters, b.filters);
 
 /**
  * The best cup so far: the highest rating (the latest of equals), with how many rated cups were made the same way and
@@ -37,19 +71,23 @@ export function bestCup<T extends DialBrew>(brews: T[]): { brew: T; same: number
   const rated = brews.filter((b) => b.rating != null);
   if (!rated.length) return null;
   const brew = rated.reduce((m, b) => (b.rating! > m.rating! || (b.rating === m.rating && b.brewedAt > m.brewedAt) ? b : m));
-  const twins = rated.filter((b) => settingsKey(b) === settingsKey(brew));
+  const twins = rated.filter((b) => sameWay(b, brew));
   return { brew, same: twins.length, avg: twins.reduce((a, b) => a + b.rating!, 0) / twins.length };
 }
 
-export interface Change { field: "grinder" | "grind" | "temp" | "ratio" | "dose" | "recipe" | "brewer" | "water"; text: string }
+export interface Change { field: "grinder" | "grind" | "temp" | "ratio" | "dose" | "recipe" | "brewer" | "water" | "filter" | "program"; text: string }
 /**
  * What changed from one cup to the next, in words ("Grind 24 → 25 clicks"). `grind` formats a setting on the cup's
  * grinder and `temp` a temperature (the person's units). A different grinder is one change (its setting isn't comparable).
  */
 export function changesBetween(prev: DialBrew, cur: DialBrew, fmt: { grind: (b: DialBrew, n: number) => string; temp: (c: number) => string }): Change[] {
   const out: Change[] = [];
-  const sameGrinder = (prev.grinderId ?? prev.grinderName) === (cur.grinderId ?? cur.grinderName);
-  if (!sameGrinder) out.push({ field: "grinder", text: `Grinder → ${cur.grinderName ?? "none"}${cur.grindSetting != null ? ` at ${fmt.grind(cur, cur.grindSetting)}` : ""}` });
+  const sameGrinder = !prev.preGround && !cur.preGround && (prev.grinderId ?? prev.grinderName) === (cur.grinderId ?? cur.grinderName);
+  // Pre-ground coffee, or another size of it, in place of a grinder.
+  if (prev.preGround || cur.preGround) { if (preGroundWords(prev) !== preGroundWords(cur)) out.push({ field: "grinder", text: cur.preGround ? `Grind → ${preGroundWords(cur)!.toLowerCase()}` : `Grinder → ${cur.grinderName ?? "none"}${cur.grindSetting != null ? ` at ${fmt.grind(cur, cur.grindSetting)}` : ""}` }); }
+  else if (!sameGrinder) out.push({ field: "grinder", text: `Grinder → ${cur.grinderName ?? "none"}${cur.grindSetting != null ? ` at ${fmt.grind(cur, cur.grindSetting)}` : bladeWords(cur) ? ` (${bladeWords(cur)!.toLowerCase()})` : ""}` });
+  // A blade grinder: longer, shorter or another size.
+  else if (bladeWords(prev) != null && bladeWords(cur) != null && bladeWords(prev) !== bladeWords(cur)) out.push({ field: "grind", text: `Grind ${bladeWords(prev)!.toLowerCase()} → ${bladeWords(cur)!.toLowerCase()}` });
   // Grind and temperature count as changed only when they read differently (a dial or °F can show two values alike).
   else if (cur.grindSetting != null && prev.grindSetting != null && fmt.grind(prev, prev.grindSetting) !== fmt.grind(cur, cur.grindSetting))
     out.push({ field: "grind", text: `Grind ${fmt.grind(prev, prev.grindSetting).replace(/\s+[A-Za-z][A-Za-z ]*$/, "")} → ${fmt.grind(cur, cur.grindSetting)}` });
@@ -57,9 +95,14 @@ export function changesBetween(prev: DialBrew, cur: DialBrew, fmt: { grind: (b: 
   const ra = ratioOf(prev), rb = ratioOf(cur);
   if (ra != null && rb != null && Math.abs(ra - rb) >= 0.25) out.push({ field: "ratio", text: `Ratio 1:${ra} → 1:${rb}` });
   if (Math.abs(prev.doseG - cur.doseG) >= 0.5) out.push({ field: "dose", text: `Dose ${round1(prev.doseG)} → ${round1(cur.doseG)} g` });
+  if (programDiffers(prev, cur)) {
+    const [a, b] = [pulsesOf(prev), pulsesOf(cur)];
+    out.push({ field: "program", text: a !== b ? `Pulses ${a} → ${b}` : `Aiden pours: ${programWords(prev)} → ${programWords(cur)}` });
+  }
   if ((prev.recipeName ?? "") !== (cur.recipeName ?? "")) out.push({ field: "recipe", text: `Recipe → ${cur.recipeName ?? "none"}` });
   if ((prev.brewerName ?? "") !== (cur.brewerName ?? "")) out.push({ field: "brewer", text: `Brewer → ${cur.brewerName ?? "none"}` });
   if ((prev.waterName ?? "") !== (cur.waterName ?? "")) out.push({ field: "water", text: `Water recipe → ${cur.waterName ?? "none"}` });
+  if (!sameFilters(prev.filters, cur.filters)) out.push({ field: "filter", text: `Filter ${prev.filters!.length ? filtersWords(prev.filters) : "none"} → ${cur.filters!.length ? filtersWords(cur.filters) : "none"}` });
   return out;
 }
 const round1 = (n: number) => Math.round(n * 10) / 10;
@@ -102,10 +145,10 @@ export function settingStrip<T extends DialBrew>(brews: T[], value: (b: T) => nu
 
 /* ---------- The Settings tab: each setting against an outcome, over comparable cups ---------- */
 
-/** What a grinder's dial allows: min/max and the Ode's thirds (5, 5.1 = 5⅓, 5.2 = 5⅔). */
-export interface DialLimits { grindRanges?: { min?: number | null; max?: number | null; notation?: string | null } | null }
+/** What a grinder's dial allows: min/max and, on a dial in fractions (the Ode's thirds), its steps. */
+export interface DialLimits { grindRanges?: { min?: number | null; max?: number | null; step?: number | null; stepless?: boolean } | null }
 /**
- * Whether a setting can exist on its grinder: within the dial's min/max and, on a thirds dial, on a third (.0/.1/.2).
+ * Whether a setting can exist on its grinder: within the dial's min/max and, on a dial in fractions, on one of them.
  * A setting that can't (an Ode at 100) is left out of analysis and counted, never rewritten. Unknown grinder: true.
  */
 export function onDial(setting: number, g: DialLimits | null | undefined): boolean {
@@ -113,7 +156,8 @@ export function onDial(setting: number, g: DialLimits | null | undefined): boole
   if (!r) return true;
   if (r.min != null && setting < r.min - 1e-9) return false;
   if (r.max != null && setting > r.max + 1e-9) return false;
-  if (r.notation === "thirds") { const tenth = Math.round((setting - Math.floor(setting)) * 100) / 10; if (Math.abs(tenth - Math.round(tenth)) > 0.01 || Math.round(tenth) > 2) return false; }
+  const n = r.stepless ? null : stepParts(r.step);
+  if (n && Math.abs(Math.round(setting * n) / n - setting) >= 0.005) return false;
   return true;
 }
 
@@ -182,25 +226,26 @@ export function bestGroup(groups: { x: number; n: number; avg: number }[]): { x:
 }
 
 /** Which cups count: each field is a value to match, or null for any. */
-export interface DialFilter { brewer: string | null; grinder: string | null; recipe: string | null; water: string | null }
-export const ANY: DialFilter = { brewer: null, grinder: null, recipe: null, water: null };
+export interface DialFilter { brewer: string | null; grinder: string | null; recipe: string | null; water: string | null; /** `~key`: that filter or one not recorded (Same setup); `key`: exactly it. */ filter: string | null }
+export const ANY: DialFilter = { brewer: null, grinder: null, recipe: null, water: null, filter: null };
 /** A cup's value for each filter (ids when linked, else the name it was logged with; "" = none). */
 export const FILTER_KEYS: Record<keyof DialFilter, (b: DialBrew) => string> = {
   brewer: (b) => b.brewerId ?? b.brewerName ?? "",
-  grinder: (b) => b.grinderId ?? b.grinderName ?? "",
+  grinder: (b) => (b.preGround ? PRE_GROUND : b.grinderId ?? b.grinderName ?? ""),
   recipe: (b) => (b.recipeId != null ? `r${b.recipeId}` : b.recipeName ?? ""),
   water: (b) => (b.waterId != null ? `w${b.waterId}` : b.waterName ?? ""),
+  filter: (b) => filtersKey(b.filters) ?? "",
 };
-/** Cups like this one: the same gear (brewer and grinder); recipe and water are left open, so they can be compared (owner's choice). */
-export const comparableTo = (b: DialBrew): DialFilter => ({ brewer: FILTER_KEYS.brewer(b), grinder: FILTER_KEYS.grinder(b), recipe: null, water: null });
+/** Cups like this one: the same gear (brewer, grinder and filter, an unrecorded filter counting as the same); recipe and water are left open, so they can be compared (owner's choice). */
+export const comparableTo = (b: DialBrew): DialFilter => ({ brewer: FILTER_KEYS.brewer(b), grinder: FILTER_KEYS.grinder(b), recipe: null, water: null, filter: filtersKey(b.filters) && `~${filtersKey(b.filters)}` });
 export function applyFilter<T extends DialBrew>(brews: T[], f: DialFilter): T[] {
-  return brews.filter((b) => (Object.keys(f) as (keyof DialFilter)[]).every((k) => f[k] == null || FILTER_KEYS[k](b) === f[k]));
+  return brews.filter((b) => (Object.keys(f) as (keyof DialFilter)[]).every((k) => f[k] == null || FILTER_KEYS[k](b) === f[k] || (k === "filter" && f[k]!.startsWith("~") && ["", f[k]!.slice(1)].includes(FILTER_KEYS[k](b)))));
 }
 /** The choices for one filter among these cups: value, label, how many cups. */
 export function filterOptions(brews: DialBrew[], k: keyof DialFilter): { value: string; label: string; n: number }[] {
-  const label: Record<keyof DialFilter, (b: DialBrew) => string | null | undefined> = { brewer: (b) => b.brewerName, grinder: (b) => b.grinderName, recipe: (b) => b.recipeName, water: (b) => b.waterName };
+  const label: Record<keyof DialFilter, (b: DialBrew) => string | null | undefined> = { brewer: (b) => b.brewerName, grinder: groundWith, recipe: (b) => b.recipeName, water: (b) => b.waterName, filter: (b) => filtersWords(b.filters) };
   const m = new Map<string, { value: string; label: string; n: number }>();
-  for (const b of brews) { const v = FILTER_KEYS[k](b); const o = m.get(v) ?? { value: v, label: label[k](b) || (k === "water" ? "No water recipe" : `No ${k}`), n: 0 }; o.n++; m.set(v, o); }
+  for (const b of brews) { const v = FILTER_KEYS[k](b); const o = m.get(v) ?? { value: v, label: label[k](b) || (k === "water" ? "No water recipe" : k === "filter" ? "Filter not recorded" : `No ${k}`), n: 0 }; o.n++; m.set(v, o); }
   return [...m.values()].sort((a, b) => b.n - a.n || a.label.localeCompare(b.label));
 }
 
@@ -219,7 +264,7 @@ export interface NextCup<T extends DialBrew> {
   back: Change[];
   /** What the latest cup changed from the one before it, when that was two or more things at once. */
   multi: Change[];
-  /** The cups weighed: made like the latest (same brewer and grinder), or all when fewer than 2 of those. */
+  /** The cups weighed: made like the latest (same brewer, grinder and filter), or all when fewer than 2 of those. */
   pool: number; comparable: boolean;
 }
 /**
@@ -238,7 +283,7 @@ export function nextCup<T extends DialBrew>(brews: T[], fmt: Parameters<typeof c
   const pool = comparable ? like : rated;
   const prev = pool[pool.length - 2];
   const multi = prev ? changesBetween(prev, latest, fmt) : [];
-  const twins = (b: T) => pool.filter((x) => settingsKey(x) === settingsKey(b));
+  const twins = (b: T) => pool.filter((x) => sameWay(x, b));
   const avgOf = (xs: T[]) => xs.reduce((a, x) => a + x.rating!, 0) / xs.length;
   const best = bestCup(pool)!;
   const base = { latest, multi: multi.length >= 2 ? multi : [], pool: pool.length, comparable };
@@ -246,7 +291,7 @@ export function nextCup<T extends DialBrew>(brews: T[], fmt: Parameters<typeof c
     const t = twins(latest);
     return { ...base, kind: "repeat", target: latest, support: t.length, avg: avgOf(t), back: [] };
   }
-  if (best.brew.rating! > latest.rating! && best.brew.rating! >= good && settingsKey(best.brew) === settingsKey(latest)) {
+  if (best.brew.rating! > latest.rating! && best.brew.rating! >= good && sameWay(best.brew, latest)) {
     return { ...base, kind: "same", target: best.brew, support: best.same, avg: best.avg, back: [] };
   }
   if (best.brew.rating! > latest.rating! && best.brew.rating! >= good) {

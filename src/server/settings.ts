@@ -1,18 +1,21 @@
 // Per-instance preferences and first-run ("onboarding") state.
+import { aidenWaterProblem, DEFAULT_AIDEN_WATER, validRange } from "../shared/aidenwater.js";
 import fs from "node:fs";
 import { PRESET_IDS, HEX, DEFAULT_APPEARANCE } from "../shared/theme.js";
 import path from "node:path";
 import { z } from "zod";
 import { type DB, HOUSEHOLD_SETTING_KEYS } from "./db.js";
 import { DEFAULT_BREW_ADVICE } from "../shared/suggest.js";
-import { DEFAULT_CAFFEINE_LIMIT_MG } from "../shared/caffeine.js";
+import { DEFAULT_CAFFEINE_LIMIT_MG, DEFAULT_LARGE_BREW_G } from "../shared/caffeine.js";
 
 import { METHODS, DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE } from "../shared/grind.js";
 import { DEFAULT_TIME_NUDGE, DEFAULT_POUR_STEP_G } from "../shared/brew.js";
+import { DEFAULT_FILTER_LOW } from "../shared/coffeefilter.js";
 import { DEFAULT_TARGET_MARGIN_PCT } from "../shared/target.js";
 import { DEFAULT_FRESHNESS } from "../shared/coffee.js";
 import { PREF_SECTIONS, PREF_LISTS, newTag, type Prefs, type PrefSection, type PrefTag } from "../shared/prefs.js";
 import { CareIntervalSchema, CareTaskId, loadTasteDefaults } from "./catalog.js";
+import { currencyCode, DEFAULT_CURRENCY } from "../shared/money.js";
 import { DEFAULT_GEAR_CARE } from "../shared/care.js";
 import { DEFAULT_BREW_NEXT } from "../shared/brewnext.js";
 
@@ -29,8 +32,13 @@ const PrefTagSchema = z.object({
 const PrefListSchema = z.array(PrefTagSchema).max(150).refine((l) => new Set(l.map((t) => t.id)).size === l.length, "Two tags in one list have the same id");
 const SectionSchema = z.object({ prefer: PrefListSchema, avoid: PrefListSchema, exclude: PrefListSchema });
 const GrindPercentagesSchema = z.record(z.string().min(1).max(100), z.partialRecord(z.enum(METHODS), z.number().min(-100).max(100)));
+const AmountRanges = z.array(z.object({ from: z.number(), to: z.number(), step: z.number() }).refine(validRange, "Each range needs a start, an end and a step.")).min(1).max(10).nullable();
 export const SettingsSchema = z.object({
   dailyCaffeineLimitMg: z.number().int().positive(),
+  /** Brews with at least this much water (g) ask how much of it you drank, as does any brew several people drank; null = never asked. */
+  largeBrewG: z.number().min(1).max(5000).nullable(),
+  /** The household's currency (ISO 4217): what bag prices are in. Changing it never changes an amount. */
+  currency: z.string().refine((c) => currencyCode(c) === c, "isn't a currency code Brewlab knows"),
   tempUnit: z.enum(["C", "F"]),
   /** A coffee's elevation, shown and typed in metres or feet (stored in metres). */
   elevationUnit: z.enum(["m", "ft"]),
@@ -71,6 +79,11 @@ export const SettingsSchema = z.object({
   }),
   /** Brew timer: grams per tap of a step's − / + (what you actually poured). */
   pourStepG: z.number().min(0.1).max(50),
+  /** Coffee filters you count: say so when this many or fewer are left (0 = only when they're gone). */
+  filterLow: z.number().int().min(0).max(1000),
+  /** The water amounts a Fellow Aiden can be set to, and whether its screen is in ml or cups (src/shared/aidenwater.ts; null = the defaults). */
+  aidenWater: z.object({ units: z.enum(["ml", "cups"]), ml: AmountRanges, cups: AmountRanges, mlPerCup: z.number().min(50).max(500).nullable(), mlBatch: AmountRanges.optional(), cupsBatch: AmountRanges.optional() })
+    .superRefine((w, ctx) => { const problem = aidenWaterProblem(w); if (problem) ctx.addIssue({ code: "custom", message: problem }); }),
   /** % of a recipe's target time, either side, that still counts as on target (`againstTarget`). */
   targetMarginPct: z.number().min(0).max(50),
   /**
@@ -160,7 +173,8 @@ export const DEFAULT_SESSIONS = { minutes: 180 * 1440 } as const satisfies Setti
 export const DEFAULT_SHARING = { gear: true, stash: true, water: true, recipes: "per-recipe", insights: false, ai: false } as const satisfies Settings["sharing"];
 export const DEFAULT_SETTINGS: Settings = {
   dailyCaffeineLimitMg: DEFAULT_CAFFEINE_LIMIT_MG,
-  tempUnit: "C", elevationUnit: "m", elevationBand: null, waterUnit: "g", defaultRatio: 16, discoverEnabled: true, assistantEnabled: true, assistantWebSearch: true, assistantKeepDays: 7,
+  largeBrewG: DEFAULT_LARGE_BREW_G,
+  currency: DEFAULT_CURRENCY, tempUnit: "C", elevationUnit: "m", elevationBand: null, waterUnit: "g", defaultRatio: 16, discoverEnabled: true, assistantEnabled: true, assistantWebSearch: true, assistantKeepDays: 7,
   appearance: { ...DEFAULT_APPEARANCE },
   prefs: loadTasteDefaults().prefs, palateNotes: "", dismissedSuggestions: [], updateCheck: false, metrics: false, backupKeep: null, backupPhotos: false,
   restWindows: {},
@@ -170,7 +184,9 @@ export const DEFAULT_SETTINGS: Settings = {
   roastNudge: { ...DEFAULT_ROAST_NUDGE, shifts: {}, methods: [...DEFAULT_ROAST_NUDGE.methods] },
   timeNudge: { ...DEFAULT_TIME_NUDGE },
   pourStepG: DEFAULT_POUR_STEP_G,
+  filterLow: DEFAULT_FILTER_LOW,
   targetMarginPct: DEFAULT_TARGET_MARGIN_PCT,
+  aidenWater: { ...DEFAULT_AIDEN_WATER },
   brewAdvice: { ...DEFAULT_BREW_ADVICE },
   brewNext: { ...DEFAULT_BREW_NEXT },
   notifications: { email: false, hour: 9, when: "due" },
@@ -209,6 +225,14 @@ export function getSettings(db: DB, userId: number): Settings {
 
 /** The household-wide settings alone (no one person's). */
 export const householdSettings = (db: DB) => getSettings(db, 0);
+/** The household's settings the data can't be read right without: what prices are in, and what each person's things are shared with. */
+export const portableHousehold = (db: DB) => { const { currency, sharing } = householdSettings(db); return { currency, sharing }; };
+/** They come back with a restore, each only if it's valid (an export from before 0.26 has none). */
+export function restoreHousehold(db: DB, x: unknown): void {
+  const h = (x && typeof x === "object" ? x : {}) as Record<string, unknown>;
+  const currency = SettingsSchema.shape.currency.safeParse(h.currency), sharing = SettingsSchema.shape.sharing.safeParse(h.sharing);
+  setSettings(db, 1, { ...(currency.success ? { currency: currency.data } : {}), ...(sharing.success ? { sharing: sharing.data } : {}) });
+}
 
 /** Household keys in a patch (only the admin may change them). */
 export const householdKeysIn = (patch: unknown) =>
@@ -243,7 +267,7 @@ export function markExistingInstallOnboarded(db: DB) {
   const has = db.prepare("SELECT value FROM meta WHERE key='onboarded'").get();
   if (has) return false;
   const n = (t: string) => (db.prepare(`SELECT COUNT(*) n FROM ${t}`).get() as { n: number }).n;
-  if (n("gear_items") + n("recipes") + n("inventory_items") + n("brews") > 0) {
+  if (n("gear_items") + n("recipes") + n("inventory_items") + n("brews") + n("coffee_filters") > 0) {
     setOnboarded(db, true);
     return true;
   }

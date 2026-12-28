@@ -26,8 +26,11 @@ test("accents are adjusted until buttons, marks and charts are readable", () => 
     assert.ok(contrast(pal.accent, pal.accentInk) >= 4.5, `${where}: button text`);
     assert.ok(contrast(pal.accent, pal.surface) >= 3, `${where}: accent on a card`);
     assert.ok(contrast(pal.chart, pal.surface) >= 3, `${where}: chart on a card`);
+    // --control-line (styles.css): an empty star, a scale stop that isn't picked.
+    { const h = (x) => [1, 3, 5].map((i) => parseInt(x.slice(i, i + 2), 16)), a = h(pal.muted), b = h(pal.surface); const line = "#" + a.map((x, i) => Math.round(x * 0.8 + b[i] * 0.2).toString(16).padStart(2, "0")).join(""); assert.ok(contrast(line, pal.surface) >= 3, `${where}: control outline`); }
     assert.ok(contrast(pal.text, pal.accentSoft) >= 4.5, `${where}: text on the card wash`);
     assert.ok(contrast(pal.muted, pal.accentSoft) >= 4.5, `${where}: muted text on the card wash`);
+    assert.ok(contrast(pal.selText, pal.sel) >= 4.5, `${where}: what's picked`);
     assert.ok(contrast(pal.accent, pal.accentSoft) >= 3, `${where}: accent on the card wash`);
     assert.ok(contrast(pal.chart, pal.accentSoft) >= 3, `${where}: chart on the card wash`);
     for (const bg of [pal.surface, pal.surface2, pal.bg, pal.accentSoft]) assert.ok(contrast(pal.accentText, bg) >= 4.5, `${where}: accent text on ${bg}`);

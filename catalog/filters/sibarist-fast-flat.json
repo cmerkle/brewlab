@@ -1,0 +1,22 @@
+{
+  "id": "sibarist-fast-flat",
+  "version": 1,
+  "name": "Sibarist FAST Flat",
+  "brand": "Sibarist",
+  "material": "paper",
+  "sizes": [
+    {
+      "label": "S",
+      "fits": [
+        "wave-155"
+      ]
+    },
+    {
+      "label": "M",
+      "fits": [
+        "wave-185"
+      ]
+    }
+  ],
+  "source": "https://sibarist.coffee/products/flat"
+}

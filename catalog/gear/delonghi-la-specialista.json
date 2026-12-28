@@ -1,10 +1,15 @@
 {
   "id": "delonghi-la-specialista",
-  "version": 1,
+  "version": 2,
   "name": "De'Longhi La Specialista",
   "brand": "De'Longhi",
   "type": "brewer",
   "category": "espresso-machine",
   "details": "Espresso machine with a built-in grinder.",
-  "defaultMethod": "espresso"
+  "defaultMethod": "espresso",
+  "filterFits": [
+    {
+      "fit": "espresso-51"
+    }
+  ]
 }

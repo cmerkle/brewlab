@@ -1,0 +1,24 @@
+{
+  "id": "chemex-white",
+  "version": 1,
+  "name": "Chemex White",
+  "brand": "Chemex",
+  "material": "paper",
+  "color": "white",
+  "details": "Thick bonded paper. Half-moon FP-2; squares FS-100 or circles FC-100.",
+  "sizes": [
+    {
+      "label": "3-cup",
+      "fits": [
+        "chemex-3"
+      ]
+    },
+    {
+      "label": "6-cup and larger",
+      "fits": [
+        "chemex-6"
+      ]
+    }
+  ],
+  "source": "https://chemexcoffeemaker.com/pages/filter-series-support-page"
+}

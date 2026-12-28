@@ -1,5 +1,5 @@
 // Brewlab items files: Settings → Data exports chosen items, an item's ⋯ → Export Brewlab JSON… exports it with what it uses, the
-// title bar's + → Import from Brewlab JSON… imports (what's already here is skipped, the rest is added with its links),
+// title bar's + → Import Brewlab JSON… imports (what's already here is skipped, the rest is added with its links),
 // and a file that isn't one says why. Run on an install with demo data.
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -59,6 +59,18 @@ try {
     assert.equal(newRecipe.inventoryId, newBag.id);
   });
 
+  await step("a recipe-only file reports that its Aiden settings were left out", async () => {
+    const recipe = { ...file.recipes[0], id: 9903, name: "Recipe Only Cup", brewerId: "missing-example-brewer",
+      aiden: { profile: { title: "Recipe Only Cup" } } };
+    await choose("recipe-only.json", JSON.stringify({ format: file.format, version: file.version, recipes: [recipe] }));
+    await page.getByTestId("items-run").click();
+    await page.getByTestId("items-notes").getByText(/saved without its Aiden settings.*brewer wasn't imported or matched/).waitFor();
+    const saved = (await get("/api/recipes")).find((r) => r.name === recipe.name);
+    assert.ok(saved);
+    assert.equal(saved.aidenProfile, null);
+    await page.getByTestId("items-done").click();
+  });
+
   await step("a file that isn't a Brewlab items file says what it is", async () => {
     await choose("cj.json", JSON.stringify({ coffeejson: "1.3", recipes: [{ name: "x" }] }));
     assert.match(await page.getByTestId("items-error").textContent(), /CoffeeJSON/);
@@ -80,11 +92,11 @@ try {
     assert.deepEqual(one.gear.map((g) => g.id).sort(), [r.brewerId, r.grinderId].sort());
   });
 
-  await step("the title bar's + offers New and Import from Brewlab JSON", async () => {
-    await page.goto(`${base}/#/brew/gear`);
+  await step("the title bar's + offers New and Import Brewlab JSON", async () => {
+    await page.goto(`${base}/#/brew/gear/brewers`);
     await page.getByRole("button", { name: "Add gear" }).click();
     const items = await page.getByRole("menuitem").allTextContents();
-    assert.deepEqual(items, ["From the gear library…", "New blank gear…", "Import from Brewlab JSON…"]);
+    assert.deepEqual(items, ["New brewer…", "Brewer library…", "Import Brewlab JSON…"]);
     const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByTestId("add-import").click()]);
     await chooser.setFiles({ name: "x.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(file)) });
     await page.getByTestId("items-import-sheet").waitFor();

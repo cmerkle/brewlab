@@ -6,7 +6,7 @@ No source or no time to write the entry? [Open an "Add gear to the library" issu
 
 ## The easy way: from the app
 
-Add the gear to your own Brewlab (Gear → "+" → *New blank gear…*), fill in its details and Kind, and save. Then, in its editor:
+Add the gear to your own Brewlab (Gear → Grinders or Brewers → "+" → *New blank grinder…* / *New blank brewer…*), fill in its details and Kind, and save. Then, in its editor:
 
 - **Suggest this gear to the library…** turns custom gear into a library entry.
 - **Suggest a change to the gear library…** (on gear you added from the library) proposes your grind ranges for that entry.
@@ -31,7 +31,7 @@ One file per model in `catalog/gear/<id>.json` (the `id` must match the file nam
 ```
 
 - `type`: `grinder` or `brewer`.
-- `category`: one of `hand-grinder`, `electric-grinder`, `cone-dripper`, `flat-bottom-dripper`, `hybrid-dripper`, `immersion-dripper`, `aeropress`, `rapid-brewer`, `french-press`, `moka-pot`, `espresso-machine`, `batch-brewer`, `cezve`, `cold-brew-maker`, `siphon`, `other` (a brewer that fits none of these). Recipe templates match brewers by category.
+- `category`: one of `hand-grinder`, `electric-grinder`, `blade-grinder` (no `units`, `burrs` or `grindRanges`), `cone-dripper`, `flat-bottom-dripper`, `hybrid-dripper`, `immersion-dripper`, `aeropress`, `rapid-brewer`, `french-press`, `moka-pot`, `espresso-machine`, `batch-brewer`, `cezve`, `cold-brew-maker`, `siphon`, `other` (a brewer that fits none of these). Recipe templates match brewers by category.
 - Brewers must set `defaultMethod`, one of the brew methods below (see "Brewers need a grind category"), and can list `variants`. A grinder lists `variants` only when its `coffeejsonId` covers versions with different dials: the version (or versions, when they share a dial) this entry is for ("Gen 1"). Two grinders may share a `coffeejsonId` only when each names other versions.
 - `coffeejsonId` (optional): the model's id in [CoffeeJSON's gear registry](https://coffeejson.org), so CoffeeJSON recipes link to it. A grinder only when the registry entry is the same grinder with the same dial (its settings are used as written); a brewer by family (`hario-v60` for every V60 size). It must be a current id in `catalog/coffeejson-gear.json` (a copy of the registry; `npm run check:catalog` checks it). If the registry has added your model, replace that file with the registry's latest `registries/gear.json`.
 
@@ -46,6 +46,8 @@ A grinder may include `grindRanges` — the low/high setting **per brew method**
 },
 "rangeInfo": { "confidence": "manufacturer", "source": "https://…", "note": "What the source says, quoted." }
 ```
+
+`step` is one click or mark of the dial. If the dial also stops between them, add `"stepless": true`, so a setting someone types is kept as it is.
 
 - `confidence`: `manufacturer` (the maker's manual, chart or site) or `community` (a published community chart). Both **must** cite a `source` URL.
 - Brew methods, finest to coarsest: `turkish`, `espresso`, `moka`, `aeropress`, `rapid` (OXO Rapid Brewer), `pourover` (V60), `batch` (drip coffee maker), `immersion` (French press), `coldbrew` — keep this order in `methods`, `notes`, `unsupported` and `estimated`. Give every method the grinder can do a range; list the ones it can't do in `grindRanges.unsupported` (e.g. `["turkish", "espresso"]` for a filter grinder) and say why in a `notes` entry (`npm test` checks every method is one or the other). There's no `espressoCapable` field any more: that's `"espresso"` in `unsupported`.
@@ -74,6 +76,12 @@ Bases and additives live in `catalog/water-additives.json`. An additive's `ref` 
 
 A base water can have a `note` that stays visible in the editor, and optional background `info` that opens from the ⓘ next to Base water.
 
+## Coffee filters
+
+`catalog/filters/<id>.json`: one file per product line, with `name`, `brand`, `material` (`paper`, `cloth`, `metal`, `other`), an optional `color` (`white` or `natural`), its `sizes` (`label`, the one shape it is in `fits`, and the `packs` it's sold in, if the maker says) and an https `source`: the maker's own page, or a shop's product page when the maker has none. A size with its own page can have its own `source`.
+
+Shapes are listed in `catalog/filter-fits.json`. A brewer's `filterFits` says which shapes it takes, for example `[{ "fit": "cone-02" }]`; add `methods` when a shape is only for some grind categories.
+
 ## Coffee words
 
 `catalog/coffee-vocab.json` holds the bag form's lists: roast levels (with other spellings to match and a rule-of-thumb rest / peak window in days), processes, origins and tasting-note suggestions. Add an origin or process there, not in the code.
@@ -94,6 +102,7 @@ A base water can have a `note` that stays visible in the editor, and optional ba
 - `type` and `category` agree (grinder ↔ `*-grinder`), only grinders have ranges, only brewers have `defaultMethod`, and every brewer has one;
 - methods listed in `rangeInfo.estimated` have a range, come with an `estimateNote`, and aren't all of them;
 - recipe templates only refer to gear that exists;
+- filters cite an https source, and filters and brewers only use shapes that exist;
 - water recipes only use bases and additives that exist, in units their strength can be converted to, cite an https source, and match their stated GH/KH.
 
 ## Before you open a pull request

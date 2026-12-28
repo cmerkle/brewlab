@@ -1,0 +1,22 @@
+{
+  "id": "aeropress-steel",
+  "version": 1,
+  "name": "AeroPress Stainless Steel",
+  "brand": "AeroPress",
+  "material": "metal",
+  "sizes": [
+    {
+      "label": "Standard",
+      "fits": [
+        "aeropress"
+      ]
+    },
+    {
+      "label": "XL",
+      "fits": [
+        "aeropress-xl"
+      ]
+    }
+  ],
+  "source": "https://aeropress.com/faq/are-aeropress-go-micro-filters-compatible-with-the-original-aeropress-coffee-maker"
+}

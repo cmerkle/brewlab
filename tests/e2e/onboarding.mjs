@@ -68,6 +68,18 @@ try {
   check(true, "custom grinder added");
   await next();
 
+  // Filters — only those that fit the brewers just added; a second tap takes one off again
+  check((await step()) === "Filters", "step: filters, on its own page after the grinders");
+  await p.getByRole("button", { name: "Add Hario V60 White 02" }).click();
+  await p.getByRole("button", { name: "Remove Hario V60 White 02" }).waitFor();
+  const offered = await p.getByTestId("filter-library").innerText();
+  check(!/Chemex|Kalita/.test(offered) && !(await p.getByRole("group", { name: "Which filters" }).count()), "only filters that fit the V60 are offered");
+  p.once("dialog", (d) => d.accept());
+  await p.getByRole("button", { name: "Remove Hario V60 White 02" }).click();
+  await p.getByRole("button", { name: "Add Hario V60 White 02" }).click();
+  await p.getByTestId("setup-filters").getByText(/Hario V60/).waitFor();
+  await next();
+
   // Preferences
   check((await step()) === "Preferences", "step: preferences");
   await p.getByRole("group", { name: "Temperature" }).getByRole("button", { name: "°F" }).click();
@@ -79,7 +91,7 @@ try {
   const hoff = p.locator('li[data-template="hoffmann-v60"]');
   await hoff.waitFor();
   const detail = await hoff.innerText();
-  check(/Comandante C40 24 clicks/.test(detail), `Hoffmann's V60 in Comandante clicks: ${detail.replace(/\s+/g, " ")}`);
+  check(/Comandante C40 at 24 clicks/.test(detail), `Hoffmann's V60 in Comandante clicks: ${detail.replace(/\s+/g, " ")}`);
   check(/°F/.test(detail), "temperatures shown in °F");
   check(!(await p.locator('li[data-template="aeropress-default"]').count()), "no recipes for gear they don't have");
   check(await hoff.locator("input").isChecked(), "pre-ticked");
@@ -244,12 +256,12 @@ try {
   await p.waitForTimeout(1300);
   check((await p.locator('[data-testid="clock"]').innerText()) !== "0:00", "Start timer starts it");
   await p.getByRole("button", { name: "Finish" }).click();
-  check((await p.inputValue("#lg-temp")) === "205" && (await p.inputValue("#lg-grind")) === "25.5", "log step carries the temperature and grind");
+  check((await p.inputValue("#lg-temp")) === "205" && (await p.inputValue("#lg-grind")) === "26", "log step carries the temperature and grind");
   await p.fill("#lg-temp", "203");
   await p.getByRole("button", { name: "Save brew" }).click();
   await p.getByText("Brew saved to the log").waitFor();
   const logged = (await (await fetch(`${BASE}/api/brews`)).json())[0];
-  check(logged.grindSetting === 25.5 && Math.round(logged.tempC * 10) / 10 === 95, `brew logged with grind ${logged.grindSetting} and ${logged.tempC} °C (203 °F)`);
+  check(logged.grindSetting === 26 && Math.round(logged.tempC * 10) / 10 === 95, `brew logged with grind ${logged.grindSetting} and ${logged.tempC} °C (203 °F)`);
 
   // The calculator is a tab (in More on a phone) and in Brew setup, not the Recipes title bar.
   await p.goto(`${BASE}/#/brew/recipes`);
@@ -345,7 +357,7 @@ try {
   // Phase 5: suggest the custom grinder to the library (nothing is sent; a ready-to-submit entry).
   const gear = await (await fetch(`${BASE}/api/gear`)).json();
   const c40 = gear.find((g) => g.name === "Comandante C40");
-  await p.goto(`${BASE}/#/brew/gear`);
+  await p.goto(`${BASE}/#/brew/gear/grinders`);
   await p.locator(`[data-testid="gear-${c40.id}"]`).waitFor();
   check(!(await p.getByRole("heading", { name: /^Other/ }).count()), "Gear page lists only grinders and brewers");
   await p.locator(`[data-testid="gear-${c40.id}"]`).getByRole("button", { name: "Edit" }).click();
@@ -375,18 +387,18 @@ try {
   check((await p.getByLabel("Turkish low").count()) === 0 && /Can't do/.test(await p.locator('[data-testid="range-table"] [data-method="turkish"]').innerText()), "unticking a method hides its range");
   await p.fill("#ge-source", "https://example.com/my-c40-chart");
   await p.fill("#ge-source-note", "Calibrated against my V60.");
-  // Custom gear has every field library gear has: per-method notes, dial notation, divisor.
+  // Custom gear has every field library gear has: per-method notes, stepless, divisor.
   await p.getByLabel("Espresso note").fill("Too slow to dial in for espresso.");
-  await p.selectOption("#ge-notation", "thirds");
+  await p.check("#ge-stepless");
   await p.fill("#ge-divisor", "10");
   await p.getByRole("button", { name: "Save", exact: true }).click();
   await p.locator(`[data-testid="gear-${c40.id}"]`).waitFor();
   const c40r = (await (await fetch(`${BASE}/api/gear`)).json()).find((g) => g.id === c40.id).grindRanges;
-  check(c40r.notes?.espresso === "Too slow to dial in for espresso." && c40r.notation === "thirds" && c40r.dialDivisor === 10 && c40r.unsupported?.join() === "turkish",
-    `custom grinder saves notes, notation, divisor and what it can't do: ${JSON.stringify({ n: c40r.notes, t: c40r.notation, d: c40r.dialDivisor, u: c40r.unsupported })}`);
+  check(c40r.notes?.espresso === "Too slow to dial in for espresso." && c40r.stepless === true && c40r.dialDivisor === 10 && c40r.unsupported?.join() === "turkish",
+    `custom grinder saves notes, stepless, divisor and what it can't do: ${JSON.stringify({ n: c40r.notes, t: c40r.stepless, d: c40r.dialDivisor, u: c40r.unsupported })}`);
   await p.locator(`[data-testid="gear-${c40.id}"]`).getByRole("button", { name: "Edit" }).click();
-  // (put the C40 back on a decimal dial for the rest of the run)
-  await p.selectOption("#ge-notation", "decimal");
+  // (put the C40 back on clicks for the rest of the run)
+  await p.uncheck("#ge-stepless");
   await p.fill("#ge-divisor", "");
   check((await p.inputValue("#ge-source")) === "https://example.com/my-c40-chart" && (await p.inputValue("#ge-source-note")) === "Calibrated against my V60." && (await p.inputValue("#ge-confidence")) === "",
     "source, note and 'my own' saved");
@@ -404,10 +416,11 @@ try {
   check(!(await p.locator('[data-testid="library-ranges"]').count()), "an untouched library grinder doesn't claim to differ from the library");
   await p.getByLabel("Cold brew low").fill("150");
   check((await p.locator('[data-testid="range-table"] .est-badge').count()) === 3, "typing your own value clears that row's est. badge");
+  p.once("dialog", (d) => d.accept()); // discard that edit
   await p.getByRole("button", { name: "Cancel" }).click();
 
-  // Add gear: Brewers / Grinders tabs, kind chips, grinders grouped by brand, search across both tabs.
-  await p.goto(`${BASE}/#/brew/gear`);
+  // Add gear: each tab's own library, kind chips, grinders grouped by brand, search.
+  await p.goto(`${BASE}/#/brew/gear/brewers`);
   await p.getByRole("button", { name: "Add gear" }).click().then(() => p.getByTestId("add-new").click());
   {
     const lib = p.getByTestId("gear-library");
@@ -415,32 +428,27 @@ try {
     const groups = async () => (await lib.locator('[data-testid="lib-group"] h2').allInnerTexts()).map((t) => t.replace(/\s+\d+$/, "").toLowerCase());
     const brewerGroups = await groups();
     const onlyBrewers = !(await lib.locator('li[data-lib="comandante-c40"]').count());
-    await p.getByTestId("lib-tab-grinder").click();
+    await p.getByRole("button", { name: "Back" }).last().click();
+    await p.goto(`${BASE}/#/brew/gear/grinders`);
+    await p.getByRole("button", { name: "Add gear" }).click().then(() => p.getByTestId("add-new").click());
+    await lib.locator("li").first().waitFor();
     const grinderGroups = await groups();
     check(brewerGroups.includes("cone drippers") && brewerGroups.includes("espresso machines") && onlyBrewers
       && grinderGroups.includes("1zpresso") && grinderGroups.includes("kingrinder") && grinderGroups.includes("timemore"),
-      `Add gear: Brewers tab grouped by kind (${brewerGroups.slice(0, 3).join(", ")}…), Grinders tab by brand (${grinderGroups.slice(0, 3).join(", ")}…)`);
+      `Add gear: brewers grouped by kind (${brewerGroups.slice(0, 3).join(", ")}…), grinders by brand (${grinderGroups.slice(0, 3).join(", ")}…)`);
     await lib.getByRole("group", { name: "Kind of grinder" }).getByRole("button", { name: /^Hand/ }).click();
     const handOnly = (await lib.locator('li[data-lib="niche-zero"]').count()) === 0 && (await lib.locator('li[data-lib="comandante-c40"]').count()) === 1;
     await lib.getByRole("group", { name: "Kind of grinder" }).getByRole("button", { name: "All" }).click();
     check(handOnly && (await lib.locator('li[data-lib="niche-zero"]').count()) === 1, "the Hand chip leaves out electric grinders; All brings them back");
-    await p.getByRole("button", { name: "Back" }).last().click();
-    await p.getByRole("button", { name: "Add gear" }).click().then(() => p.getByTestId("add-new").click());
-    await lib.locator("li").first().waitFor();
-    check((await p.getByTestId("lib-tab-grinder").getAttribute("aria-selected")) === "true", "the picker reopens on the tab you used last");
-    await p.getByTestId("lib-tab-brewer").click();
-    await p.getByLabel("Search the gear library").fill("comandante");
-    await p.getByTestId("lib-empty").waitFor();
-    const hint = await p.getByTestId("lib-empty").innerText();
-    await p.getByTestId("lib-empty").getByRole("button", { name: "Show grinders" }).click();
-    check(/1 grinder does/.test(hint) && (await lib.locator('li[data-lib="comandante-c40"]').count()) === 1,
-      `searching on the wrong tab points to the other one (“${hint.replace(/\s+/g, " ")}”)`);
-    await p.getByLabel("Search the gear library").fill("");
+    await p.getByLabel("Search the grinder library").fill("comandante");
+    check((await lib.locator("li").count()) >= 1 && (await lib.locator('li[data-lib="comandante-c40"]').count()) === 1, "search finds a grinder by brand");
+    await p.getByLabel("Search the grinder library").fill("nothing like this");
+    check(/Add it as a custom grinder/.test(await p.getByTestId("lib-empty").innerText()), "nothing found: add your own");
+    await p.getByLabel("Search the grinder library").fill("");
   }
   // "Estimate the empty rows": the library's rules fill ticked rows from the grinder's own ranges.
-  await p.getByRole("button", { name: "Add custom gear" }).click();
+  await p.getByRole("button", { name: "Add custom grinder" }).click();
   await p.fill("#ge-name", "Estimate Mill");
-  await p.selectOption("#ge-type", "grinder");
   await p.getByLabel("Can do Turkish").uncheck();
   for (const [m, lo, hi] of [["Espresso", 10, 20], ["Pour-over (V60)", 30, 40], ["French press / immersion", 50, 60]]) {
     await p.getByLabel(`${m} low`).fill(String(lo));
@@ -465,19 +473,25 @@ try {
   // and every field matches.
   const LABEL = { turkish: "Turkish", espresso: "Espresso", moka: "Moka pot", aeropress: "AeroPress", pourover: "Pour-over (V60)",
     batch: "Drip coffee maker", immersion: "French press / immersion", coldbrew: "Cold brew", rapid: "Rapid Brewer" };
-  const FIELDS = ["brand", "type", "category", "details", "units", "burrs", "variants", "defaultMethod", "coffeejsonId", "grindRanges", "rangeInfo"];
+  const FIELDS = ["brand", "type", "category", "details", "units", "burrs", "variants", "defaultMethod", "automatic", "profiles", "filterFits", "coffeejsonId", "grindRanges", "rangeInfo"];
   const norm = (v) => Array.isArray(v) ? (v.length ? v.map(norm) : undefined)
     : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, norm(v[k])]).filter(([, x]) => x !== undefined))
     : v === null || v === "" ? undefined : typeof v === "number" ? Math.round(v * 1e9) / 1e9 : v;
   const numText = (n) => { for (const d of [1, 3, 6, 7, 9, 12]) { const k = Math.round(n * d); if (Math.abs(k / d - n) < 1e-9) return d === 1 ? String(k) : Math.abs(Math.round(n * 1000) / 1000 - n) < 1e-9 ? String(n) : `${k}/${d}`; } return String(n); };
-  for (const libId of ["k-ultra", "ode-gen2", "fellow-ode", "df64-gen2", "hario-v60-02"]) {
+  for (const libId of ["k-ultra", "ode-gen2", "fellow-ode", "df64-gen2", "hario-v60-02", "fellow-aiden"]) {
     const lib = await (await fetch(`${BASE}/api/gear/from-catalog`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ catalogId: libId }) })).json();
     const name = `${lib.name} (by hand)`;
-    await p.goto(`${BASE}/#/brew/gear`);
+    // The one saved before is back on its own tab first (the page goes there once its dialog has closed).
+    // A new brewer's offer of recipes and filters is closed on the way.
+    for (let i = 0; i < 100 && await p.evaluate(() => Boolean(document.querySelector('[role="dialog"]') || history.state?.brewlabDialogDepth)); i++) {
+      const back = p.getByTestId("library-recipes").count().then((n) => n && p.getByRole("dialog").last().getByRole("button", { name: "Back", exact: true }).click({ timeout: 1000 }).catch(() => {}));
+      await back; await p.waitForTimeout(100);
+    }
+    await p.waitForTimeout(100);
+    await p.goto(`${BASE}/#/brew/gear/${lib.type}s`);
     await p.getByRole("button", { name: "Add gear" }).click().then(() => p.getByTestId("add-new").click());
-    await p.getByRole("button", { name: "Add custom gear" }).click();
+    await p.getByRole("button", { name: `Add custom ${lib.type}` }).click();
     await p.fill("#ge-name", name);
-    await p.selectOption("#ge-type", lib.type);
     await p.selectOption("#ge-cat", lib.category);
     await p.fill("#ge-brand", lib.brand ?? "");
     await p.fill("#ge-details", lib.details ?? "");
@@ -487,7 +501,7 @@ try {
       await p.selectOption("#ge-units", lib.units ?? "");
       for (const m of r.unsupported ?? []) await p.getByLabel(`Can do ${LABEL[m]}`).uncheck();
       await p.fill("#ge-burrs", lib.burrs ?? "");
-      await p.fill("#ge-var", (lib.variants ?? []).join(", "));
+      for (const [i, v] of (lib.variants ?? []).entries()) { await p.getByTestId("ge-var-add").click(); await p.fill(`#ge-var-${i}`, v); }
       for (const [m, v] of Object.entries(r.methods)) {
         await p.getByLabel(`${LABEL[m]} low`).fill(numText(v.low));
         await p.getByLabel(`${LABEL[m]} high`).fill(numText(v.high));
@@ -508,11 +522,17 @@ try {
         if (r.safeMax != null) await p.fill("#ge-safe-max", numText(r.safeMax));
       }
       await p.fill("#ge-scale", r.scale ?? "");
-      await p.selectOption("#ge-notation", r.notation ?? "decimal");
+      if (r.stepless) await p.check("#ge-stepless");
       if (r.dialDivisor != null) await p.fill("#ge-divisor", numText(r.dialDivisor));
     } else {
-      await p.fill("#ge-var", (lib.variants ?? []).join(", "));
+      for (const [i, v] of (lib.variants ?? []).entries()) { await p.getByTestId("ge-var-add").click(); await p.fill(`#ge-var-${i}`, v); }
       await p.selectOption("#ge-dm", lib.defaultMethod);
+      await p.selectOption("#ge-profiles", lib.profiles ?? "");
+      for (const [i, v] of (lib.filterFits ?? []).entries()) {
+        await p.getByTestId("ge-fits-add").click();
+        await p.selectOption(`#ge-fits-${i}`, v.fit);
+        if (v.methods) await p.selectOption(`#ge-fits-${i}-method`, v.methods[0]);
+      }
     }
     await p.getByRole("button", { name: "Save", exact: true }).click();
     await p.locator(".card h3", { hasText: name }).waitFor({ timeout: 5000 }).catch(() => {});
@@ -522,7 +542,7 @@ try {
   }
 
   // More → Settings → Grind for a different dose: on/off, how much, which methods.
-  await p.goto(`${BASE}/#/more/settings/brewing`);
+  await p.goto(`${BASE}/#/more/settings/brewing-adjust`);
   const dnCard = p.locator('[data-testid="dose-nudge-settings"]');
   await dnCard.waitFor();
   await dnCard.getByLabel("Per doubling of the dose: grinder", { exact: true }).selectOption(r.grinderId);
@@ -540,11 +560,11 @@ try {
   }, r.grinderId);
   let dn;
   await dnCard.getByRole("button", { name: /Back to the defaults/ }).click();
-  await dnCard.getByRole("group", { name: "Adjust the grind for the dose" }).getByRole("button", { name: "Off" }).click();
+  await dnCard.getByRole("switch", { name: "Adjust the grind for the dose" }).uncheck();
   await p.waitForTimeout(400);
   dn = (await (await fetch(`${BASE}/api/setup`)).json()).settings.doseNudge;
   check(!dn.enabled && dn.percent === 20 && !dn.methods.includes("immersion") && !(await dosePercent.count()), `defaults restored, then switched off: ${JSON.stringify(dn)}`);
-  await dnCard.getByRole("group", { name: "Adjust the grind for the dose" }).getByRole("button", { name: "On" }).click();
+  await dnCard.getByRole("switch", { name: "Adjust the grind for the dose" }).check();
   await p.waitForTimeout(300);
 
   // More → Settings → Grind for the roast: a shift per roast level, the baseline, on/off.
@@ -570,12 +590,12 @@ try {
   let rn = (await (await fetch(`${BASE}/api/setup`)).json()).settings.roastNudge;
   check(rn.shifts.light === -8 && rn.baseline === "medium", `shift and baseline saved: ${JSON.stringify(rn)}`);
   await rnCard.getByRole("button", { name: "Back to the starting values" }).click();
-  await rnCard.getByRole("group", { name: "Adjust the grind for the roast" }).getByRole("button", { name: "Off" }).click();
+  await rnCard.getByRole("switch", { name: "Adjust the grind for the roast" }).uncheck();
   await p.waitForTimeout(400);
   rn = (await (await fetch(`${BASE}/api/setup`)).json()).settings.roastNudge;
   check(!rn.enabled && !Object.keys(rn.shifts).length && rn.baseline === "medium-light" && !(await rnCard.locator("#rn-baseline").count()),
     `starting values restored, then switched off: ${JSON.stringify(rn)}`);
-  await rnCard.getByRole("group", { name: "Adjust the grind for the roast" }).getByRole("button", { name: "On" }).click();
+  await rnCard.getByRole("switch", { name: "Adjust the grind for the roast" }).check();
   await p.waitForTimeout(300);
   await putSettings({ roastNudge: { ...rn0, enabled: true, shifts: { light: -5, dark: 15 } } });
 
@@ -682,11 +702,11 @@ try {
   await p.getByRole("link", { name: /^Water/ }).click();
   await p.getByRole("button", { name: "Add water" }).click().then(() => p.getByTestId("add-new").click());
   await p.getByRole("button", { name: "Add Rao/Perger (Lotus drops)" }).click();
-  await p.locator('[data-testid="water-lib-lotus-rao-perger"] .tag', { hasText: "added" }).waitFor();
+  await p.locator('[data-testid="water-lib-lotus-rao-perger"]', { hasText: "added" }).waitFor();
   await p.getByRole("button", { name: "Back" }).last().click();
   let wl = await getJ("/api/water");
   check(wl.length === 1 && wl[0].hardness.gh === 90 && wl[0].catalogId === "lotus-rao-perger", `library water added as your copy (GH ${wl[0]?.hardness.gh}, KH ${wl[0]?.hardness.kh})`);
-  await p.getByRole("button", { name: "Make your own" }).click();
+  await p.getByRole("button", { name: "Add water" }).click().then(() => p.getByTestId("add-blank").click());
   await p.fill("#wr-name", "E2E soft water");
   await p.selectOption("#wr-volunit", "gal");
   await p.getByRole("button", { name: "+ Add an additive" }).click();
@@ -731,7 +751,7 @@ try {
   const wr2 = (await getJ("/api/recipes")).find((x) => x.id === wr.id);
   check(wr2.waterId === null && wr2.waterName === "E2E soft water", "deleting a water keeps its name on the recipe");
   // Your own concentrate (a stock solution), then a water that adds it by the gram.
-  await p.getByRole("button", { name: "Make your own" }).click();
+  await p.getByRole("button", { name: "Add water" }).click().then(() => p.getByTestId("add-blank").click());
   await p.fill("#wr-name", "E2E Ca stock");
   await p.check("#wr-concentrate");
   await p.getByRole("button", { name: "+ Add an additive" }).click();
@@ -741,7 +761,7 @@ try {
   await p.locator('[data-testid="water-form"]').waitFor({ state: "detached" });
   const stockW = (await getJ("/api/water")).find((w) => w.name === "E2E Ca stock");
   check(stockW?.concentrate && stockW.hardness.gh === 4629.4, `a concentrate is saved with its stock strength (GH ${stockW?.hardness.gh})`);
-  await p.getByRole("button", { name: "Make your own" }).click();
+  await p.getByRole("button", { name: "Add water" }).click().then(() => p.getByTestId("add-blank").click());
   await p.fill("#wr-name", "E2E Ca water");
   await p.getByRole("button", { name: "+ Add an additive" }).click();
   await p.selectOption("#wr-add-0", `c:${stockW.id}`);
@@ -761,7 +781,7 @@ try {
   const arcCard = p.locator(`[data-testid="bag-${arcBag.id}"]`);
   await arcCard.getByRole("button", { name: "More actions for E2E Archive Bag" }).click();
   await arcCard.getByRole("menuitem", { name: "Mark finished" }).click();
-  await p.getByRole("button", { name: "Finish without logging" }).click();
+  await p.getByRole("button", { name: "Finish bag" }).click();
   await arcCard.waitFor({ state: "detached" });
   check(/Archive \(1\)/.test(await p.getByRole("tab", { name: /Archive/ }).innerText()), "a finished bag leaves the Stash (Archive (1))");
   await p.getByRole("tab", { name: /Archive/ }).click();
@@ -787,7 +807,7 @@ try {
   await arcCard.getByTestId("bag-open").click();
   const profile = p.getByTestId(`coffee-${arcBag.id}`);
   await profile.getByTestId("bag-unlogged").waitFor();
-  check(/180 g/.test(await profile.getByTestId("bag-remaining").innerText()) && /Includes 70 g used without a logged brew/.test(await profile.getByTestId("bag-unlogged").innerText()),
+  check(/180 g/.test(await profile.getByTestId("bag-remaining").innerText()) && /^70 g without a brew$/.test(await profile.getByTestId("bag-unlogged").innerText()),
     "coffee left is edited in the bag editor; the coffee page says how much was used without a brew");
   await p.getByRole("button", { name: "Back to Stash" }).click();
   // Sort and search the Stash
@@ -849,7 +869,7 @@ try {
   check(await tcard.getByRole("img", { name: /resting; usually best from about day 14 for a light roast/ }).isVisible() && /strawberry/.test(await tcard.locator('[data-testid="bag-tags"]').innerText()),
     "the card shows the tags and a light roast's rest (day 14); search finds a tag");
   // Your own rest window for light roasts
-  await p.goto(`${BASE}/#/more/settings/brewing`);
+  await p.goto(`${BASE}/#/more/settings/brewing-stash`);
   const rest = p.locator('[data-testid="rest-settings"]');
   await rest.getByLabel("Light: best from day", { exact: true }).fill("4");
   await rest.getByRole("button", { name: "Save" }).click();
@@ -857,7 +877,7 @@ try {
   await p.goto(`${BASE}/#/brew/stash`);
   await p.getByLabel("Search your stash").fill("strawberry");
   check(await tcard.getByRole("img", { name: /in its peak window for a light roast/ }).isVisible(), "with light roasts resting 4 days, the 5-day-old bag is in its peak window");
-  await p.goto(`${BASE}/#/more/settings/brewing`);
+  await p.goto(`${BASE}/#/more/settings/brewing-stash`);
   await rest.getByRole("button", { name: "Back to the starting values" }).click();
   await rest.getByRole("button", { name: "Back to the starting values" }).waitFor({ state: "detached" });
   // Discover → Your taste: five tag sections × Preferred / Rather avoid / Do not include.
@@ -1016,14 +1036,17 @@ try {
   await tab("Coffee");
   await p.selectOption('select[aria-label="Your coffee charts count"]', "grams");
   const cr = p.getByTestId("chart-coffee-roaster");
-  await cr.getByRole("button", { name: "Table" }).click();
-  const crHead = await cr.locator("thead").innerText();
+  await cr.locator(".insight-body").or(p.getByTestId("coffee-empty")).first().waitFor();
+  // No coffee from a bag with a roaster in the period: nothing charted, so no table either.
+  const crTable = cr.getByRole("button", { name: "Table" }), crShown = (await crTable.count()) > 0;
+  if (crShown) await crTable.click();
+  const crHead = crShown ? await cr.locator("thead").innerText() : "";
   const crSum = (await cr.locator("tbody tr td:nth-child(2)").allInnerTexts()).reduce((a, t) => a + Number(t.replace(/[^\d.]/g, "")), 0);
   const bagsNow = await (await fetch(`${BASE}/api/inventory`)).json();
   const roasterOf = new Map((Array.isArray(bagsNow) ? bagsNow : bagsNow.items ?? []).map((b) => [b.id, b.roaster]));
   const wantG = allBrews.filter((b) => b.inventoryId != null && roasterOf.get(b.inventoryId)).reduce((a, b) => a + (b.doseG ?? 0), 0);
-  check(/Coffee \(g\)/.test(crHead) && Math.abs(crSum - wantG) <= 4, `coffee used per roaster adds up: ${crSum} g (brews from bags with a roaster: ${wantG} g)`);
-  await cr.getByRole("button", { name: "Chart" }).click();
+  check((crShown ? /Coffee \(g\)/.test(crHead) : wantG === 0) && Math.abs(crSum - wantG) <= 4, `coffee used per roaster adds up: ${crSum} g (brews from bags with a roaster: ${wantG} g)`);
+  if (crShown) await cr.getByRole("button", { name: "Chart" }).click();
   await p.selectOption('select[aria-label="Your coffee charts count"]', "stash");
   check(/Open and unopened bags/.test(await p.getByTestId("coffee-scope-hint").innerText()), "the Your coffee scope sits with its charts and says what it counts");
 
@@ -1073,6 +1096,7 @@ try {
   // Bag photos: take / choose / paste (no camera-only), converted to JPEG on the device.
   await p.goto(`${BASE}/#/brew/stash`);
   await p.getByRole("button", { name: "Add a bag" }).click().then(() => p.getByTestId("add-new").click());
+  await p.getByTestId("bag-import").click();
   const picker = p.locator('[data-testid="bf-photo-picker"]');
   for (const b of ["Take photo", "Choose photo or file", "Paste image"]) check(await picker.getByRole("button", { name: b }).isVisible(), `photo option: ${b}`);
   check((await p.locator("#bf-photo-choose").getAttribute("capture")) === null, "Choose doesn't force the camera");

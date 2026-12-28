@@ -321,6 +321,7 @@
     ],
     "unknownMgPerGram": 12,
     "decafMgPerGram": 0.6,
+    "keptWaterPerGram": 2,
     "extraction": {
       "other": 0.9,
       "espresso": { "baseRatio": 2, "base": 0.8, "perRatio": 0.08, "min": 0.6, "max": 0.9 }

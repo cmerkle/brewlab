@@ -98,7 +98,7 @@ export function ImagePicker({ id, label, onImage, disabled, onProcessing }: {
       </div>
       <input ref={camera} id={`${id}-camera`} type="file" accept="image/*" capture="environment" hidden onChange={pick} aria-label="Take a photo" />
       <input ref={choose} id={`${id}-choose`} type="file" accept="image/*" hidden onChange={pick} aria-label="Choose a photo or file" />
-      <span className="hint">Or drop an image here, or paste it with ⌘V / Ctrl+V.</span>
+      <span className="hint mouse-only">Or drop an image here, or paste it with ⌘V / Ctrl+V.</span>
       {msg && <p className="error small" role="status">{msg}</p>}
     </div>
   );

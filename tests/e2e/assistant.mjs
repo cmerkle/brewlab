@@ -145,7 +145,7 @@ try {
   assert.equal((await get("gear")).length, before.gear);
   await page.getByRole("button", { name: "Review gear" }).click();
   assert.equal(await page.locator("#ge-name").inputValue(), "Assistant test grinder");
-  await page.getByRole("dialog", { name: "Add gear" }).getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("dialog", { name: /^Add a (grinder|brewer)$/ }).getByRole("button", { name: "Save", exact: true }).click();
   await page.getByText("Assistant test grinder saved", { exact: true }).waitFor();
   const newGear = (await get("gear")).find((g) => g.name === "Assistant test grinder"); made.push(["gear", newGear.id]);
   assert.equal(newGear.grindRanges, null, "AI does not invent grinder ranges");
@@ -322,12 +322,12 @@ try {
   await closeAssistant();
   await page.getByRole("button", { name: "Back", exact: true }).last().click();
   await page.goto(`${base}/#/more/settings/discover`);
-  const toggle = page.getByTestId("assistant-settings").getByRole("group", { name: "Brewlab assistant" });
-  await toggle.getByRole("button", { name: "Off" }).click();
+  const toggle = page.getByTestId("assistant-settings").getByRole("switch", { name: "Brewlab assistant" });
+  await toggle.uncheck();
   await page.waitForFunction(() => !document.querySelector('[aria-label="Brewlab assistant"].assistant-button'));
   await page.reload();
   assert.equal(await page.locator(".assistant-button").count(), 0, "the setting persists");
-  await page.getByTestId("assistant-settings").getByRole("button", { name: "On" }).click();
+  await toggle.check();
   await page.locator(".assistant-button").waitFor();
   // Don't keep: closing with something typed asks, and the assistant opens empty again.
   const keep = page.getByTestId("assistant-settings").getByRole("group", { name: "Keep the assistant conversation" });

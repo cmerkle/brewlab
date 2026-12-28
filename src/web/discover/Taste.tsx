@@ -53,7 +53,7 @@ let defaultsCache: Prefs | null = null;
 export function ResetPrefs() {
   const { act, saveSettings } = useData();
   return (
-    <button type="button" data-testid="reset-prefs" onClick={() => {
+    <button type="button" className="link" data-testid="reset-prefs" onClick={() => {
       if (!confirm("Reset your Discover preferences? Every section goes back to the built-in tags, all switched off, and your own tags are removed. Your ratings and your own words stay.")) return;
       act(async () => { await api.post("/api/discover/prefs/reset"); await saveSettings({}); }, "Preferences reset");
     }}>Reset preferences</button>
@@ -214,7 +214,6 @@ export function Taste({ avoids }: { avoids?: ReactNode } = {}) {
 
   return (
     <div className="stack" data-testid="taste">
-      <div className="row-actions"><ResetPrefs /></div>
       <section className="card" data-testid="taste-stage" data-stage={t.stage}>
         <h2>{stage.title}</h2>
         <p className="small">{stage.text}</p>
@@ -258,6 +257,7 @@ export function Taste({ avoids }: { avoids?: ReactNode } = {}) {
         </div>
       </section>
       {avoids}
+      <div><ResetPrefs /></div>
     </div>
   );
 }

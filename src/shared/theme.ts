@@ -153,13 +153,22 @@ export const presetOf = (id: string | null | undefined): Preset => THEME_PRESETS
  * `distInk`: the number colour on each answer-spread shade (`DIST_STEPS`): the text colour or the card colour, whichever reads better
  * on it, else black or white when neither reaches 4.5:1 (a mid shade of some accents). tests/theme.test.mjs holds 4.5:1 everywhere.
  */
-export interface Palette extends Surfaces { accent: string; accentInk: string; accentSoft: string; accentText: string; chart: string; corrPos: string; corrNeg: string; distInk: string[]; adjusted: boolean }
+export interface Palette extends Surfaces { accent: string; accentInk: string; accentSoft: string; accentText: string; sel: string; selText: string; chart: string; corrPos: string; corrNeg: string; distInk: string[]; adjusted: boolean }
 function distInk(chart: string, s: Surfaces): string[] {
   const best = (bg: string, cs: string[]) => cs.reduce((a, c) => (contrast(c, bg) > contrast(a, bg) ? c : a));
   return DIST_STEPS.map((t) => {
     const bg = mixOklab(s.surface, chart, t / 100), ink = best(bg, [s.text, s.surface]);
     return contrast(ink, bg) >= 4.5 ? ink : best(bg, ["#000000", "#ffffff"]);
   });
+}
+/**
+ * What's picked (a segment, tab, chip, tag, quick ratio): `sel` behind `selText`. Dark: the accent's wash. Light: a stronger tint,
+ * since the wash is hardly there on the grey track of a segmented control; the text moves until it reads (4.5:1).
+ */
+function selection(accent: string, soft: string, accentText: string, s: Surfaces, mode: Mode): { sel: string; selText: string } {
+  if (mode === "dark") return { sel: soft, selText: accentText };
+  const sel = mix(s.surface, accent, 0.28);
+  return { sel, selText: adjust(accent, "#000000", (c) => contrast(c, sel) >= 4.5) };
 }
 const textOn = (accent: string, soft: string, s: Surfaces, mode: Mode) =>
   adjust(accent, mode === "light" ? "#000000" : "#ffffff", (c) => [soft, s.surface, s.surface2, s.bg].every((b) => contrast(c, b) >= 4.5)); // links also sit on --surface-2 panels
@@ -233,7 +242,7 @@ export function palette(a: Appearance | null | undefined, mode: Mode): Palette {
   if (!pick) {
     const c = COPPER[mode];
     const soft = cardWash(s, mode, c.accent, c.chart);
-    return { ...s, accent: c.accent, accentInk: c.ink, accentSoft: soft, accentText: textOn(c.accent, soft, s, mode), chart: c.chart, ...corrPair(c.chart, s, mode), distInk: distInk(c.chart, s), adjusted: false };
+    return { ...s, accent: c.accent, accentInk: c.ink, accentSoft: soft, accentText: textOn(c.accent, soft, s, mode), ...selection(c.accent, soft, textOn(c.accent, soft, s, mode), s, mode), chart: c.chart, ...corrPair(c.chart, s, mode), distInk: distInk(c.chart, s), adjusted: false };
   }
   const accent = mode === "light"
     ? adjust(pick, "#000000", (c) => contrast(c, "#ffffff") >= 4.5 && contrast(c, s.surface) >= 3)
@@ -244,14 +253,14 @@ export function palette(a: Appearance | null | undefined, mode: Mode): Palette {
     ? adjust(base, "#000000", (c) => contrast(c, s.surface) >= 3)
     : adjust(base, "#ffffff", (c) => contrast(c, s.surface) >= 3);
   const soft = cardWash(s, mode, accent, chart);
-  return { ...s, accent, accentInk, accentSoft: soft, accentText: textOn(accent, soft, s, mode), chart, ...corrPair(chart, s, mode), distInk: distInk(chart, s), adjusted: accent !== pick };
+  return { ...s, accent, accentInk, accentSoft: soft, accentText: textOn(accent, soft, s, mode), ...selection(accent, soft, textOn(accent, soft, s, mode), s, mode), chart, ...corrPair(chart, s, mode), distInk: distInk(chart, s), adjusted: accent !== pick };
 }
 
 /** The CSS custom properties for a palette (set on <html>; the stylesheet's own values are DEFAULT_APPEARANCE's, kept equal by tests/theme.test.mjs). */
 export function themeVars(p: Palette): Record<string, string> {
   return {
     "--bg": p.bg, "--surface": p.surface, "--surface-2": p.surface2, "--line": p.line, "--text": p.text, "--muted": p.muted,
-    "--bar": p.bar, "--chart-track": p.chartTrack, "--accent": p.accent, "--accent-ink": p.accentInk, "--accent-soft": p.accentSoft, "--accent-text": p.accentText,
+    "--bar": p.bar, "--chart-track": p.chartTrack, "--accent": p.accent, "--accent-ink": p.accentInk, "--accent-soft": p.accentSoft, "--accent-text": p.accentText, "--sel": p.sel, "--sel-text": p.selText,
     "--chart-1": p.chart, "--corr-pos": p.corrPos, "--corr-neg": p.corrNeg,
     ...Object.fromEntries(p.distInk.map((c, i) => [`--dist-ink-${i + 1}`, c])),
   };

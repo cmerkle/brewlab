@@ -1,0 +1,32 @@
+{
+  "id": "cafec-abaca-plus",
+  "version": 1,
+  "name": "CAFEC Abaca+",
+  "brand": "CAFEC",
+  "material": "paper",
+  "color": "white",
+  "details": "Abaca blend.",
+  "sizes": [
+    {
+      "label": "Cup 1",
+      "fits": [
+        "cone-01"
+      ],
+      "packs": [
+        40,
+        100
+      ]
+    },
+    {
+      "label": "Cup 4",
+      "fits": [
+        "cone-02"
+      ],
+      "packs": [
+        40,
+        100
+      ]
+    }
+  ],
+  "source": "https://cafec-jp.com/products/filterpaper/"
+}

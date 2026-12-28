@@ -153,10 +153,17 @@ try {
     check(title.y >= card.y + 2, `"Who drank this?" sits inside its card (title top ${Math.round(title.y)}, card top ${Math.round(card.y)})`);
   }
   await who.getByLabel("Sam").check();
+  // Whoever poured can say how much each had.
+  const samId = await p.evaluate(async () => (await (await fetch("/api/auth/me")).json()).household.find((u) => u.name === "Sam").id);
+  await bf.locator("#bl-drank").fill("70"); await bf.locator("#bl-drank-" + samId).fill("140"); await bf.locator("#bl-drank-" + samId).blur();
   await shot("who-drank");
   await p.getByRole("button", { name: "Save brew" }).click();
   await p.locator('[data-testid="brew-people"]').first().waitFor();
   check((await p.locator('[data-testid="brew-people"]').first().textContent()).includes("For you and Sam"), "the log says who it was for");
+  {
+    const drank = await p.evaluate(async () => (await (await fetch("/api/brews")).json())[0].drinkers.map((d) => [d.drankMl, d.drankShare]));
+    check(JSON.stringify(drank) === "[[70,0.25],[140,0.5]]", `each person's amount is saved (${JSON.stringify(drank)})`);
+  }
 
   // Made for Sam only: unticking yourself hides your tasting fields and needs someone else ticked.
   await p.getByRole("button", { name: "Log a brew manually" }).click();
@@ -282,6 +289,20 @@ try {
   const mh = p.locator('[data-testid="member-household"]');
   check(await mh.isVisible() && /Alex[\s\S]*admin[\s\S]*Sam \(you\)/.test(await mh.innerText()), "a member's Household tab shows who's in it, read-only");
   check(!(await p.locator('[data-testid="sharing-card"]').count()), "a member can't change sharing");
+  // The admin stops sharing the stash: Sam's open app notices on the next page, without a reload.
+  {
+    const a = await fetch(`${BASE}/api/auth/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "alex", password: "alexpassword" }) });
+    const H = { "content-type": "application/json", cookie: (a.headers.get("set-cookie") ?? "").split(";")[0], "sec-fetch-site": "same-origin" };
+    const { sharing: was } = (await (await fetch(`${BASE}/api/setup`, { headers: H })).json()).settings;
+    const share = (stash) => fetch(`${BASE}/api/settings`, { method: "PUT", headers: H, body: JSON.stringify({ sharing: { ...was, stash } }) });
+    await p.goto(`${BASE}/#/brew/stash`);
+    await p.locator(".cards article, .cards section").first().waitFor();
+    await share(false);
+    await p.goto(`${BASE}/#/brew/log`); await p.goto(`${BASE}/#/brew/stash`);
+    check(await p.getByTestId("stash-empty").waitFor({ timeout: 8000 }).then(() => true, () => false), "sharing turned off reaches an app that's already open");
+    await share(was.stash);
+    await p.reload();
+  }
   await p.goto(`${BASE}/#/discover/board`);
   await p.locator('[data-testid="no-board"]').waitFor();
   check(!(await p.locator('[data-testid="refresh-status"]').count()), "no 'never · never' before the first board");
@@ -305,7 +326,7 @@ try {
   const forBoth = p.locator('[data-testid^="brew-"]').filter({ has: p.locator('[data-testid="brew-people"]', { hasText: "For you and Sam" }) }).first();
   await forBoth.getByTestId("brew-details-open").click();
   { const who = await p.getByTestId("brew-page-others").innerText();
-    check(/Who drank it/i.test(who) && /\(you\)/.test(who) && /Sam\s*(·\s*)?4★/.test(who), `the brew's page lists who drank it, you and Sam with Sam's rating: ${who.replace(/\n/g, " | ")}`); }
+    check(/Who drank it/i.test(who) && /\(you\)/.test(who) && /Sam\s*(·\s*)?140 ml · 4★/.test(who), `the brew's page lists who drank it, you and Sam with Sam's rating: ${who.replace(/\n/g, " | ")}`); }
   await p.getByTestId("brew-rate").click();
   const det = p.locator('[data-testid="brew-details"]');
   await det.waitFor();

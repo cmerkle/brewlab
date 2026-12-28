@@ -16,7 +16,7 @@ the recipe's own number, and microns are never applied to a dial.
 
 ## Opening
 
-*Import from CoffeeJSON…* in the + menu on Recipes and on the Stash (also on an empty Recipes page) opens the
+*Import CoffeeJSON…* in the + menu on Recipes and on the Stash (also on an empty Recipes page) opens the
 same sheet. It takes a link, a QR code or a `.json` / `.coffeejson` file, and the
 server decodes it (`POST /api/coffeejson/read {text, langs}`).
 
@@ -99,15 +99,18 @@ wrong type and blank text read as absent.
 - **The rest, into the notes:**
   - description and notes;
   - espresso pressure, pre-infusion and basket;
-  - the filter;
   - additions, each with its amount, temperature and note ("Iced." when ice is one);
+  - author and source link.
+- **Filter:** `filter` is the recipe's first coffee filter, as its material and name. A second one, or whether it goes under
+  the coffee or on top, is a `Filters: …` paragraph in the notes. Reading one links it to a filter of yours only when the
+  name is exactly the same; otherwise the recipe keeps the name. A filter
+  given only by material goes into the notes.
 - **Milk:** on an espresso or moka recipe, the first `milk` addition also fills the recipe's milk (its amount in grams;
   ounces converted) and, when a part of its note names one of Brewlab's milks or drinks ("Latte, Oat milk"), the milk
   type and the drink. Sharing a recipe with milk sends one `milk` addition: the grams, and the drink and milk in its
   note (the format has no drink field). A drink without milk (an Americano, a plain espresso) goes in the notes as its
   own paragraph, `Drink: Americano.`, and reading an espresso or moka recipe takes that paragraph back into the drink. A
   milk addition the milk fields say in full isn't repeated in the recipe's notes.
-  - author and source link.
 - **Translations:** a document's own translations (`localizations`) are picked by BCP-47 lookup from your
   browser's languages. The document's own language counts if it comes first. Step wording is used only when
   it lines up with the steps.
@@ -180,7 +183,7 @@ Written fresh:
 
 - Gear with a registry id goes as `{ id, label }` with the registry's name (and the size or version as `variant`
   for gear with exactly one), never your own name for it. Anything else goes as `custom` with its name.
-- The grind is your grinder's setting as text ("90 clicks").
+- The grind is your grinder's setting as text ("90 clicks"). A blade grinder has no dial: its `size`, and how long it ran as the setting ("12 s").
 - Brewlab's default step names are left out, and every string is NFC.
 - Output passes the format's runtime and authoring JSON Schemas. A round trip that carries members the authoring
   schema doesn't know passes the runtime schema (`tests/coffeejson.test.mjs`).

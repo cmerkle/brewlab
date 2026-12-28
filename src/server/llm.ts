@@ -6,6 +6,7 @@
 //   LLM_API_KEY  = provider key (optional for openai-compatible, e.g. Ollama)
 //   LLM_MODEL    = model id (required except for anthropic, which defaults to claude-opus-5-5)
 //   LLM_BASE_URL = override the API endpoint (required for openai-compatible)
+import { GRIND_SIZES } from "../shared/grindsize.js";
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import OpenAI from "openai";
@@ -15,6 +16,7 @@ import { z } from "zod";
 import type { Component } from "../shared/composition.js";
 import { DECAFFEINATION_METHODS, type Decaffeination } from "../shared/decaffeination.js";
 import { METHODS } from "../shared/grind.js";
+import { FILTER_COLORS, FILTER_MATERIALS, FILTER_PLACES, MAX_USED } from "../shared/coffeefilter.js";
 import { AMOUNT_UNITS, VOLUME_UNITS } from "../shared/water.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { readSecrets, readSection, writeSection, type AiSecrets } from "./secrets.js";
@@ -119,6 +121,16 @@ export const researchSupported = () => llmConfig().researchSupported;
 const DecaffeinationOut = z.enum(Object.keys(DECAFFEINATION_METHODS) as Decaffeination[]).nullable().default(null)
   .describe("Decaffeination separate from the cherry process, only when stated. ea means ethyl acetate or sugarcane, decaf means the method is unknown, and none means explicitly not decaffeinated.");
 
+/** The coffee filters of a brew or recipe draft. "No filter" is its own answer: an empty list only means nothing was said. */
+const UsedFiltersOut = z.array(z.object({ id: z.number().int().nullable().describe("the id of one of the person's filters; null for one they don't have"), name: z.string().max(200),
+  n: z.number().int().min(1).max(9).default(1).describe("how many of it, normally 1 (list them from the bottom of the brewer up)"), place: z.enum(FILTER_PLACES).nullable().default(null).describe("espresso, rapid and aeropress only, when stated: bottom = under the coffee, top = on it") })).max(MAX_USED).nullable().default(null)
+  .describe("the coffee filters used, only when stated or taken from a recipe; null when not said (never means none)");
+const NoFilterOut = z.boolean().nullable().default(null).describe("true only when the person says it was made without a coffee filter; else null");
+/** How long a blade grinder ran. */
+const GrindTimeOut = z.number().min(1).max(600).nullable().default(null).describe("blade grinder only: how many seconds it ran, only when stated; null for every other grinder and when not said");
+const GrindSizeOut = z.enum(GRIND_SIZES).nullable().default(null)
+  .describe("how pre-ground coffee is ground, or how coarse a blade grinder's grounds look, only when stated: fine for espresso, medium_fine for pour-over, moka or AeroPress, medium for filter machines, coarse for French press (cafetiere); else null");
+
 const LabelDraft = z.object({
   name: z.string().describe("Coffee / bean name as printed, or empty string"),
   roaster: z.string(),
@@ -126,14 +138,18 @@ const LabelDraft = z.object({
   processMethod: z.string(),
   decaffeination: DecaffeinationOut,
   roastLevel: z.string(),
+  preGround: z.boolean().nullable().default(null).describe("true only when it's stated to be sold ground (ground coffee, pre-ground), false when stated whole bean; null when it doesn't say or comes either way"),
+  grindSize: GrindSizeOut,
   roastDate: z.string().describe("YYYY-MM-DD if a roast date is printed, else empty"),
   amountG: z.number().nullable().describe("Bag size in grams if printed (convert oz to g), else null"),
+  price: z.number().nullable().default(null).describe("The price if one is printed or on a price sticker, exactly as written, else null"),
+  priceCurrency: z.string().nullable().default(null).describe("ISO 4217 code of that price's currency when the label makes it clear, else null"),
 });
 export type LabelDraftT = z.infer<typeof LabelDraft>;
 
 const LABEL_PROMPT =
   "This is a photo of a coffee bag label. Read only what is actually printed on it. " +
-  "Return the coffee name, roaster, origin, process, decaffeination, roast level, roast date and bag size. " +
+  "Return the coffee name, roaster, origin, process, decaffeination, roast level, roast date, bag size, price, and whether it is whole bean or already ground. " +
   "Leave any field empty (or null) if it is not printed or not legible — never guess.";
 
 const Candidate = z.object({
@@ -157,6 +173,7 @@ const Candidate = z.object({
     pct: z.number().nullable().default(null).describe("its share in percent, only when the roaster states it"),
   })).nullable().default(null).describe("for a blend, each component the roaster lists (origin, process, variety …); null for a single origin"),
   priceAmount: z.number().nullable(),
+  priceCurrency: z.string().nullable().default(null).describe("ISO 4217 code of priceAmount's currency (USD, GBP, EUR …), else null"),
   url: z.string(),
   whyFit: z.string(),
 });
@@ -187,10 +204,13 @@ const BagLookup = z.object({
   processMethod: z.string(),
   decaffeination: DecaffeinationOut,
   roastLevel: z.string(),
+  preGround: z.boolean().nullable().default(null).describe("true only when it's stated to be sold ground (ground coffee, pre-ground), false when stated whole bean; null when it doesn't say or comes either way"),
+  grindSize: GrindSizeOut,
   tastingNotes: z.string(),
   details: z.string().describe("Other stated details: region, producer/farm, variety, altitude — or empty"),
   amountG: z.number().nullable().describe("Bag size in grams as sold on that page (convert oz to g), else null"),
-  price: z.number().nullable().describe("Price in USD for that bag size, else null"),
+  price: z.number().nullable().describe("Price for that bag size exactly as the page states it (never converted), else null"),
+  priceCurrency: z.string().nullable().default(null).describe("ISO 4217 code of that price's currency (USD, GBP, EUR …) when the page makes it clear, else null"),
 });
 export type BagLookupT = z.infer<typeof BagLookup>;
 export interface LookupInput { name?: string; roaster?: string; origin?: string; processMethod?: string; roastLevel?: string; url?: string }
@@ -198,7 +218,7 @@ export interface LookupInput { name?: string; roaster?: string; origin?: string;
 export function lookupPrompt(o: LookupInput): string {
   if (o.url) return [
     `Use web search to find the coffee product at this exact URL: ${o.url}`,
-    "Return that exact product page URL and only details stated on that page: name, roaster, origin, process, decaffeination, roast level, tasting notes, other details, bag size and price.",
+    "Return that exact product page URL and only details stated on that page: name, roaster, origin, process, decaffeination, roast level, tasting notes, other details, whether it is sold ground, bag size and price with its currency.",
     "Do not substitute another product or site. Never guess or use model memory; if the page cannot be found or read using web search, set found=false and leave the fields empty.",
   ].join("\n");
   const known = (["name", "roaster", "origin", "processMethod", "roastLevel"] as const)
@@ -208,7 +228,7 @@ export function lookupPrompt(o: LookupInput): string {
     known,
     "",
     "Use web search to find THIS coffee on the roaster's own website (or the roaster's official shop). Return the product page URL and what that page states:",
-    "origin, process, decaffeination, roast level, tasting notes, other details (region, producer/farm, variety, altitude), bag size and price.",
+    "origin, process, decaffeination, roast level, tasting notes, other details (region, producer/farm, variety, altitude), whether it is sold ground, bag size and price with its currency.",
     "Rules: only use the roaster's own page — not retailers, reviews or roundups. If the roaster has several similar coffees, only match the one the label describes.",
     "Copy what the page says; never guess. Leave a field empty (or null) if the page doesn't state it. If you can't find the coffee on the roaster's site, set found=false and leave everything empty.",
   ].join("\n");
@@ -236,7 +256,7 @@ export function researchPrompt(o: ResearchInput): string {
       JSON.stringify(o.seeds),
     ] : []),
     "",
-    "priceAmount is a USD number, or null if the page does not explicitly state a USD price. Do not convert other currencies.",
+    "priceAmount is the price exactly as the page states it and priceCurrency its ISO 4217 code (USD, GBP, EUR …); both null when the page doesn't make the price and its currency clear. Never convert a price.",
     "seasonNote: one or two sentences on what is happening in coffee this week.",
   ].join("\n");
 }
@@ -251,8 +271,8 @@ export const BrewAdviceOut = z.object({
   diagnosis: z.string().max(40).describe("One of: under, over, slow, fast, uneven, weak, strong, good, unclear"),
   headline: z.string().max(80).describe("A few words, e.g. 'Under-extracted' or 'Nothing to change'"),
   changes: z.array(z.object({
-    kind: z.enum(["grind", "temp", "dose", "water", "technique"]),
-    to: z.number().nullable().describe("The new value in the brew's own units (grind dial number, °C, grams); null for technique"),
+    kind: z.enum(["grind", "temp", "dose", "water", "technique", "filter"]),
+    to: z.number().nullable().describe("The new value in the brew's own units (grind dial number, °C, grams); null for technique and filter, unless the brief asks for a number there"),
     text: z.string().max(300).describe("What to do, in a short imperative sentence"),
     why: z.string().max(300).describe("Why, referring to what the brewer noted"),
   })).max(3),
@@ -290,19 +310,21 @@ function validated<T>(schema: z.ZodType<T>, data: unknown, what: string): T {
 
 /** A complete proposed recipe, using only selected gear IDs and the grinder's native units. */
 export const BrewRecipeOut = z.object({
-  name: z.string(), brewerId: z.string(), grinderId: z.string(), method: z.enum(METHODS),
+  name: z.string(), brewerId: z.string(), grinderId: z.string().describe("the grinder's id; an empty string for pre-ground coffee"), method: z.enum(METHODS),
   doseG: z.number(), waterG: z.number(), tempC: z.number(), grindSetting: z.number().nullable(),
+  grindSize: z.enum(GRIND_SIZES).nullable().default(null).describe("for a blade grinder only: how coarse the grounds should look; null otherwise"),
   grindSecondary: z.string().nullable(), notes: z.string(), preparation: z.string(),
   steps: z.array(z.object({ label: z.string(), detail: z.string(), atSec: z.number(), targetWaterG: z.number().nullable() })),
   targetSec: z.number().nullable().describe("when the whole brew should finish, in seconds, e.g. 30 for an espresso shot or 195 for a pour-over; null when there's no usual target"),
   drink: z.string().nullable().default(null).describe("espresso or moka only: the drink it's for (one of the listed drinks) when the drinker asks for a milk drink or their history is milk drinks; null otherwise"),
   milkG: z.number().nullable().default(null).describe("milk in grams for a milk drink (a typical amount for it); null for no milk"),
   milkType: z.string().nullable().default(null).describe("the milk, only when the drinker says or their history shows it; null otherwise"),
+  filterId: z.number().int().nullable().default(null).describe("the id of one of the listed coffee filters that fits the chosen brewer; null when none is listed for it"),
 });
 export type BrewRecipeOutT = z.infer<typeof BrewRecipeOut>;
 /** A recommendation; the target time, added later, may be left out (= none). */
 const recipeOutOf = (x: unknown): BrewRecipeOutT =>
-  validated(BrewRecipeOut, x && typeof x === "object" && !Array.isArray(x) ? { targetSec: null, drink: null, milkG: null, milkType: null, ...(x as object) } : x, "Recipe");
+  validated(BrewRecipeOut, x && typeof x === "object" && !Array.isArray(x) ? { targetSec: null, drink: null, milkG: null, milkType: null, grindSize: null, filterId: null, ...(x as object) } : x, "Recipe");
 
 /**
  * The assistant's reply: an answer plus reviewable drafts (new items, or changes to an existing one by
@@ -322,26 +344,47 @@ const BrewDraftOut = z.object({
   totalTimeSec: z.number().min(0).max(36000).nullable(),
   drink: z.string().max(60).nullable().default(null).describe("espresso or moka only: what it was made into, in Brewlab's words when one fits (listed in the instructions), else as stated; null when not said"),
   milkG: z.number().min(0).max(2000).nullable().default(null).describe("milk in grams, only when stated"), milkType: z.string().max(60).nullable().default(null).describe("the milk, in Brewlab's words when one fits (listed in the instructions); only when stated"),
+  drankMl: z.number().min(1).max(5000).nullable().default(null).describe("how much of the brew the person drank, in ml (1 fl oz = 29.6 ml), only when they say they had part of it; else null"),
+  filters: UsedFiltersOut, noFilter: NoFilterOut,
+  preGround: z.boolean().nullable().default(null).describe("true when the coffee was bought ground (no grinder or grind setting then); null = as the bag is"), grindSize: GrindSizeOut, grindTimeSec: GrindTimeOut,
   /** The scales (How it brewed / Flavour): a scale id and its stop, 1–5 (3 = the middle). */
   scales: z.array(z.object({ id: z.string().max(40), stop: z.number().int().min(1).max(5) })).max(10).default([])
     .describe("How it brewed / Flavour scale answers the person gave: scale id and stop 1-5 (3 = the middle); empty when they gave none"),
 });
+const NUM = z.number().min(-1000).max(1000);
+/** A Fellow Aiden profile on a recipe draft; loose here, checked against the Aiden's limits by checkAidenProfile. */
+const AidenDraftOut = z.object({
+  title: z.string().max(200), ratio: NUM, bloomEnabled: z.boolean(), bloomRatio: NUM, bloomDuration: NUM, bloomTemperature: NUM,
+  ssPulsesEnabled: z.boolean(), ssPulsesNumber: NUM, ssPulsesInterval: NUM, ssPulseTemperatures: z.array(NUM).max(20),
+  batchPulsesEnabled: z.boolean(), batchPulsesNumber: NUM, batchPulsesInterval: NUM, batchPulseTemperatures: z.array(NUM).max(20),
+});
 const RecipeDraftOut = z.object({ editId: editId("recipe"), name: z.string().max(200).nullable(), brewerId: z.string().max(100).nullable(), grinderId: z.string().max(100).nullable(), inventoryId: z.number().int().nullable(),
-  coffee: z.string().max(200).nullable().describe("the coffee's name when it isn't a bag in the Stash (inventoryId null); null when inventoryId is set"), method: z.enum(METHODS).nullable(), roastLevel: z.string().max(200).nullable(), doseG: z.number().min(0.1).max(500).nullable(), waterG: z.number().min(1).max(5000).nullable(), tempC: z.number().min(0).max(100).nullable(), grindSetting: z.number().min(0).max(10000).nullable(), targetSec: z.number().int().min(1).max(36000).nullable().describe("when the whole brew should finish, in seconds (e.g. 30 for an espresso shot); null when unknown"),
+  coffee: z.string().max(200).nullable().describe("the coffee's name when it isn't a bag in the Stash (inventoryId null); null when inventoryId is set"), method: z.enum(METHODS).nullable(), roastLevel: z.string().max(200).nullable(), doseG: z.number().min(0.1).max(500).nullable(), waterG: z.number().min(1).max(5000).nullable(), tempC: z.number().min(0).max(100).nullable(), grindSetting: z.number().min(0).max(10000).nullable(), preGround: z.boolean().nullable().default(null).describe("true when the recipe is for coffee bought ground (no grinder or grind setting then); null = as its coffee is"), grindSize: GrindSizeOut, grindTimeSec: GrindTimeOut, targetSec: z.number().int().min(1).max(36000).nullable().describe("when the whole brew should finish, in seconds (e.g. 30 for an espresso shot); null when unknown"),
   drink: z.string().max(60).nullable().default(null).describe("espresso or moka only: what it was made into, in Brewlab's words when one fits (listed in the instructions), else as stated; null when not said"),
   milkG: z.number().min(0).max(2000).nullable().default(null).describe("milk in grams, only when stated"), milkType: z.string().max(60).nullable().default(null).describe("the milk, in Brewlab's words when one fits (listed in the instructions); only when stated"),
-  notes: z.string().max(5000).nullable(), steps: z.array(z.object({ label: z.string().max(200), detail: z.string().max(500).nullable(), atSec: z.number().min(0).max(36000).nullable(), targetWaterG: z.number().min(0).max(5000).nullable() })).max(50) });
+  filters: UsedFiltersOut, noFilter: NoFilterOut,
+  notes: z.string().max(5000).nullable(), steps: z.array(z.object({ label: z.string().max(200), detail: z.string().max(500).nullable(), atSec: z.number().min(0).max(36000).nullable(), targetWaterG: z.number().min(0).max(5000).nullable() })).max(50) ,
+  aidenProfile: AidenDraftOut.nullable().describe("for every new recipe whose brewer takesAidenProfiles; else null") });
 const GearDraftOut = z.object({ editId: z.string().max(100).nullable().describe("id of the person's gear to change (only the fields to change are filled), or null for new gear"), name: z.string().max(200).nullable(), type: z.enum(["grinder", "brewer", "other"]).nullable(), brand: z.string().max(200).nullable(), details: z.string().max(2000).nullable(), units: z.string().max(50).nullable(), burrs: z.string().max(200).nullable(),
-  variants: z.array(z.string().max(60)).max(10).nullable().default(null).describe("a grinder's version as its maker names it (Gen 2), or a brewer's sizes; only when stated, else null"), defaultMethod: z.enum(METHODS).nullable() });
+  variants: z.array(z.string().max(60)).max(10).nullable().default(null).describe("a grinder's version as its maker names it (Gen 2), or a brewer's sizes; only when stated, else null"), defaultMethod: z.enum(METHODS).nullable(),
+  automatic: z.boolean().nullable().default(null).describe("brewers only: true for a drip machine that brews by itself once started, false when the person pours or presses; null for other gear or when unknown"),
+  blade: z.boolean().nullable().default(null).describe("grinders only: true for a blade grinder (a spinning blade, no size setting), false for a burr grinder; null for other gear or when unknown") });
 const BagDraftOut = z.object({ editId: editId("bag"), name: z.string().max(200).nullable(), roaster: z.string().max(200).nullable(), origin: z.string().max(200).nullable(), processMethod: z.string().max(200).nullable(), variety: z.string().max(200).nullable().default(null), producer: z.string().max(200).nullable().default(null), elevationLow: z.number().min(0).max(5000).nullable().default(null).describe("elevation in metres (convert feet: × 0.3048); the lower end of a stated range, or the one number"), elevationHigh: z.number().min(0).max(5000).nullable().default(null).describe("the top of a stated elevation range in metres; null for one number"),
+  preGround: z.boolean().nullable().default(null).describe("true when the coffee was bought ground, false when it's whole beans; null when not said"),
+  grindSize: GrindSizeOut,
   decaffeination: DecaffeinationOut,
   species: z.string().max(100).nullable().default(null).describe("Arabica, Robusta (Canephora), Liberica, Excelsa or as stated; null when not stated (never assume Arabica)"),
   components: z.array(z.object({ name: z.string().max(200).nullable(), origin: z.string().max(200).nullable(), processMethod: z.string().max(200).nullable(), variety: z.string().max(200).nullable(), species: z.string().max(100).nullable(), producer: z.string().max(200).nullable(), elevationLow: z.number().min(0).max(5000).nullable().describe("metres"), elevationHigh: z.number().min(0).max(5000).nullable().describe("metres, top of a range"),
     decaffeination: DecaffeinationOut, pct: z.number().min(0).max(100).nullable().describe("this component's share in %, only when stated; never guessed") })).max(10).nullable().default(null)
     .describe("a blend's components (two or more), each with its own origin, process, species, variety, producer and elevation; null for a single-origin coffee (use the bag's own fields)"),
-  roastLevel: z.string().max(200).nullable(), roastDate: z.string().max(10).nullable(), purchaseDate: z.string().max(10).nullable(), tastingNotes: z.array(z.string().max(60)).max(30), amountG: z.number().min(1).max(10000).nullable(), price: z.number().min(0).max(10000).nullable(), url: z.string().max(2000).nullable(), notes: z.string().max(5000).nullable() });
+  roastLevel: z.string().max(200).nullable(), roastDate: z.string().max(10).nullable(), purchaseDate: z.string().max(10).nullable(), tastingNotes: z.array(z.string().max(60)).max(30), amountG: z.number().min(1).max(10000).nullable(), price: z.number().min(0).max(100_000_000).nullable(), priceCurrency: z.string().max(20).nullable().default(null).describe("ISO 4217 code of price when it isn't the household's currency; else null"), url: z.string().max(2000).nullable(), notes: z.string().max(5000).nullable() });
 const WaterDraftOut = z.object({ editId: editId("water recipe"), name: z.string().max(200).nullable(), baseId: z.string().max(100).nullable().describe("a base id from water_recipes' library"), volume: z.number().min(0.01).max(1000).nullable(), volumeUnit: z.enum(VOLUME_UNITS).nullable(),
   additives: z.array(z.object({ additiveId: z.string().max(100).nullable().describe("an additive id from water_recipes' library"), concentrateId: z.number().int().nullable().describe("for a line of one of the person's concentrates: that water's id (a water marked concentrate); else null"), name: z.string().max(200), amount: z.number().min(0).max(100000), unit: z.enum(AMOUNT_UNITS) })).max(20), notes: z.string().max(5000).nullable() });
+/** A coffee filter (Gear → Filters). How many are left isn't here: the person sets the count themselves. */
+const FilterDraftOut = z.object({ editId: editId("coffee filter"), libraryId: z.string().max(100).nullable().default(null).describe("for a new filter Brewlab's library knows: its libraryId from coffee_filters; else null"),
+  name: z.string().max(200).nullable(), brand: z.string().max(200).nullable(), material: z.enum(FILTER_MATERIALS).nullable(), color: z.enum(FILTER_COLORS).nullable().describe("paper only; natural = unbleached"),
+  size: z.string().max(100).nullable().describe("the size on the pack, e.g. 02; with libraryId, one of its sizes"), shape: z.string().max(60).nullable().describe("a shape id from coffee_filters' library, only when known"),
+  packSize: z.number().int().min(1).max(100000).nullable().describe("filters in a pack, only when stated"), notes: z.string().max(2000).nullable() });
 export const ACTION_TYPES = ["use_coffee", "set_remaining", "finish_bag", "open_bag", "unopen_bag", "unfinish_bag", "freeze_bag", "thaw_bag"] as const;
 const ActionOut = z.object({ type: z.enum(ACTION_TYPES).describe("use_coffee: take grams from a bag without logging a brew; set_remaining: set how much coffee is left in the bag to grams (the bag size = full again; logged brews stay logged); finish_bag: mark a bag finished; open_bag: mark an unopened bag opened; unopen_bag: an open bag back to unopened (clears its opened date); unfinish_bag: a finished bag back to the Stash; freeze_bag: the bag goes in the freezer now; thaw_bag: a frozen bag comes out now"), bagId: z.number().int(), grams: z.number().min(0).max(10000).nullable().describe("use_coffee: grams used; set_remaining: grams left; else null") });
 /** No cap on how many drafts or buttons one reply carries: the person can ask for many at once (bulk recipes). Only the
@@ -351,7 +394,7 @@ export const AssistantOut = z.object({
   /** Pages a web search used for the answer (empty without search). */
   sources: z.array(z.object({ title: z.string().max(300), url: z.string().max(2000) })).max(10),
   brews: z.array(BrewDraftOut), recipes: z.array(RecipeDraftOut), gear: z.array(GearDraftOut),
-  bags: z.array(BagDraftOut), waters: z.array(WaterDraftOut),
+  bags: z.array(BagDraftOut), waters: z.array(WaterDraftOut), filters: z.array(FilterDraftOut).default([]),
   /** One-tap changes the person confirms by tapping. */
   actions: z.array(ActionOut),
 });
@@ -379,10 +422,12 @@ export interface AssistantTool {
 function withLists(x: unknown): unknown {
   if (!x || typeof x !== "object" || Array.isArray(x)) return x;
   const o: Record<string, unknown> = { ...(x as Record<string, unknown>) };
-  for (const k of ["brews", "recipes", "gear", "bags", "waters", "actions", "sources"]) if (o[k] == null) o[k] = [];
+  for (const k of ["brews", "recipes", "gear", "bags", "waters", "filters", "actions", "sources"]) if (o[k] == null) o[k] = [];
   if (Array.isArray(o.sources) && o.sources.length > 10) o.sources = o.sources.slice(0, 10);
   // Fields added later (the target time): a reply that leaves them out means "not known".
   if (Array.isArray(o.recipes)) o.recipes = o.recipes.map((r) => (r && typeof r === "object" ? { targetSec: null, ...(r as object) } : r));
+  // A newer optional draft field a model may leave out.
+  if (Array.isArray(o.recipes)) o.recipes = o.recipes.map((r) => (r && typeof r === "object" && !("aidenProfile" in r) ? { ...r, aidenProfile: null } : r));
   return o;
 }
 /** A reply cut off at the output limit: said as such, so the person can ask for less at once. */

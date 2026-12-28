@@ -3,7 +3,11 @@ import { CATEGORIES, GearCareOwnSchema } from "./catalog.js";
 import { z } from "zod";
 import { httpUrl } from "../shared/url.js";
 import { METHODS, toGrindNumber } from "../shared/grind.js";
+import { currencyCode } from "../shared/money.js";
+import { GRIND_SIZES } from "../shared/grindsize.js";
 import { AMOUNT_UNITS, VOLUME_UNITS } from "../shared/water.js";
+import { PROFILE_FORMATS } from "../shared/aiden.js";
+import { isNoFilter, FILTER_COLORS, FILTER_MATERIALS, MAX_FITS, FILTER_PLACES, MAX_KEPT } from "../shared/coffeefilter.js";
 import { COFFEEJSON_ID, CARRIED_MAX_BYTES } from "../shared/coffeejson.js";
 
 /** The CoffeeJSON element a recipe or bag was opened from and what it opened as (src/shared/coffeejson.ts `Carried`). */
@@ -22,7 +26,7 @@ export const LIMITS = {
   tempC: { min: 0, max: 100, step: 1 },
   rating: { min: 0.5, max: 5, step: 0.5 },
   amountG: { min: 1, max: 10000, step: 1 },
-  price: { min: 0, max: 10000, step: 0.01 },
+  price: { min: 0, max: 100_000_000, step: 0.01 },
   totalTimeSec: { min: 0, max: 36000, step: 1 },
   targetWaterG: { min: 0, max: 5000, step: 1 },
   atSec: { min: 0, max: 36000, step: 1 },
@@ -44,6 +48,15 @@ const date = z
   .optional()
   .or(z.literal("").transform(() => null));
 
+/** Bought ready ground (0/1 from the database reads as false/true), and its size. */
+const preGround = z.union([z.boolean(), z.literal(0).transform(() => false), z.literal(1).transform(() => true)]).optional();
+const grindSize = z.enum(GRIND_SIZES).nullable().optional();
+/** How long a blade grinder ran, in seconds. */
+const grindTimeSec = z.number().min(1, "Grind time must be at least 1 second").max(600, "Grind time must be at most 10 minutes").transform((n) => Math.round(n)).nullable().optional();
+
+/** The currency of a price (ISO 4217); left out = the household's. */
+const currency = z.string().refine((c) => currencyCode(c) != null, "Currency must be a three-letter code like USD or GBP").transform((c) => currencyCode(c)).nullable().optional();
+
 const coffeejsonIndex = z.number().int().nonnegative().optional();
 
 export const StepSchema = z.object({
@@ -63,6 +76,10 @@ const grind = z.preprocess(
   z.number({ error: "Grind setting must be a number" }).min(0, "Grind setting can't be negative").max(10000, "Grind setting must be at most 10000").nullable(),
 ).optional();
 
+const usedFilters = z.array(z.object({
+  id: z.number().int().nullable().optional(), name: str(200), n: z.number().int().min(1).max(9, "At most 9 of one filter").default(1), place: z.enum(FILTER_PLACES).nullable().optional(),
+})).max(MAX_KEPT, `At most ${MAX_KEPT} filters in a brew`).nullable().optional();
+
 export const RecipeSchema = z.object({
   name: z.string().trim().min(1, "Name is required").max(200),
   brewerId: str(100),
@@ -76,6 +93,10 @@ export const RecipeSchema = z.object({
   grinderName: str(200),
   grindSetting: grind,
   grindSecondary: str(100),
+  /** For coffee bought ground (then no grinder; `grindSize` is its size); null = as its coffee is. */
+  preGround: preGround.nullable(),
+  grindSize,
+  grindTimeSec,
   /** What the shot was made into (espresso / moka: a drink from the list or typed), and the milk in it (grams, kind). */
   drink: str(60),
   milkG: z.number().min(0, "Milk can't be negative").max(2000, "Milk must be at most 2000 g").nullable().optional(),
@@ -84,6 +105,8 @@ export const RecipeSchema = z.object({
   notes: str(5000),
   favorite: z.boolean().optional(),
   inventoryId: z.number().int().nullable().optional(),
+  /** Coffee filters: null = not recorded, [] = none used. Left out = kept. */
+  filters: usedFilters,
   waterId: z.number().int().nullable().optional(),
   waterName: str(200),
   /** The roast the recipe was written for (a roast level; null = the roast nudge's baseline). */
@@ -113,6 +136,7 @@ export const RoasterNoteScoresSchema = z.array(z.object({
   score: z.number().int().min(1).max(5),
 })).max(40).refine((scores) => new Set(scores.map(({ note }) => note)).size === scores.length, "Rate each roaster note once.");
 
+const drankMl = z.number({ error: "How much someone drank must be a number" }).min(1, "How much someone drank must be at least 1 ml").max(5000, "How much someone drank must be at most 5000 ml");
 export const BrewSchema = z.object({
   photos: z.array(z.string().regex(BREW_PHOTO_PATH)).max(MAX_BREW_PHOTOS).optional(),
   recipeId: z.number().int().nullable().optional(),
@@ -128,6 +152,10 @@ export const BrewSchema = z.object({
   grinderName: str(200),
   grindSetting: grind,
   grindSecondary: str(100),
+  /** The coffee was bought ground: no grinder or setting. Left out = the bag's, unless a grinder is given. */
+  preGround,
+  grindSize,
+  grindTimeSec,
   /** What the shot was made into (espresso / moka: a drink from the list or typed), and the milk in it (grams, kind). */
   drink: str(60),
   milkG: z.number().min(0, "Milk can't be negative").max(2000, "Milk must be at most 2000 g").nullable().optional(),
@@ -144,6 +172,8 @@ export const BrewSchema = z.object({
     const t = Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(s) ? `${s}T12:00:00` : s);
     return Number.isFinite(t) ? new Date(t).toISOString() : s;
   }).optional(),
+  /** Coffee filters: null = not recorded, [] = none used. Left out = kept. */
+  filters: usedFilters,
   waterId: z.number().int().nullable().optional(),
   waterName: str(200),
   /** How it tasted (your own) and how it went (the brewer's): tags, like a bag's tasting notes. */
@@ -153,11 +183,17 @@ export const BrewSchema = z.object({
   sliders: z.record(z.string().regex(/^[a-z0-9-]{1,30}$/), z.number().int().min(1).max(5)).refine((o) => Object.keys(o).length <= 10, "Too many sliders").optional(),
   roasterNoteScores: RoasterNoteScoresSchema.optional(),
   timeline: TimelineSchema.nullable().optional(),
+  /** The settings an Aiden ran (checked where it's saved: brewValues). */
+  aidenProgram: z.unknown().optional(),
   /** This brew followed the suggestion made for that earlier brew (its id). */
   suggestionFrom: z.number().int().nullable().optional(),
   techniqueTried: z.boolean().optional(),
   /** false = you made it for the people in `drinkers` and didn't drink it yourself (default true). */
   brewerDrank: z.boolean().optional(),
+  /** How much of the brew you drank, in ml (null = all of it, or an even share with the others who drank it). */
+  drankMl: drankMl.nullable().optional(),
+  /** From the brewer, who may have poured: the same for others who drank it, by their id. Each can still change their own. */
+  drinkerMl: z.record(z.string().regex(/^\d+$/), drankMl.nullable()).optional(),
 });
 
 const ppmIn = (label: string) =>
@@ -185,6 +221,26 @@ export const WaterSchema = z.object({
   notes: str(5000),
   source: z.string().trim().max(2000).refine((u) => u === "" || /^https?:\/\/\S+$/.test(u), "The source must be a link starting with https://").nullable().optional(),
 });
+
+const filterCount = (least: number) => z.number({ error: "Enter how many" }).int("Enter a whole number").min(least, `Enter at least ${least}`).max(100000, "Enter at most 100000");
+export const FilterSchema = z.object({
+  /** How many there are now: starts or corrects the count; null stops it; left out keeps it as it is. */
+  count: filterCount(0).nullable().optional(),
+  name: z.string().trim().min(1, "Name is required").max(200).refine((n) => !isNoFilter(n), "\"No filter\" is what a brew without one says. Give it another name."),
+  brand: str(200),
+  material: z.enum(FILTER_MATERIALS, { error: "Choose a material (paper, cloth, metal or other)" }),
+  color: z.enum(FILTER_COLORS).nullable().optional(),
+  size: str(100),
+  /** Its shape (an id in catalog/filter-fits.json). A filter has one; the brewers that take it list it. */
+  fits: z.array(z.string().max(60)).max(1, "A filter has one shape").default([]),
+  packSize: z.number({ error: "The pack size must be a number" }).int("The pack size must be a whole number").min(1, "The pack size must be at least 1").max(100000, "The pack size must be at most 100000").nullable().optional(),
+  notes: str(2000),
+  source: linkUrl,
+});
+
+/** A pack added to a counted filter (routes-filters.ts). */
+export const FilterPackSchema = z.object({ add: filterCount(1), left: z.number({ error: "Say how many were left" }).int() });
+export const PastBrewsSchema = z.object({ ids: z.array(z.number().int()).min(1, "Choose some brews").max(20000), undo: z.boolean().default(false) });
 
 /** Elevation in metres (src/shared/elevation.ts). */
 const elev = z.number().min(0).max(MAX_ELEVATION_M, `Elevation must be at most ${MAX_ELEVATION_M} m.`).nullable().optional();
@@ -264,6 +320,8 @@ export const InventorySchema = z.object({
   rating: ratingSchema.nullable().optional(),
   notes: str(5000),
   source: z.enum(["manual", "Coffee Recommendations"]).optional(),
+  preGround,
+  grindSize,
   photo: z.string().regex(/^\/uploads\/bag-[\w.-]+\.(jpg|png)$/, "Invalid photo reference").nullable().optional(),
   /** Tasting-note tags ("strawberry", "milk chocolate"). */
   tastingNotes: z.array(z.string().trim().min(1).max(60, "A tasting note can be at most 60 characters")).max(40).optional(),
@@ -280,6 +338,8 @@ export const RecommendationSchema = z
     tastingNotes: z.string().max(1000).nullable().optional(),
     roastLevel: z.string().max(100).nullable().optional(),
     priceAmount: z.number().nullable().optional(),
+    /** The currency of priceAmount; left out = the household's. */
+    priceCurrency: currency,
     priceText: z.string().max(100).nullable().optional(),
     url: linkUrl,
     ...coffeeExtras,
@@ -302,7 +362,7 @@ export const GrindRangesSchema = z
     safeMin: z.number().nullable().optional(),
     safeMax: z.number().nullable().optional(),
     step: z.number().positive().nullable().optional(),
-    notation: z.enum(["decimal", "thirds"]).optional(),
+    stepless: z.boolean().optional(),
     dialDivisor: z.number().positive().nullable().optional(),
     secondaryLabel: z.string().max(100).optional(),
     adjustmentSpans: z.partialRecord(z.enum(METHODS), z.number().positive()).optional(),
@@ -325,6 +385,12 @@ export const GearSchema = z.object({
   variants: z.array(z.string().max(200)).max(20).nullable().optional(),
   grindRanges: GrindRangesSchema,
   defaultMethod: method,
+  /** Brews by itself once started (a drip machine). Omit to keep it; a new brewer then follows its kind. */
+  automatic: z.boolean().nullable().optional(),
+  /** Brew-profile format a brewer takes ("aiden" = Fellow Aiden), or null. */
+  profiles: z.enum(Object.keys(PROFILE_FORMATS) as [string, ...string[]]).nullable().optional(),
+  /** The filter shapes a brewer takes ([] = none said). Omit to keep them. */
+  filterFits: z.array(z.object({ fit: z.string().min(1).max(60), methods: z.array(z.enum(METHODS)).max(METHODS.length).optional() })).max(MAX_FITS).nullable().optional(),
   /** The same model's id in CoffeeJSON's gear registry ("hario-v60"), or null. Omit to keep it. */
   coffeejsonId: z.preprocess((x) => (typeof x === "string" ? x.trim().toLowerCase() : x),
     z.union([z.literal(""), z.string().max(100).regex(COFFEEJSON_ID, "The CoffeeJSON id is lowercase words joined by dashes, like hario-v60")]).nullable()).optional(),
@@ -374,6 +440,7 @@ export const CandidateSchema = z.object({
   roastLevel: str(100),
   ...coffeeExtras,
   priceAmount: z.number().nullable().optional(),
+  priceCurrency: currency,
   priceText: str(100),
   url: linkUrl,
   whyFit: str(2000),

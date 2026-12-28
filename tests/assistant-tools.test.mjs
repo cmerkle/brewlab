@@ -253,6 +253,32 @@ test("brew_setup uses Brew setup's own numbers and brew_troubleshoot its rules o
   assert.ok(lib.library.additives.some((a) => a.id === "epsom-salt")); assert.ok(lib.library.bases.some((b) => b.id === "distilled"));
 });
 
+test("brew_setup sets a Fellow Aiden up as Brew setup does: basket, dial amounts, ratio, coffee typed over", async () => {
+  const aiden = (await call("POST", "/api/gear/from-catalog", { catalogId: "fellow-aiden" })).body;
+  const cup = (await call("POST", "/api/recipes", { name: "Tool cup", method: "pourover", brewerId: aiden.id, doseG: 20, waterG: 320, tempC: 94, grinderId: small.id, grinderName: small.name, grindSetting: 15, steps: [] })).body;
+  const run = (args) => JSON.parse(new ToolRunner(assistantContext(db, 1, getSettings(db, 1)).tools).run("brew_setup", { recipeId: cup.id, ...args }));
+  const plain = run({});
+  assert.deepEqual([plain.method, plain.doseG, plain.waterG, plain.aiden.setRatio, plain.aiden.coffeeItAsksForG], ["pourover", 20, 320, "1:16", 20]);
+  assert.match(plain.aiden.onTheAiden, /not set/);
+  const off = run({ waterG: 333 });
+  assert.notEqual(off.waterG, 333); assert.match(off.why.join(" "), /nearest water amount/);
+  assert.equal(off.steps.at(-1).targetWaterG, off.waterG, "the pours end at the amount on the dial");
+  const stronger = run({ aidenRatio: 15 });
+  assert.deepEqual([stronger.waterG, stronger.aiden.setRatio, stronger.doseG], [320, "1:15", 21.3], "another ratio moves the coffee, never the water");
+  const typed = run({ waterG: 320, doseG: 22 });
+  assert.deepEqual([typed.doseG, typed.waterG, typed.aiden.setRatio, typed.aiden.coffeeItAsksForG], [22, 320, "1:16", 20], "coffee typed over leaves the water and ratio");
+  assert.match(typed.aiden.note, /asks for 20 g/);
+  const batch = run({ waterG: 900 });
+  assert.equal(batch.method, "batch", "an amount only the batch basket takes");
+  assert.equal(run({ waterG: 450, aidenBasket: "batch" }).method, "batch"); assert.equal(run({ waterG: 450, aidenBasket: "ss" }).method, "pourover");
+  // From Brew setup's screen: the basket and ratio picked there reach the assistant.
+  const seen = assistantContext(db, 1, getSettings(db, 1)).focusDetails({ kind: "setup", setup: { recipeId: cup.id, doseG: 28.1, waterG: 450, tempC: 92, aidenBasket: "batch", aidenRatio: 16, aidenPulses: 2 } });
+  const as = seen.brewSetup.recipeAsSetUp;
+  assert.deepEqual([as.method, as.tempC, as.aiden.setRatio], ["batch", 92, "1:16"]); assert.match(as.aiden.pours, /2 pulses/);
+  const lib = JSON.parse(new ToolRunner(assistantContext(db, 1, getSettings(db, 1)).tools).run("gear_library", { query: "aiden" }));
+  assert.equal(lib.items[0].takesAidenProfiles, true);
+});
+
 test("drafts can change existing items, several at once, and actions are checked", async () => {
   use("openai-compatible");
   next = () => null;

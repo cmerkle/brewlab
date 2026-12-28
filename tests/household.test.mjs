@@ -168,6 +168,19 @@ test("recipes, brews, settings and Discover are each person's; gear, stash and w
   const water = (await admin("POST", "/api/water", { name: "Soft", volume: 1, volumeUnit: "L", additives: [] }));
   assert.equal(water.status, 200, JSON.stringify(water.body));
   assert.ok((await sam("GET", "/api/water")).body.some((w) => w.name === "Soft"));
+  // A use of a shared bag is the person's own to change.
+  assert.equal((await sam("POST", `/api/inventory/${bag.id}/use`, { grams: 12 })).status, 200);
+  const use = (await sam("GET", "/api/coffee-uses")).body.find((u) => u.inventoryId === bag.id);
+  const seen = (await admin("GET", `/api/inventory/${bag.id}/usage`)).body;
+  assert.deepEqual([seen.entries.length, seen.entries[0].mine, seen.entries[0].by, seen.undatedG], [1, false, null, 0], "someone else's use counts, without a name while brew logs aren't shared");
+  await sam("POST", `/api/inventory/${bag.id}/remaining`, { remainingG: 230 });
+  const fix = (await sam("GET", `/api/inventory/${bag.id}/usage`)).body.entries.find((e) => e.kind === "correction");
+  assert.equal(fix.grams, 8);
+  assert.equal((await admin("DELETE", `/api/bag-corrections/${fix.id}`)).status, 404);
+  assert.equal((await sam("DELETE", `/api/bag-corrections/${fix.id}`)).status, 200);
+  assert.deepEqual([(await admin("PUT", `/api/coffee-uses/${use.id}`, { grams: 1 })).status, (await admin("DELETE", `/api/coffee-uses/${use.id}`)).status], [404, 404]);
+  assert.equal((await sam("DELETE", `/api/coffee-uses/${use.id}`)).status, 200);
+  assert.equal((await sam("GET", `/api/inventory/${bag.id}`)).body.remainingG, 250);
   // Personal: recipes and brews.
   const r = (await sam("POST", "/api/recipes", recipe("Sam's AeroPress"))).body;
   assert.deepEqual((await sam("GET", "/api/recipes")).body.map((x) => x.name), ["Sam's AeroPress"]);
@@ -276,6 +289,17 @@ test("sharing: the admin chooses what the household shares", async () => {
   assert.equal(copy.userId, 1, "a copy is the admin's own");
   const b = (await admin("POST", "/api/brews", { doseG: 15, waterG: 250, recipeId: mine.id })).body;
   assert.equal(b.recipeName, "Sam's Switch", "you can brew from a shared recipe");
+  // Its Aiden profile: the settings and the brew.link, but not a link that still gives older settings, nor which Aiden or a trial.
+  const asStored = (a) => db.prepare("UPDATE recipes SET aidenProfile=? WHERE id=?").run(JSON.stringify(a), mine.id);
+  const theirs = async () => (await admin("GET", "/api/recipes")).body.find((r) => r.id === mine.id).aidenProfile;
+  const link = "https://brew.link/p/ab12", kept = { profile: { title: "Cup" }, link, deviceId: "d", deviceName: "Kitchen", deviceProfileId: "p1", oneOff: { title: "Usual" } };
+  asStored(kept);
+  assert.deepEqual(await theirs(), { profile: { title: "Usual" }, link: null }, "set for one brew: the recipe's own settings, and no link to the other ones");
+  delete kept.oneOff;
+  asStored(kept);
+  assert.deepEqual(await theirs(), { profile: { title: "Cup" }, link });
+  for (const more of [{ stale: true }, { linkPending: true }]) { asStored({ ...kept, ...more }); assert.deepEqual(await theirs(), { profile: { title: "Cup" }, link: null }); }
+  db.prepare("UPDATE recipes SET aidenProfile=NULL WHERE id=?").run(mine.id);
   await share({ recipes: "off" });
   assert.ok(!(await admin("GET", "/api/recipes")).body.some((r) => r.id === mine.id), "off: even shared ones are private");
   await share({ recipes: "all" });
@@ -343,6 +367,70 @@ test("who drank this: one brew in each drinker's log, each with their own rating
   await sam("DELETE", `/api/brews/${made.body.id}`);
   assert.ok(!(await sam("GET", "/api/brews")).body.some((b) => b.id === made.body.id));
   assert.ok((await admin("GET", "/api/brews")).body.some((b) => b.id === made.body.id), "still Alex's");
+});
+
+test("a late retry of the brewer's save doesn't undo what a drinker said since", async () => {
+  const samId = (await sam("GET", "/api/auth/me")).body.user.id, body = { opId: "drinker-late-0001", doseG: 60, waterG: 1000, method: "batch", drinkers: [samId], drinkerMl: { [samId]: 60 } };
+  const made = (await admin("POST", "/api/brews", body)).body;
+  assert.equal((await sam("PUT", `/api/brews/${made.id}`, { drankMl: 85 })).status, 200);
+  assert.equal((await admin("POST", "/api/brews", body)).status, 200, "the very same save again just answers");
+  assert.equal((await admin("POST", "/api/brews", { ...body, notes: "Added offline" })).status, 409);
+  assert.equal((await sam("GET", "/api/brews")).body.find((b) => b.id === made.id).drankMl, 85);
+  await admin("DELETE", `/api/brews/${made.id}`);
+});
+
+test("a filter that stops being shared stays on what already uses it, and a late retry doesn't take off one set on past brews", async () => {
+  const before = (await admin("GET", "/api/setup")).body.settings.sharing;
+  const paper = (await admin("POST", "/api/filters", { name: "Example Household Cone", material: "paper", fits: [] })).body;
+  const said = [{ id: paper.id, name: paper.name, n: 1, place: null }], base = { doseG: 15, waterG: 250, method: "pourover" };
+  const brew = (await sam("POST", "/api/brews", { ...base, filters: said })).body, recipe = (await sam("POST", "/api/recipes", { ...base, name: "Example shared filter", filters: said })).body;
+  await admin("PUT", "/api/settings", { sharing: { ...before, gear: false } });
+  assert.deepEqual((await sam("PUT", `/api/brews/${brew.id}`, { notes: "x" })).body.filters, said);
+  assert.deepEqual((await sam("PUT", `/api/brews/${brew.id}`, { filters: said, rating: 4 })).body.filters, said);
+  const { filters: _f, ...older } = recipe;
+  assert.deepEqual((await sam("PUT", `/api/recipes/${recipe.id}`, { ...older, notes: "x" })).body.filters, said);
+  assert.equal((await sam("POST", "/api/brews", { ...base, filters: said })).body.filters[0].id, null, "a new one can't link what they don't see");
+  await admin("PUT", "/api/settings", { sharing: before });
+
+  const body = { opId: "past-late-000001", ...base }, made = (await admin("POST", "/api/brews", body)).body;
+  assert.deepEqual((await admin("POST", `/api/filters/${paper.id}/past-brews`, { ids: [made.id] })).body.ids, [made.id]);
+  assert.equal((await admin("POST", "/api/brews", { ...body, notes: "Added offline" })).status, 409);
+  assert.equal((await admin("GET", "/api/brews")).body.find((b) => b.id === made.id).filters[0].id, paper.id);
+  await admin("DELETE", `/api/brews/${made.id}`); await admin("DELETE", `/api/filters/${paper.id}`);
+});
+
+test("how much each drank changes their caffeine only: not the coffee used, nor each other's answer", async () => {
+  const samId = (await sam("GET", "/api/auth/me")).body.user.id;
+  const big = { doseG: 60, waterG: 1000, method: "batch", coffee: "Big Pot" };
+  const mg = (b) => b.caffeineMg * b.drankShare;
+  const made = (await admin("POST", "/api/brews", { ...big, drankMl: 220 })).body;
+  assert.deepEqual([made.drankMl, made.drankShare, made.share], [220, 0.25, 1], "the coffee still counts whole");
+  for (const drankMl of [0, 6000, "a mug"]) assert.equal((await admin("POST", "/api/brews", { ...big, drankMl })).status, 400);
+  const kept = (await admin("PUT", `/api/brews/${made.id}`, { rating: 4 })).body;
+  assert.equal(kept.drankMl, 220, "an edit that doesn't mention it keeps it");
+  const shared = (await admin("PUT", `/api/brews/${made.id}`, { drinkers: [samId] })).body;
+  const sams = async () => (await sam("GET", "/api/brews")).body.find((b) => b.id === made.id);
+  assert.deepEqual([(await sams()).drankMl, (await sams()).drankShare], [null, 0.5], "Sam hasn't said: an even share, and doesn't see Alex's as theirs");
+  assert.equal((await sam("PUT", `/api/brews/${made.id}`, { drankMl: 440 })).body.drankShare, 0.5);
+  assert.equal((await sam("PUT", `/api/brews/${made.id}`, { drankMl: 88 })).body.drankShare, 0.1);
+  assert.equal((await sam("PUT", `/api/brews/${made.id}`, { rating: 3 })).body.drankMl, 88);
+  const alexs = (await admin("GET", "/api/brews")).body.find((b) => b.id === made.id);
+  assert.deepEqual([alexs.drankMl, alexs.drankShare, mg(alexs)], [220, 0.25, shared.caffeineMg / 4]);
+  // The brewer may have poured everyone's: they can say it for others, who can still change their own.
+  const poured = (await admin("PUT", `/api/brews/${made.id}`, { drinkerMl: { [samId]: 440, 999: 100 } })).body;
+  assert.deepEqual(poured.drinkers.map((d) => [d.drankMl, d.drankShare]), [[220, 0.25], [440, 0.5]], "someone who didn't drink it is ignored");
+  assert.equal((await sams()).drankMl, 440);
+  assert.equal((await admin("PUT", `/api/brews/${made.id}`, { drinkerMl: { [samId]: 0 } })).status, 400);
+  assert.equal((await sam("PUT", `/api/brews/${made.id}`, { drankMl: 88, drinkerMl: { 1: 5 } })).body.drankShare, 0.1);
+  assert.equal((await admin("PUT", `/api/brews/${made.id}`, { notes: "Pot" })).body.drinkers[1].drankMl, 88, "an edit that doesn't mention it keeps Sam's");
+  assert.equal((await admin("GET", "/api/brews")).body.find((b) => b.id === made.id).drankMl, 220, "a drinker changes only their own");
+  const fresh = (await admin("POST", "/api/brews", { ...big, drinkers: [samId], drinkerMl: { [samId]: 220 } })).body;
+  assert.deepEqual(fresh.drinkers.map((d) => d.drankShare), [0.5, 0.25]);
+  await admin("DELETE", `/api/brews/${fresh.id}`);
+  const notHers = (await admin("PUT", `/api/brews/${made.id}`, { brewerDrank: false })).body;
+  assert.deepEqual([notHers.drankMl, notHers.drankShare], [null, 0], "made for Sam: none of it is Alex's");
+  assert.equal((await sams()).drankShare, 0.1);
+  await admin("DELETE", `/api/brews/${made.id}`);
 });
 
 test("daily caffeine limits are personal and follow Insights sharing", async () => {

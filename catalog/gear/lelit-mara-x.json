@@ -1,11 +1,16 @@
 {
   "id": "lelit-mara-x",
-  "version": 1,
+  "version": 2,
   "name": "Lelit Mara X",
   "brand": "Lelit",
   "type": "brewer",
   "coffeejsonId": "lelit-marax",
   "category": "espresso-machine",
   "details": "Heat-exchanger espresso machine.",
-  "defaultMethod": "espresso"
+  "defaultMethod": "espresso",
+  "filterFits": [
+    {
+      "fit": "espresso-58"
+    }
+  ]
 }

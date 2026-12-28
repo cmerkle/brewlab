@@ -1,12 +1,13 @@
 // "Ask the assistant" from a bag, recipe, brew or Brew setup: the title-bar button (App.tsx) says whether
 // the assistant is available and opens it with what the person was looking at.
+import type { FiltersUsed } from "../../shared/coffeefilter";
 import { createContext, useContext, useSyncExternalStore } from "react";
 
 /** What the assistant was opened about (checked again on the server, which sends the details). */
 export interface AskFocus {
   kind: "bag" | "recipe" | "brew" | "setup";
   id?: number | string | null;
-  setup?: { recipeId?: number | null; bagId?: number | null; grinderId?: string | null; doseG?: number | null; waterG?: number | null; tempC?: number | null; grindSetting?: number | null; drink?: string | null; milkG?: number | null; milkType?: string | null } | null;
+  setup?: { recipeId?: number | null; bagId?: number | null; grinderId?: string | null; doseG?: number | null; waterG?: number | null; tempC?: number | null; grindSetting?: number | null; preGround?: boolean; aidenBasket?: "ss" | "batch" | null; aidenRatio?: number | null; aidenPulses?: number | null; drink?: string | null; milkG?: number | null; milkType?: string | null; filters?: FiltersUsed } | null;
   /** Shown in the assistant ("About: …"). */
   label: string;
 }

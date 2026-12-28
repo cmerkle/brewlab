@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { MetricCards } from "../cards";
 import { FullScreen, NumInput, WaterInput, Field, useData } from "../ui";
 import { ratioOf, ratioEdit, RATIO_TOGGLES, fmtRatio, type LastEdited, type RatioLock, type RatioState } from "../../shared/brew";
 
@@ -56,7 +55,7 @@ const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
  * The ratio card's three fields and quick toggles, one look everywhere. `idPrefix` names the inputs (`<p>-dose`, `-water`,
  * `-ratio`); `waterLabel` is "Water" or "Yield"; `note` adds to the ratio's info; `children` go after the toggles.
  */
-export function RatioFields({ held, idPrefix, waterLabel = "Water", note, children }: { held: HeldRatio; idPrefix: string; waterLabel?: string; note?: React.ReactNode; children?: React.ReactNode }) {
+export function RatioFields({ held, idPrefix, waterLabel = "Water", note, quick = RATIO_TOGGLES, children }: { held: HeldRatio; idPrefix: string; waterLabel?: string; note?: React.ReactNode; /** The quick ratios, when the brewer only takes some. */ quick?: readonly number[]; children?: React.ReactNode }) {
   const { limits } = useData();
   const w = waterLabel.toLowerCase();
   const info = (
@@ -83,7 +82,7 @@ export function RatioFields({ held, idPrefix, waterLabel = "Water", note, childr
         </Field>
       </div>
       <div className="toggles" role="group" aria-label="Ratio quick toggles">
-        {RATIO_TOGGLES.map((r) => (
+        {quick.map((r) => (
           <button key={r} type="button" className={held.dose && held.water && Math.abs(held.water / held.dose - r) < 0.05 ? "on" : ""} onClick={() => held.setRatio(r)}>1:{r}</button>
         ))}
         {children}
@@ -108,17 +107,11 @@ export function RatioCalculatorPage() {
 function RatioCalculatorBody({ initial }: { initial?: { doseG: number | null; waterG: number | null } }) {
   const { settings } = useData();
   const held = useHeldRatio(initial ? initial.doseG : 20, initial ? initial.waterG : 320, settings.defaultRatio);
-  const { dose, water } = held;
   return (
       <div className="stack grouped ratio-calculator">
         <div className="group">
           <RatioFields held={held} idPrefix="rc" />
         </div>
-        <MetricCards label="Calculated amounts" tiles={[
-          { key: "dose", label: "Coffee", value: String(dose ?? "—"), unit: dose != null ? "g" : undefined },
-          { key: "water", label: "Water", value: water != null ? String(Math.round(water * 10) / 10) : "—", unit: water != null ? "g" : undefined },
-          { key: "ratio", label: "Ratio", value: fmtRatio(dose && water ? water / dose : null) },
-        ]} />
       </div>
   );
 }

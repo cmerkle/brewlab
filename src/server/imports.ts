@@ -1,3 +1,5 @@
+import { groundFrom, type GrindSize } from "../shared/grindsize.js";
+import { currencyCode, type PriceFrom } from "../shared/money.js";
 import { readDecaffeination, separateDecaffeination, type Decaffeination } from "../shared/decaffeination.js";
 // "Import the details". Both paths only return a DRAFT; nothing is saved.
 // Never invent a field the source does not state — leave it blank.
@@ -20,12 +22,17 @@ export interface BagDraft {
   origin?: string;
   processMethod?: string;
   decaffeination?: Decaffeination;
+  /** Sold ground, only when the source says so, and its size. */
+  preGround?: boolean;
+  grindSize?: GrindSize;
   roastLevel?: string;
   roastDate?: string;
   amountG?: number;
   price?: number;
   /** Currency of price, only when explicitly stated by the source. */
   priceCurrency?: string;
+  /** Set when `price` was converted into the household's currency: what the source said and the rate (rates.ts). */
+  priceFrom?: PriceFrom;
   tastingNotes?: string;
   /** Stated details with no dedicated field (region) → notes. */
   details?: string;
@@ -186,6 +193,29 @@ function jsonLdProducts($: cheerio.CheerioAPI): any[] {
   return out;
 }
 
+/**
+ * A price as written, or null when it can't be told: "24.50", "24,50" (a decimal comma), "1,234.50" and "1.234,50" (the last separator is the
+ * decimal one), "1,900" (thousands).
+ */
+export function readAmount(x: unknown): number | null {
+  if (typeof x === "number") return Number.isFinite(x) && x > 0 ? x : null;
+  let t = String(x ?? "").replace(/[^0-9.,]/g, "").replace(/^[.,]+|[.,]+$/g, "");
+  const dot = t.lastIndexOf("."), comma = t.lastIndexOf(",");
+  if (dot >= 0 && comma >= 0) t = dot > comma ? t.replace(/,/g, "") : t.replace(/\./g, "").replace(",", ".");
+  else if (comma >= 0) t = /^\d{1,3}(,\d{3})+$/.test(t) ? t.replace(/,/g, "") : t.replace(",", ".");
+  else if (/^\d{1,3}(\.\d{3}){2,}$/.test(t)) t = t.replace(/\./g, "");
+  const n = /^\d+(\.\d+)?$/.test(t) ? Number(t) : 0;
+  return n > 0 ? n : null;
+}
+/** A line that says it's the price ("Price: USD 24.00", "Price £12.50"). A bare $ or ¥ is several currencies', so only the amount is read. */
+function statedPrice(text: string): Pick<BagDraft, "price" | "priceCurrency"> {
+  const said = text.match(/(?:^|\n)[ \t]*price[ \t]*[:\-–]?[ \t]*([^\n]{1,40})/i)?.[1] ?? "";
+  const m = said.match(/^([A-Z]{3}|[£€$¥])?[ \t]*(\d[\d.,]*)[ \t]*([A-Z]{3}|[£€$¥])?(?![\w/])/i), price = m ? readAmount(m[2]) : null;
+  if (!m || price == null) return {};
+  const code = [m[1], m[3]].map((c) => (c === "£" ? "GBP" : c === "€" ? "EUR" : currencyCode(c))).find(Boolean);
+  return { price, ...(code ? { priceCurrency: code } : {}) };
+}
+
 export function extractFromHtml(html: string, url: string): ImportResult {
   const $ = cheerio.load(html);
   const meta = (k: string) => $(`meta[property="${k}"]`).attr("content") || $(`meta[name="${k}"]`).attr("content") || "";
@@ -203,14 +233,12 @@ export function extractFromHtml(html: string, url: string): ImportResult {
   const desc = clean(p?.description) || clean(meta("og:description")) || clean(meta("description"));
   const text = `${desc}\n${bodyText.replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n")}`;
 
-  let price: number | undefined;
+  // The amount and its currency come from the same place. Another place's currency counts only when it states the same amount.
   const offers = p?.offers ? (Array.isArray(p.offers) ? p.offers[0] : p.offers) : null;
-  const rawPrice = offers?.price ?? offers?.lowPrice ?? (meta("product:price:amount") || meta("og:price:amount"));
-  const currency = clean(offers?.priceCurrency || meta("product:price:currency") || meta("og:price:currency")).toUpperCase();
-  if (rawPrice !== undefined && rawPrice !== "") {
-    const n = parseFloat(String(rawPrice).replace(/[^0-9.]/g, ""));
-    if (Number.isFinite(n) && n > 0) price = n;
-  }
+  const stated = [[offers?.price ?? offers?.lowPrice, offers?.priceCurrency], ...["product", "og"].map((k) => [meta(`${k}:price:amount`), meta(`${k}:price:currency`)])]
+    .map(([amount, code]) => ({ amount: readAmount(amount), code: clean(code).toUpperCase() })).filter((x) => x.amount != null);
+  const price = stated[0]?.amount ?? undefined;
+  const currency = stated.find((x) => x.amount === price && x.code)?.code ?? "";
 
   const brand = typeof p?.brand === "string" ? p.brand : p?.brand?.name;
   const roaster = clean(brand) || clean(meta("og:site_name"));
@@ -239,6 +267,7 @@ export function extractFromHtml(html: string, url: string): ImportResult {
       processMethod: process, decaffeination: f.decaffeination ?? undefined,
       roastLevel,
       tastingNotes: tasting,
+      ...groundFrom(name, text.match(/\bwhole[- ]?beans?\b/i)?.[0]), // offered as whole beans too: not said which
       details: detailsLine(f),
       ...originFields(f),
       amountG,
@@ -406,6 +435,8 @@ export function extractFromShopify(prod: any, url: string): BagDraft & { evidenc
     decaffeination: f.decaffeination ?? undefined,
     roastLevel: f.roast || tagRoast,
     tastingNotes: f.tasting,
+    // The product or the option it opens on; sold as whole beans too = not said which.
+    ...groundFrom(prod.title, firstVariant?.title, ...variants.filter((v) => /whole/i.test(String(v.title))).map((v) => v.title)),
     details: detailsLine(f),
     ...originFields(f),
     amountG,
@@ -415,6 +446,9 @@ export function extractFromShopify(prod: any, url: string): BagDraft & { evidenc
     evidence: coffeeWords || signals >= 2,
   };
 }
+
+/** What a model read about the grind: kept only for coffee it says is sold ground. */
+const statedGround = (d: { preGround?: boolean | null; grindSize?: GrindSize | null }) => (d.preGround ? { preGround: true, ...(d.grindSize ? { grindSize: d.grindSize } : {}) } : {});
 
 /** Prefer the first non-empty value per field. */
 function mergeDrafts(a: BagDraft, b: BagDraft): BagDraft {
@@ -486,6 +520,8 @@ export async function importFromLink(url: string): Promise<ImportResult> {
   if (shopDraft && shopDraft.evidence) {
     const { evidence: _e, ...draft } = shopDraft;
     const merged = pageResult && pageResult.found ? mergeDrafts(draft, pageResult.draft) : draft;
+    // The shop's own list of what's sold decides the grind; the page's guess is only from the same title.
+    if (!draft.preGround) { delete merged.preGround; delete merged.grindSize; }
     return finalize(merged, "link");
   }
   if (pageResult) return pageResult;
@@ -518,16 +554,17 @@ export async function importLinkWithSearch(url: string, deps = {
   if (!/^https?:$/.test(found.protocol) || found.username || found.password || found.hostname.toLowerCase() !== target.hostname.toLowerCase() || found.port !== target.port || normalizedPath(found.pathname) !== normalizedPath(target.pathname)) return page;
   const draft: BagDraft = page.found ? { ...page.draft } : { url: target.href };
   const aiFields: string[] = [];
-  const searched = { ...hit, ...separateDecaffeination(hit.processMethod, hit.decaffeination) };
-  for (const k of ["name", "roaster", "origin", "processMethod", "decaffeination", "roastLevel", "tastingNotes", "details", "amountG", "price"] as const) {
+  const searched = { ...hit, ...separateDecaffeination(hit.processMethod, hit.decaffeination), preGround: undefined, grindSize: undefined, ...statedGround(hit) };
+  for (const k of ["name", "roaster", "origin", "processMethod", "decaffeination", "roastLevel", "tastingNotes", "details", "amountG", "price", "preGround", "grindSize"] as const) {
     const value = searched[k];
     if ((draft as any)[k] != null || value == null || (typeof value === "string" && !value.trim()) || (typeof value === "number" && !Number.isFinite(value))) continue;
     (draft as any)[k] = typeof value === "string" ? value.trim() : value;
-    if (k === "price") draft.priceCurrency = "USD";
+    if (k === "price") { const c = currencyCode(hit.priceCurrency); if (c) draft.priceCurrency = c; else delete draft.priceCurrency; }
     aiFields.push(k);
   }
   // Web search can identify the currency of an otherwise unattributed matching price.
-  if (!draft.priceCurrency && draft.price != null && hit.price != null && draft.price === hit.price) { draft.priceCurrency = "USD"; aiFields.push("price"); }
+  const hitCurrency = currencyCode(hit.priceCurrency);
+  if (!draft.priceCurrency && hitCurrency && draft.price != null && draft.price === hit.price) { draft.priceCurrency = hitCurrency; if (!aiFields.includes("price")) aiFields.push("price"); }
   if (!aiFields.length) return page;
   const result = finalize(draft, "link+search");
   if (!result.found) return page;
@@ -540,7 +577,7 @@ export function importFromProductText(text: string): ImportResult {
   const f = fieldsFromText(t, t);
   return finalize({ name: labelled(t, ["coffee", "name", "lot"]), roaster: labelled(t, ["roaster", "roasted by"]),
     origin: f.origin || findOrigins(t), processMethod: f.process, decaffeination: f.decaffeination ?? undefined, roastLevel: f.roast,
-    tastingNotes: f.tasting, amountG: findBagSize(f.sizeText), details: detailsLine(f), ...originFields(f) }, "text");
+    tastingNotes: f.tasting, ...groundFrom(t), amountG: findBagSize(f.sizeText), details: detailsLine(f), ...originFields(f) }, "text");
 }
 
 /* ------------------------------ Bag photo ------------------------------ */
@@ -566,7 +603,9 @@ export function draftFromOcrText(text: string): BagDraft {
     decaffeination: processing.decaffeination ?? undefined,
     roastLevel: roastM ? (roastM[1] || roastM[2] || "").trim() : "",
     roastDate,
+    ...groundFrom(t),
     amountG: findBagSize(t),
+    ...statedPrice(t),
   };
 }
 
@@ -602,6 +641,8 @@ export async function importFromPhoto(file: { path: string; buffer: Buffer; mime
         {
           name: d.name, roaster: d.roaster, origin: d.origin, processMethod: d.processMethod, decaffeination: d.decaffeination ?? undefined, roastLevel: d.roastLevel,
           roastDate: /^\d{4}-\d{2}-\d{2}$/.test(d.roastDate) ? d.roastDate : undefined, amountG: d.amountG ?? undefined,
+          ...statedGround(d),
+          ...(d.price != null && d.price > 0 ? { price: d.price, priceCurrency: currencyCode(d.priceCurrency) ?? undefined } : {}),
         },
         "vision",
       );
@@ -669,10 +710,11 @@ export async function lookupOnline(known: LookupInput, deps = { search: lookupBa
     /* the search result below still helps */
   }
   // 2. What the search reported from that page fills the gaps.
-  const searched = { ...hit, ...separateDecaffeination(hit.processMethod, hit.decaffeination) };
-  for (const k of ["name", "roaster", "origin", "processMethod", "decaffeination", "roastLevel", "tastingNotes", "details", "amountG", "price"] as const) put(k, searched[k], "search");
-  if (sources.price === "search") { draft.priceCurrency = "USD"; sources.priceCurrency = "search"; }
-  else if (!draft.priceCurrency && draft.price != null && hit.price != null && draft.price === hit.price) { draft.priceCurrency = "USD"; sources.priceCurrency = "search"; }
+  const searched = { ...hit, ...separateDecaffeination(hit.processMethod, hit.decaffeination), preGround: undefined, grindSize: undefined, ...statedGround(hit) };
+  for (const k of ["name", "roaster", "origin", "processMethod", "decaffeination", "roastLevel", "tastingNotes", "details", "amountG", "price", "preGround", "grindSize"] as const) put(k, searched[k], "search");
+  // The search's currency goes with its own price, or with the page's when the page gave the same amount without one.
+  const hitCurrency = currencyCode(hit.priceCurrency);
+  if (hitCurrency && (sources.price === "search" || (!draft.priceCurrency && draft.price != null && draft.price === hit.price))) { draft.priceCurrency = hitCurrency; sources.priceCurrency = "search"; }
   draft.url = url;
   const n = Object.keys(sources).filter((k) => k !== "priceCurrency").length;
   return {

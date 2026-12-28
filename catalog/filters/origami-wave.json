@@ -1,0 +1,23 @@
+{
+  "id": "origami-wave",
+  "version": 1,
+  "name": "Origami Wave",
+  "brand": "Origami",
+  "material": "paper",
+  "details": "Narrow ridges to match the Origami dripper's 20 ribs.",
+  "sizes": [
+    {
+      "label": "S",
+      "fits": [
+        "wave-155"
+      ]
+    },
+    {
+      "label": "M",
+      "fits": [
+        "wave-185"
+      ]
+    }
+  ],
+  "source": "https://origami-kai.com/en/products/paper-filter-wave"
+}

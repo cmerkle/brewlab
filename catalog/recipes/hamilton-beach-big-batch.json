@@ -1,7 +1,7 @@
 {
   "id": "hamilton-beach-big-batch",
   "legacyId": 1019,
-  "version": 1,
+  "version": 2,
   "name": "Hamilton Beach Big Batch",
   "genericName": "Big batch (drip machine)",
   "credit": null,
@@ -26,15 +26,15 @@
   "steps": [
     {
       "atSec": 0,
-      "label": "Fill reservoir to 1200g",
+      "label": "Fill reservoir to 1200g and start the brewer",
       "targetWaterG": 1200,
-      "detail": "Start the brewer"
+      "detail": ""
     },
     {
       "atSec": 360,
       "label": "Stir the carafe",
       "targetWaterG": 1200,
-      "detail": "Stir once it finishes"
+      "detail": "Once it finishes"
     }
   ],
   "notes": "Larger batches on the Hamilton Beach drip brewer."

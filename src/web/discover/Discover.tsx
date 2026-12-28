@@ -1,3 +1,4 @@
+import { currencyDecimals, fmtMoney } from "../../shared/money";
 import { httpUrl } from "../../shared/url";
 import { splitTags, statedText } from "../../shared/stash";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -6,7 +7,7 @@ import { blendWords, varietySuggestions, type Component } from "../../shared/com
 import { decafWords, separateDecaffeination, type Decaffeination } from "../../shared/decaffeination";
 import { BlendFields, DecaffeinationField, EMPTY_PART, formPart, type FormPart } from "../brew/Stash";
 import { api, ApiError, type Avoid, type Edition, type Pick, type Tasting } from "../api";
-import { useData, useDemo, useVocab, useElevation, ElevationInput, TagInput, ListTextInput, useUsedValues, asSuggestions, Field, ChoiceField, FullScreen, ErrorBox, NumInput, fmtDate, confirmDiscard, CardHead, Info, Menu } from "../ui";
+import { useData, useDemo, useVocab, useElevation, ElevationInput, TagInput, ListTextInput, useUsedValues, asSuggestions, Field, ChoiceField, FullScreen, ErrorBox, NumInput, fmtDate, confirmDiscard, CardHead, Info, Menu, useMoney, foundPriceNote } from "../ui";
 import { Taste } from "./Taste";
 
 interface Board {
@@ -115,8 +116,11 @@ const roastText = (v: string | null | undefined) => { const r = stated(v); retur
 const coffeeLine = (c: { species?: string | null; variety?: string | null; producer?: string | null; elevationLow?: number | null; elevationHigh?: number | null; components?: Component[] | null }, fmt: (e: Elevation) => string | null) =>
   [blendWords(c), c.species, c.variety, c.producer, fmt({ elevationLow: c.elevationLow ?? null, elevationHigh: c.elevationHigh ?? null })].filter(Boolean).join(" · ") || null;
 
+/** A listed price in its own currency, which is named when it isn't the household's ("CA$24"). */
+const pickPrice = (n: number, currency: string | null | undefined, home: string) => fmtMoney(n, currency ?? home, { whole: true, named: currency != null && currency !== home });
+
 function PickCard({ p, reload, compact }: { p: Pick; reload: () => void; compact?: boolean }) {
-  const elev = useElevation();
+  const elev = useElevation(), money = useMoney();
   const { reload: reloadData, toast } = useData();
   const [inv, setInv] = useState(p.inventoryState);
   const [invMsg, setInvMsg] = useState<string | null>(null);
@@ -132,7 +136,7 @@ function PickCard({ p, reload, compact }: { p: Pick; reload: () => void; compact
     try {
       const r = await api.post<{ added: boolean }>(`/api/discover/picks/${p.id}/add-to-inventory`);
       setInv("added");
-      const msg = r.added ? "Added to your Stash as an unopened bag." : "Already in your inventory.";
+      const msg = r.added ? "Added to your Stash as an unopened bag." : "Already in your Stash.";
       setInvMsg(msg);
       toast(msg);
       await reloadData(["bags"]);
@@ -161,17 +165,17 @@ function PickCard({ p, reload, compact }: { p: Pick; reload: () => void; compact
         {p.kind === "wildcard" && <span className="tag wild">wildcard</span>}
         {p.status !== "new" && <span className={`tag st-${p.status}`}>{p.status}</span>}
       </header>
-      <div className="muted">{[p.roaster, p.origin, stated(p.processMethod), decafWords(p.decaffeination), roastText(p.roastLevel), p.priceAmount != null ? `$${p.priceAmount}` : null].filter(Boolean).join(" · ")}</div>
+      <div className="muted">{[p.roaster, p.origin, stated(p.processMethod), decafWords(p.decaffeination), roastText(p.roastLevel), p.priceAmount != null ? pickPrice(p.priceAmount, p.priceCurrency, money.code) : null].filter(Boolean).join(" · ")}</div>
       {coffeeLine(p, elev.fmt) && <div className="muted small" data-testid="pick-coffee">{coffeeLine(p, elev.fmt)}</div>}
       {p.tastingNotes && <p className="pick-notes">{p.tastingNotes}</p>}
       {!compact && p.whyFit && <p className="small muted"><LinkedText text={p.whyFit} /></p>}
       {httpUrl(p.url) && <a className="small" href={httpUrl(p.url)!} target="_blank" rel="noreferrer noopener">Roaster page ↗</a>}
       <div className="row wrap card-actions">
         {inv === "added" ? (
-          <span className="tag in-inv" data-testid="in-inventory">In inventory</span>
+          <span className="tag in-inv" data-testid="in-inventory">In your Stash</span>
         ) : (
           <button className="primary" disabled={inv === "adding"} onClick={add} data-testid="add-to-inventory">
-            {inv === "adding" ? "Adding to inventory…" : "Add to inventory"}
+            {inv === "adding" ? "Adding…" : "Add to Stash"}
           </button>
         )}
         {!compact && (
@@ -253,19 +257,21 @@ function Tastings() {
       </ul>
       <button className="primary" onClick={() => { initial.current = JSON.stringify(f); setAdding(true); }}>Log a coffee</button>
       {adding && <FullScreen title={editing ? "Edit tasting" : "Log a coffee"} onClose={close} footer={<div className="row"><button onClick={close}>Cancel</button><button className="primary grow" onClick={add} disabled={saving}>{saving ? "Saving…" : editing ? "Save changes" : "Add to tasting log"}</button></div>}>
-        <div className="stack form" data-testid="tasting-form">
-        <div className="grid2">
+        <div className="stack grouped" data-testid="tasting-form">
+        <div className="group">
           <Field label="Coffee" htmlFor="t-name"><ListTextInput single id="t-name" value={f.name} suggestions={asSuggestions(used?.coffees)} onChange={(v) => setF({ ...f, name: v })} /></Field>
           <Field label="Roaster" htmlFor="t-roaster"><ListTextInput single id="t-roaster" value={f.roaster} suggestions={asSuggestions(used?.roasters)} onChange={(v) => setF({ ...f, roaster: v })} /></Field>
           <ChoiceField id="t-origin" label="Origin" value={f.origin} options={vocab.origins} onChange={(v) => setF((x) => ({ ...x, origin: v }))} />
           <ChoiceField id="t-proc" label="Process" value={f.processMethod} options={vocab.processes} onChange={(v) => setF((x) => ({ ...x, processMethod: v }))} />
         </div>
+        <div className="group">
         <Field label="Verdict" htmlFor="t-verdict">
           <select id="t-verdict" value={f.verdict} onChange={(e) => setF({ ...f, verdict: e.target.value })}>
             <option value="">Choose…</option>{VERDICTS.map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}
           </select>
         </Field>
         <Field label="Notes" htmlFor="t-notes"><textarea id="t-notes" rows={2} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field>
+        </div>
         <ErrorBox error={err} />
         </div>
       </FullScreen>}
@@ -333,15 +339,17 @@ function Avoids({ scrollTo }: { scrollTo?: boolean } = {}) {
       </ul>
       <div className="row"><button onClick={() => { initial.current = JSON.stringify(f); setAdding(true); }}>Add to avoid list</button></div>
       {adding && <FullScreen title={editing ? "Edit avoid entry" : "Add to avoid list"} onClose={close} footer={<div className="row"><button onClick={close}>Cancel</button><button className="primary grow" onClick={add} disabled={saving}>{saving ? "Saving…" : editing ? "Save changes" : "Add to avoid list"}</button></div>}>
-        <div className="stack form" data-testid="avoid-form">
-        <div className="grid2">
+        <div className="stack grouped" data-testid="avoid-form">
+        <div className="group">
           <Field label="Coffee" htmlFor="a-name"><ListTextInput single id="a-name" value={f.name} suggestions={asSuggestions(used?.coffees)} onChange={(v) => setF({ ...f, name: v })} /></Field>
           <Field label="Roaster" htmlFor="a-roaster"><ListTextInput single id="a-roaster" value={f.roaster} suggestions={asSuggestions(used?.roasters)} onChange={(v) => setF({ ...f, roaster: v })} /></Field>
           <ChoiceField id="a-origin" label="Origin" value={f.origin} options={vocab.origins} onChange={(v) => setF((x) => ({ ...x, origin: v }))} />
           <ChoiceField id="a-proc" label="Process" value={f.processMethod} options={vocab.processes} onChange={(v) => setF((x) => ({ ...x, processMethod: v }))} />
         </div>
+        <div className="group">
         <Field label="Reason" htmlFor="a-reason"><textarea id="a-reason" rows={2} value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} /></Field>
         <Field label="Link" htmlFor="a-url"><input id="a-url" value={f.url} onChange={(e) => setF({ ...f, url: e.target.value })} /></Field>
+        </div>
         <ErrorBox error={err} />
         </div>
       </FullScreen>}
@@ -353,7 +361,7 @@ const EMPTY_CAND = {
   kind: "pick", name: "", roaster: "", origin: "", processMethod: "", tastingNotes: "", roastLevel: "",
   decaffeination: null as Decaffeination | null,
   species: "", variety: "", producer: "", elevationLow: null as number | null, elevationHigh: null as number | null,
-  priceAmount: null as number | null, url: "", whyFit: "",
+  priceAmount: null as number | null, /** Null = the household's. */ priceCurrency: null as string | null, url: "", whyFit: "",
   /** A blend's component cards, as typed (the bag editor's); empty = a single origin. */
   components: [] as FormPart[],
 };
@@ -415,11 +423,11 @@ function Refresh({ board, reload }: { board: Board; reload: () => void }) {
 /** A queued candidate is not yet a ranked pick, but uses the same visual language. */
 function CandidateCard({ candidate: c, reload, onEdit }: { candidate: Record<string, any> & { id: number }; reload: () => void; onEdit: () => void }) {
   const { act } = useData();
-  const elev = useElevation();
+  const elev = useElevation(), money = useMoney();
   return <article className={`card pick ${c.kind}`} data-testid={`candidate-${c.id}`}>
     <header><h3>{c.name}</h3>{c.kind === "wildcard" && <span className="tag wild">wildcard</span>}</header>
     <div className="muted">{c.roaster}{c.origin ? ` · ${c.origin}` : ""}</div>
-    <dl className="facts"><div><dt>Process</dt><dd>{c.processMethod || "—"}</dd></div>{decafWords(c.decaffeination) && <div><dt>Decaffeination</dt><dd>{decafWords(c.decaffeination)}</dd></div>}<div><dt>Roast</dt><dd>{c.roastLevel || "—"}</dd></div><div><dt>Price (USD)</dt><dd>{c.priceAmount != null ? `$${c.priceAmount}` : "—"}</dd></div></dl>
+    <dl className="facts"><div><dt>Process</dt><dd>{c.processMethod || "—"}</dd></div>{decafWords(c.decaffeination) && <div><dt>Decaffeination</dt><dd>{decafWords(c.decaffeination)}</dd></div>}<div><dt>Roast</dt><dd>{c.roastLevel || "—"}</dd></div><div><dt>Price</dt><dd>{c.priceAmount != null ? pickPrice(c.priceAmount, c.priceCurrency, money.code) : "—"}</dd></div></dl>
     {coffeeLine(c as Pick, elev.fmt) && <div className="muted small">{coffeeLine(c as Pick, elev.fmt)}</div>}
     {c.tastingNotes && <p><strong>Notes:</strong> {c.tastingNotes}</p>}
     {c.whyFit && <p className="small"><strong>Why it fits:</strong> <LinkedText text={c.whyFit} /></p>}
@@ -432,6 +440,7 @@ function CandidateForm({ candidate, onClose, onSaved }: { candidate?: Record<str
   const vocab = useVocab();
   const used = useUsedValues();
   const { bags } = useData();
+  const money = useMoney();
   const varieties = useMemo(() => varietySuggestions(bags, vocab.varieties), [bags, vocab.varieties]);
   const noteSuggestions = useMemo(() => [...new Set([...bags.flatMap((b) => b.tastingNotes ?? []), ...vocab.tastingNotes])], [bags, vocab.tastingNotes]);
   const [f, setF] = useState(() => {
@@ -473,14 +482,14 @@ function CandidateForm({ candidate, onClose, onSaved }: { candidate?: Record<str
         // The importer gives elevation as the page's text ("1,900 masl"): read as metres, like the bag editor (only a plain number).
         const e = d?.elevation != null ? readElevation(String(d.elevation)) : null;
         if (e?.elevationLow != null && x.elevationLow === before.elevationLow && x.elevationHigh === before.elevationHigh) { n.elevationLow = e.elevationLow; n.elevationHigh = e.elevationHigh; }
-        if (d?.priceCurrency === "USD" && d.price != null && x.priceAmount === before.priceAmount) n.priceAmount = d.price;
+        if (d?.price != null && d.priceCurrency === money.code && x.priceAmount === before.priceAmount) { n.priceAmount = d.price; n.priceCurrency = money.code; }
         if (x.url === before.url && httpUrl(d?.url ?? requestedLink)) n.url = d?.url ?? requestedLink;
         return n;
       });
       // A candidate has no notes: wording the page used for elevation that isn't a plain number is shown, not lost silently.
       const elevWords = r.found && r.draft?.elevation != null ? readElevation(String(r.draft.elevation)) : null;
       const elevLine = elevWords?.note ? ` The page says the elevation is "${String(r.draft!.elevation).trim()}"${elevWords.elevationLow != null ? ", filled in as a number" : ", which isn't a plain number, so it isn't filled in"}.` : "";
-      setLinkMsg({ ok: r.found, text: r.message + elevLine, aiFields: r.aiFields });
+      setLinkMsg({ ok: r.found, text: r.message + elevLine + (r.found && foundPriceNote(r.draft, money.code) ? ` ${foundPriceNote(r.draft, money.code)}` : ""), aiFields: r.aiFields });
     } catch (e: any) {
       setLinkMsg({ ok: false, text: e.message });
     } finally {
@@ -522,7 +531,7 @@ function CandidateForm({ candidate, onClose, onSaved }: { candidate?: Record<str
         <div className="group">
           <Field label="Coffee" htmlFor="c-name"><ListTextInput single id="c-name" value={f.name} maxLength={200} suggestions={asSuggestions(used?.coffees)} onChange={(v) => set("name", v)} /></Field>
           <Field label="Roaster" htmlFor="c-roaster"><ListTextInput single id="c-roaster" value={f.roaster} maxLength={200} suggestions={asSuggestions(used?.roasters)} onChange={(v) => set("roaster", v)} /></Field>
-          <Field label="Roast level" htmlFor="c-roastLevel"><select id="c-roastLevel" value={f.roastLevel} onChange={(e) => set("roastLevel", e.target.value)}><option value="">—</option>{vocab.roastLevels.map((l) => <option key={l.id} value={l.label}>{l.label}</option>)}{f.roastLevel && !vocab.roastLevels.some((l) => l.label === f.roastLevel) && <option value={f.roastLevel}>{f.roastLevel}</option>}</select></Field>
+          <Field label="Roast level" htmlFor="c-roastLevel"><select id="c-roastLevel" value={f.roastLevel} onChange={(e) => set("roastLevel", e.target.value)}><option value="">Not set</option>{vocab.roastLevels.map((l) => <option key={l.id} value={l.label}>{l.label}</option>)}{f.roastLevel && !vocab.roastLevels.some((l) => l.label === f.roastLevel) && <option value={f.roastLevel}>{f.roastLevel}</option>}</select></Field>
         </div>
         {/* The coffee itself, like the bag editor's card (a blend's component cards too): carried to the board pick and into the Stash when it's added. */}
         {f.components.length >= 2 ? <><BlendFields prefix="c" parts={f.components} onChange={(c) => set("components", c)} varieties={varieties} producers={asSuggestions(used?.producers)}
@@ -543,7 +552,7 @@ function CandidateForm({ candidate, onClose, onSaved }: { candidate?: Record<str
             suggestions={noteSuggestions} placeholder="e.g. strawberry, then Enter" />
         </div>
         <div className="group">
-          <Field label="Price (USD)" htmlFor="c-price"><NumInput id="c-price" value={f.priceAmount} onChange={(n) => set("priceAmount", n)} decimals={2} /></Field>
+          <Field label={`Price (${f.priceCurrency ?? money.code})`} htmlFor="c-price"><NumInput id="c-price" value={f.priceAmount} onChange={(n) => set("priceAmount", n)} decimals={currencyDecimals(f.priceCurrency ?? money.code)} /></Field>
           {t("url", "Roaster product page")}
         </div>
         <div className="group">

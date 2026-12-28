@@ -48,6 +48,30 @@ try {
     await page.getByTestId("coffee-timeline").getByText("Roasted").waitFor();
   });
 
+  await step("Brew offers the recipes, then Brew setup with this bag; both come back after a reload", async () => {
+    await page.getByTestId("coffee-brew").click();
+    await page.locator(".bag-recipe-option").first().click();
+    await page.getByRole("button", { name: "Ready to brew" }).waitFor();
+    await page.reload();
+    await page.getByRole("button", { name: "Ready to brew" }).waitFor();
+    assert.equal(await page.locator("#sd-bag").inputValue(), String(bag.id));
+    await page.getByRole("button", { name: "Back", exact: true }).last().click();
+    await page.getByRole("dialog", { name: "Brew setup" }).waitFor({ state: "detached" });
+    await page.locator(".bag-recipe-option").first().waitFor();
+    await page.getByRole("button", { name: "Back", exact: true }).last().click();
+    await page.locator(".bag-recipe-option").first().waitFor({ state: "detached" });
+  });
+
+  await step("One message at a time, and it doesn't follow you to another page", async () => {
+    const say = (t) => page.evaluate((m) => window.dispatchEvent(Object.assign(new Event("unhandledrejection"), { reason: { message: m } })), t);
+    await say("First"); await page.waitForTimeout(1100); await say("Second");
+    assert.deepEqual(await page.locator(".toast").allInnerTexts(), ["Second"]);
+    await page.waitForTimeout(1100);
+    await page.getByTestId("coffee-log").click();
+    assert.equal(await page.locator(".toast").count(), 0);
+    await page.getByRole("button", { name: "Back", exact: true }).last().click();
+  });
+
   await step("Log brew picks this bag; the scales are saved and shown on the page and in the journal", async () => {
     const before = (await get("/api/brews")).length;
     await page.getByTestId("coffee-log").click();
@@ -64,6 +88,7 @@ try {
     assert.equal(brews.length, before + 1);
     assert.equal(brews[0].inventoryId, bag.id, "logged against this bag");
     assert.deepEqual(brews[0].sliders, { extraction: 2, body: 2 });
+    await page.waitForFunction(() => !document.querySelector(".fullscreen")); await page.waitForTimeout(300); // the dialog's Back step
     await page.goto(`${base}/#/brew/log`);
     await page.locator(".log-month-head").first().waitFor();
     assert.equal(await page.getByTestId(`brew-${brews[0].id}`).getByTestId("brew-sliders").textContent(), "A bit sour · Leaning light", "one line of words in the journal");
@@ -83,9 +108,10 @@ try {
     await page.getByTestId("save-rating").click();
     await page.waitForFunction(async ([b, i]) => (await (await fetch(`${b}/api/brews`)).json()).find((x) => x.id === i).sliders.sweetness === 5, [base, id]);
     await page.getByRole("button", { name: "Back", exact: true }).click();
-    await page.getByTestId("brew-page-cup").getByRole("img", { name: /Sweetness/ }).waitFor();
+    await page.getByTestId("brew-page-cup").getByText("Sweetness", { exact: true }).waitFor();
     await page.getByRole("button", { name: "Back to Coffee" }).click(); // the page's back: to the coffee's page
-    await page.getByTestId("coffee-edit").click();
+    await page.getByRole("button", { name: /^More actions for/ }).first().click();
+  await page.getByTestId("coffee-edit").click();
     assert.equal(await page.locator("#bf-variety").inputValue(), "Example Variety");
     // Elevation: numbers, a low and an optional high, in the person's unit.
     assert.equal(await page.locator("#bf-elevationLow").inputValue(), "1850", "old text was read as metres");
@@ -243,29 +269,19 @@ try {
     await page.goto(`${base}/#/brew/stash/bag-99999`);
     await page.getByTestId("coffee-missing").waitFor();
   });
-  await step("freshness: a window ending today is still the peak window, and the bar's labels never overlap", async () => {
+  await step("freshness: a window ending today is still the peak window", async () => {
     const made = await send("POST", "/api/inventory", { name: "Window Edge Test", roaster: "Example Roastery", roastDate: daysAgo(64), openedDate: daysAgo(30), restWindow: { rest: 3, peakEnd: 21 }, source: "manual" });
     assert.ok(made.id, JSON.stringify(made));
-    const overlaps = () => page.getByTestId("fresh-bar").locator(".fresh-scale > span").evaluateAll((els) => {
-      const r = els.map((e) => e.getBoundingClientRect());
-      return r.some((a, i) => r.some((b, j) => j > i && a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1));
-    });
-    for (const width of [390, 320]) {
-      await page.setViewportSize({ width, height: 800 });
-      await page.goto(`${base}/#/brew/stash/bag-${made.id}`);
-      await page.reload(); // a new hash alone keeps the bags already loaded
-      await page.getByTestId("fresh-bar").waitFor();
-      await page.waitForTimeout(150);
-      assert.equal(await overlaps(), false, `days 3–21 on day 64: Roast, Peak and Past labels apart at ${width}px`);
-    }
+    await page.goto(`${base}/#/brew/stash/bag-${made.id}`);
+    await page.reload(); // a new hash alone keeps the bags already loaded
+    await page.getByTestId("fresh-bar").waitFor();
     await page.setViewportSize({ width: 390, height: 844 });
-    assert.ok(await page.getByText("Past peak", { exact: true }).isVisible(), "day 64 of a 3–21 window is past peak");
+    assert.ok(await page.getByTestId("coffee-age").getByText(/^Day \d+ · past peak$/).isVisible(), "day 64 of a 3–21 window is past peak");
     // The window ends on today's day off roast (day 64 and some hours): still the peak window.
     await send("PUT", `/api/inventory/${made.id}`, { restWindow: { rest: 3, peakEnd: 64 } });
     await page.reload();
     await page.getByTestId("fresh-bar").waitFor();
-    assert.ok(await page.getByText("Peak window", { exact: true }).isVisible(), "a window through day 64 includes day 64");
-    assert.equal(await overlaps(), false);
+    assert.ok(await page.getByTestId("coffee-age").getByText(/^Day \d+ · peak$/).isVisible(), "a window through day 64 includes day 64");
     await send("DELETE", `/api/inventory/${made.id}`);
   });
 

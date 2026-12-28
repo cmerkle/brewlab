@@ -1,0 +1,29 @@
+{
+  "id": "april-paper",
+  "version": 1,
+  "name": "April",
+  "brand": "April",
+  "material": "paper",
+  "details": "Small is for April's glass and ceramic brewers, Large for the plastic one.",
+  "sizes": [
+    {
+      "label": "Small",
+      "fits": [
+        "april-small"
+      ],
+      "packs": [
+        50
+      ]
+    },
+    {
+      "label": "Large",
+      "fits": [
+        "april-large"
+      ],
+      "packs": [
+        50
+      ]
+    }
+  ],
+  "source": "https://www.aprilcoffeeroasters.com/product/april-paper-filter"
+}

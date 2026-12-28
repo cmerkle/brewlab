@@ -1,6 +1,6 @@
 {
   "id": "df64-gen2",
-  "version": 2,
+  "version": 3,
   "name": "DF64 Gen 2",
   "brand": "Turin / DF",
   "type": "grinder",
@@ -13,6 +13,7 @@
     "min": 0,
     "max": 90,
     "step": 1,
+    "stepless": true,
     "methods": {
       "turkish": {
         "low": 0,

@@ -3,6 +3,9 @@
 // it, and keep the change in the recipe when the next brew rates higher. Turns the setting off again.
 //   BASE=http://localhost:3110 node advice.mjs
 import { chromium, devices } from "playwright";
+// The grind field shows an Ode's thirds as fractions ("7⅓").
+const grindOf = async (p, id = "#sd-grind") => { const t = await p.locator(id).inputValue(), f = { "⅓": 1 / 3, "⅔": 2 / 3 }[t.at(-1)]; return t === "" ? NaN : f ? Number(t.slice(0, -1)) + f : Number(t); };
+const grindUntil = async (p, ok) => { for (let i = 0; i < 80; i++) { if (ok(await grindOf(p))) return true; await p.waitForTimeout(100); } return false; };
 
 const BASE = process.env.BASE ?? "http://localhost:3103";
 const browser = await chromium.launch();
@@ -17,15 +20,15 @@ try {
   const before = (await api("GET", "/api/setup")).settings.brewAdvice;
   check(before.enabled === false && before.when === "off", "suggestions are off by default, 'only when something's off'");
   // The setting.
-  await p.goto(`${BASE}/#/more/settings/discover`);
+  await p.goto(`${BASE}/#/more/settings/brewing-advice`);
   const card = p.locator('[data-testid="brew-advice-settings"]');
-  await card.getByRole("group", { name: "Brew improvement suggestions" }).getByRole("button", { name: "On" }).click();
+  await card.getByRole("switch", { name: "Brew improvement suggestions" }).check();
   await card.getByRole("group", { name: "Use AI for suggestions" }).getByRole("button", { name: "Rules of thumb only" }).click();
   await p.waitForFunction(async () => (await (await fetch("/api/setup")).json()).settings.brewAdvice.useAi === false);
-  check(true, "turned on in Settings → Discover & AI (rules of thumb only)");
+  check(true, "turned on in Settings → Brewing (rules of thumb only)");
 
   const recipe = (await api("GET", "/api/recipes")).find((r) => r.id === 1002);
-  await p.goto(`${BASE}/#/more/settings/brewing`);
+  await p.goto(`${BASE}/#/more/settings/brewing-adjust`);
   await p.getByTestId("dose-nudge-settings").waitFor();
   check(await p.getByRole("heading", { name: "For next time grind", exact: true }).count() === 0, "there is no fixed grind amount for advice");
 
@@ -80,7 +83,7 @@ try {
   await p.getByTestId("next-time-apply").click();
   await p.waitForFunction((expected) => Number(document.querySelector("#sd-temp")?.value) === expected, 91);
   const tempField = Number(await p.locator("#sd-temp").inputValue());
-  check(tempField === 91 && Number(await p.locator("#sd-grind").inputValue()) < logged.grindSetting,
+  check(tempField === 91 && await grindOf(p) < logged.grindSetting,
     "Apply changes the grind and keeps the actual brew temperature");
   await brew(4.5, ["sweet"], []);
   const follow = p.locator('[data-testid="follow-up"]');
@@ -117,10 +120,12 @@ try {
   await p.getByTestId("advice-done").click();
   await openRecipe();
   await p.getByTestId("next-time-apply").click();
-  await p.waitForFunction((expected) => Number(document.querySelector("#sd-grind")?.value) < expected, base.grindSetting);
+  if (!await grindUntil(p, (n) => n < base.grindSetting)) throw new Error("the grind did not move finer");
   await p.fill("#sd-grind", String(base.grindSetting));
   await brew(4.5, [], []);
-  await p.getByRole("heading", { name: "Brew setup" }).waitFor({ state: "detached" });
+  // Saved and closed (its history entry too), or the next recipe opened would close with it.
+  await p.getByRole("heading", { name: "Save to Brew Log" }).waitFor({ state: "detached" });
+  await p.waitForFunction(() => !document.querySelector("[role=dialog]") && !history.state?.brewlabDialogDepth);
   check(!(await p.getByTestId("follow-up").count()), "undoing the trial leaves nothing to save to the recipe");
 
   // Interrupted: Apply, start the timer, reload (the brew resumes), finish and save: still counts.
@@ -152,7 +157,7 @@ try {
   await p.goto(`${BASE}/#/brew/log`);
   await p.reload();
   await p.getByTestId(`brew-${past.id}`).getByRole("button", { name: "Re-brew", exact: true }).click();
-  check(Number(await p.locator("#sd-grind").inputValue()) === 6, "Re-brew keeps the recorded grind when the recipe roast differs");
+  check(await grindOf(p) === 6, "Re-brew keeps the recorded grind when the recipe roast differs");
   await p.getByRole("button", { name: "Back", exact: true }).last().click();
   await api("PUT", "/api/settings", { roastNudge: setup.roastNudge });
 
@@ -188,15 +193,9 @@ try {
   check(true, "editing a brew can remove an individual photo");
   await p.getByRole("button", { name: "Close", exact: true }).click();
   await p.goto(`${BASE}/#/brew/log/brew-${manual.id}`);
-  const partialRadar = p.getByTestId("flavour-radar");
-  await partialRadar.waitFor();
-  check(await partialRadar.locator(".radar-point").count() === 3 && await partialRadar.locator(".radar-profile").count() === 1
-    && await partialRadar.locator(".radar-segment").count() === 0,
-  "three rated flavour axes form one connected radar shape");
+  await p.getByTestId("brew-page-cup").getByRole("listitem").filter({ hasText: /^Acidity/ }).first().waitFor();
+  check(await p.locator("[data-testid=flavour-radar]").count() === 0, "the scales say each answer once, with no second chart of them");
   await api("PUT", `/api/brews/${manual.id}`, { sliders: { acidity: 4, body: 2 }, roasterNoteScores: [] });
-  await p.reload();
-  await p.getByTestId("flavour-radar").waitFor({ state: "detached" });
-  check(await p.getByTestId("flavour-radar").count() === 0, "the radar is hidden when fewer than three scales are rated");
   await api("PUT", `/api/brews/${manual.id}`, { roasterNoteScores: manual.roasterNoteScores });
 
   // Put things back.
@@ -229,13 +228,6 @@ try {
   const aroma = p.getByTestId("brew-sliders").getByRole("listitem").filter({ hasText: "Aroma intensity: leaning pronounced" });
   check(await aroma.getByText("Aroma intensity", { exact: true }).isVisible()
     && await aroma.locator(".dots i:nth-child(4).on").count() === 1, "the saved five-dot aroma scale has a visible name");
-  const radar = p.getByRole("img", { name: /Flavour profile\. Acidity: 5 of 5/ });
-  check(await radar.locator(".radar-profile").count() === 1 && await radar.locator(".radar-point").count() === 8,
-    "the brew page shows all eight scored axes in the flavour radar");
-  const profile = await radar.locator("title").textContent() ?? "";
-  check(/Roaster notes tasted: 4\.5 of 5\. Extraction balance: 3 of 5\. Strength: 5 of 5/.test(profile),
-    "the radar uses the note average, maps a bit bitter to 3/5 balance, and keeps the strength score");
-  check(profile.includes("Aroma intensity: 4 of 5"), "the radar includes the aroma score");
   check(await savedNote.locator(".dots i").count() === 5 && await savedNote.locator(".dots i:nth-child(5).on").count() === 1,
     "the brew page marks the saved roaster note intensity on the five-dot scale");
   const viewport = p.viewportSize();
@@ -257,27 +249,11 @@ try {
     && getComputedStyle(row.querySelector(".dots i"), "::after").width === "8px"
     && getComputedStyle(row.querySelector(".dots i.on"), "::after").width === "12px"),
     "a line connects the dots and the selected dot is larger");
-  const overflowingLabels = await radar.evaluate((chart) => {
-    const { left, right } = chart.getBoundingClientRect();
-    const { x: minX, y: minY, width, height } = chart.viewBox.baseVal;
-    const outsideChart = [...chart.querySelectorAll("text")].flatMap((label) => {
-      const { x, y, width: labelWidth, height: labelHeight } = label.getBBox();
-      return x >= minX && y >= minY && x + labelWidth <= minX + width && y + labelHeight <= minY + height
-        ? [] : [`${label.textContent} (${x}, ${y}, ${labelWidth}, ${labelHeight})`];
-    });
-    return left >= 0 && right <= window.innerWidth ? outsideChart : [...outsideChart, "chart exceeds the viewport"];
-  });
-  check(!overflowingLabels.length, `the radar and its labels fit a narrow screen${overflowingLabels.length ? `: ${overflowingLabels.join(", ")}` : ""}`);
   await p.setViewportSize({ width: 375, height: viewport.height });
   const phoneTrackWidth = await aroma.locator(".dots").evaluate((dots) => dots.offsetWidth);
   check(await aroma.evaluate(centeredScale) && phoneTrackWidth > 120 && phoneTrackWidth > narrowTrackWidth,
     "the centered track widens when the phone has room for its endpoints");
   await p.setViewportSize({ width: 1024, height: 626 });
-  check(await p.getByTestId("brew-page-cup").evaluate((card) => {
-    const chart = card.querySelector(".flavour-radar").getBoundingClientRect();
-    const scales = card.querySelector(".cup-scales").getBoundingClientRect();
-    return chart.right < scales.left && chart.width > 320 && Math.abs(chart.top - scales.top) < 2;
-  }), "the larger radar sits to the left of the scales on a wide screen");
   check(await scales.getByRole("listitem").filter({ hasText: /^Sour or bitter:/ }).evaluate(centeredScale), "the dots stay centered on a wide screen");
   check(await aroma.locator(".dots").evaluate((dots) => dots.offsetWidth) > 200, "tasting tracks expand to fill the wider column");
   await p.setViewportSize(viewport);

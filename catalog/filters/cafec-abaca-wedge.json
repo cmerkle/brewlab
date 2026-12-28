@@ -1,0 +1,39 @@
+{
+  "id": "cafec-abaca-wedge",
+  "version": 1,
+  "name": "CAFEC Abaca Wedge",
+  "brand": "CAFEC",
+  "material": "paper",
+  "color": "white",
+  "details": "Abaca (Manila hemp) and wood pulp.",
+  "sizes": [
+    {
+      "label": "101",
+      "fits": [
+        "wedge-1"
+      ],
+      "packs": [
+        100
+      ]
+    },
+    {
+      "label": "102",
+      "fits": [
+        "wedge-2"
+      ],
+      "packs": [
+        100
+      ]
+    },
+    {
+      "label": "103",
+      "fits": [
+        "wedge-4"
+      ],
+      "packs": [
+        100
+      ]
+    }
+  ],
+  "source": "https://cafec-jp.com/products/filterpaper/"
+}

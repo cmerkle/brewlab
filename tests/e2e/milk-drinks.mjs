@@ -155,7 +155,34 @@ try {
   await p.goto(`${BASE}/#/brew/insights/setup`);
   await p.getByTestId("chart-drinks").waitFor();
   check((await p.getByTestId("chart-drinks").innerText()).includes("Flat white"), "Insights → Setup has a Drinks card");
+  check((await p.getByTestId("chart-drinks").innerText()).includes("Filter coffee"), "…with the pour-overs as filter coffee");
   check(await p.getByTestId("chart-milks").count() === 1, "…and a Milks card");
+  // Cards that don't apply are hidden, and whatever is left fills its row.
+  const size = p.viewportSize();
+  await p.setViewportSize({ width: 1180, height: 820 });
+  const fills = () => p.locator(".insights-grid").evaluate((g) => {
+    const rows = new Map(), all = g.getBoundingClientRect();
+    for (const c of g.children) { const b = c.getBoundingClientRect(), y = Math.round(b.top); rows.set(y, [(rows.get(y)?.[0] ?? 0) + 1, Math.max(rows.get(y)?.[1] ?? 0, b.right)]); }
+    return { cards: g.children.length, paired: [...rows.values()].some(([n]) => n === 2), full: [...rows.values()].every(([, right]) => all.right - right < 2) };
+  });
+  const seen = new Set(), water = { waterId: null, waterName: "Example water" };
+  for (const [what, keep, change] of [
+    ["every card", () => true, water],
+    ["no water", () => true, {}],
+    ["pour-over only with water", (b) => b.method === "pourover", water],
+    ["pour-over only", (b) => b.method === "pourover", {}],
+  ]) {
+    await p.route("**/api/brews", async (r) => { const res = await r.fetch(); await r.fulfill({ response: res, json: (await res.json()).filter(keep).map((b) => ({ ...b, ...change })) }); });
+    await p.goto(`${BASE}/#/brew/insights/setup`); await p.reload();
+    await p.getByTestId("chart-brewers").waitFor();
+    const g = await fills(); seen.add(g.cards % 2);
+    check(g.paired && g.full, `${what}: ${g.cards} cards, no hole beside one`);
+    if (what.startsWith("pour-over")) check(await p.getByTestId("chart-drinks").count() === 0, "…without a Drinks card for one kind");
+    if (process.env.KEEP) await p.locator(".insights-grid").screenshot({ path: `${process.env.KEEP}/setup-${what.replace(/\W+/g, "-")}.png` });
+    await p.unroute("**/api/brews");
+  }
+  check(seen.size === 2, "tried with an odd and an even number of cards");
+  await p.setViewportSize(size); await p.reload();
   await p.goto(`${BASE}/#/brew/insights/gear`);
   await p.getByTestId("chart-drinks").waitFor();
   check(p.url().endsWith("#/brew/insights/setup") && (await p.locator('[data-testid="insights-tabs"] a.on').innerText()) === "Setup", "the old Gear address opens Setup");

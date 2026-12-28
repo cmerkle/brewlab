@@ -1,5 +1,6 @@
 // Backups: consistent SQLite snapshots (online backup API, safe while the app runs)
 // into /data/backups with rotation, plus a full JSON export of every table.
+import { portableAidenJson } from "./aiden-store.js";
 import express from "express";
 import Database from "better-sqlite3";
 import fs from "node:fs";
@@ -7,7 +8,7 @@ import path from "node:path";
 import { type DB, DATA_DIR, UPLOAD_DIR, nowIso } from "./db.js";
 import { isAdmin } from "./auth.js";
 import { exportPhotos, RESTORE_LIMIT } from "./backup-photos.js";
-import { householdSettings, setSettings } from "./settings.js";
+import { householdSettings, portableHousehold, setSettings } from "./settings.js";
 
 export const BACKUP_DIR = process.env.BACKUP_DIR || path.join(DATA_DIR, "backups");
 export const BACKUP_KEEP = Math.max(1, Number(process.env.BACKUP_KEEP || 14));
@@ -114,14 +115,17 @@ export function mirrorUploads(db: DB): { copied: number; removed: number; files:
   return { copied, removed, files: live.length };
 }
 
-const TABLES = ["gear_items", "water_recipes", "recipes", "brews", "inventory_items", "board_editions", "picks", "tastings", "avoids", "refresh_candidates", "user_settings", "discover_state", "brew_drinkers", "bag_notes", "brew_suggestions", "coffee_uses", "gear_care", "brew_ops"];
+const TABLES = ["gear_items", "water_recipes", "coffee_filters", "recipes", "brews", "inventory_items", "board_editions", "picks", "tastings", "avoids", "refresh_candidates", "user_settings", "discover_state", "brew_drinkers", "bag_notes", "brew_suggestions", "coffee_uses", "bag_corrections", "gear_care", "brew_ops"];
 
 export function exportAll(db: DB) {
   const out: Record<string, unknown> = { app: "brewlab", exportedAt: nowIso() };
   // The household's people without their passwords: after a restore they sign in again once the
   // admin has set new ones (sign-in starts off).
   out.users = db.prepare("SELECT id, name, username, role, createdAt, updatedAt FROM users ORDER BY id").all();
+  out.household = portableHousehold(db);
   for (const t of TABLES) out[t] = db.prepare(`SELECT * FROM ${t}`).all();
+  // Which Aiden a recipe is on belongs to this install and that person's Fellow account: elsewhere it has to be sent again.
+  out.recipes = (out.recipes as { aidenProfile?: string | null }[]).map((r) => ({ ...r, aidenProfile: portableAidenJson(r.aidenProfile) }));
   return out;
 }
 

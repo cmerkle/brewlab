@@ -1,6 +1,6 @@
 {
   "id": "hario-v60-02",
-  "version": 1,
+  "version": 2,
   "name": "Hario V60 02",
   "brand": "Hario",
   "type": "brewer",
@@ -10,5 +10,10 @@
   "variants": [
     "02"
   ],
-  "defaultMethod": "pourover"
+  "defaultMethod": "pourover",
+  "filterFits": [
+    {
+      "fit": "cone-02"
+    }
+  ]
 }

@@ -1,0 +1,29 @@
+{
+  "id": "mhw-3bomber-puck-screen",
+  "version": 1,
+  "name": "MHW-3Bomber Puck Screen",
+  "brand": "MHW-3Bomber",
+  "material": "metal",
+  "details": "304 stainless steel, 0.8 mm thick; sits on top of the coffee.",
+  "sizes": [
+    {
+      "label": "58.5 mm",
+      "fits": [
+        "espresso-58"
+      ]
+    },
+    {
+      "label": "53 mm",
+      "fits": [
+        "espresso-54"
+      ]
+    },
+    {
+      "label": "51 mm",
+      "fits": [
+        "espresso-51"
+      ]
+    }
+  ],
+  "source": "https://mhw3bomber.com/products/mhw-3bomber-espresso-puck-screen"
+}

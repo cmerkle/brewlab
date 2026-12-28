@@ -1,0 +1,20 @@
+{
+  "id": "cafelat-robot-paper",
+  "version": 1,
+  "name": "Cafelat Robot Paper",
+  "brand": "Cafelat",
+  "material": "paper",
+  "color": "white",
+  "sizes": [
+    {
+      "label": "58 mm",
+      "fits": [
+        "espresso-58"
+      ],
+      "packs": [
+        100
+      ]
+    }
+  ],
+  "source": "https://www.crema.fi/en/products/cafelat/robot-filter-paper/11280"
+}

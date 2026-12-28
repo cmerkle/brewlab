@@ -1,0 +1,19 @@
+{
+  "id": "hario-siphon-cloth",
+  "version": 1,
+  "name": "Hario Siphon Cloth (FS-103)",
+  "brand": "Hario",
+  "material": "cloth",
+  "sizes": [
+    {
+      "label": "Standard",
+      "fits": [
+        "siphon"
+      ],
+      "packs": [
+        5
+      ]
+    }
+  ],
+  "source": "https://www.hario-europe.com/products/f-103k"
+}

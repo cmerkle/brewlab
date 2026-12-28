@@ -9,7 +9,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { type DB, nowIso, PERSONAL_TABLES, SHARED_TABLES, UPLOAD_DIR } from "./db.js";
 import { setOwnKey } from "./llm.js";
+import { setFellowAccount } from "./fellow.js";
 import { householdSettings } from "./settings.js";
+import { keepFilterUse } from "./routes-filters.js";
 import { smtpOn, smtpView, saveSmtp, sendMail, appLink, isEmail, emailTemplate } from "./mail.js";
 import { oidcOn, ldapOn, ssoConfig, ssoView, saveSso, oidcStart, oidcFinish, forgetOidcFlows, oidcLogoutUrl, oidcBackchannel, ldapSignIn, ldapTest, personFor, linkPerson, SsoRefused } from "./sso.js";
 
@@ -257,8 +259,8 @@ export function deleteUser(db: DB, id: number, heir = 1) {
   db.transaction(() => {
     // Their brews that others drank too go to the first of those (with that person's rating and notes).
     for (const b of db.prepare("SELECT DISTINCT b.id FROM brews b JOIN brew_drinkers d ON d.brewId=b.id WHERE b.userId=?").all(id) as { id: number }[]) {
-      const d = db.prepare("SELECT userId, rating, notes, tasteTags, sliders, roasterNoteScores FROM brew_drinkers WHERE brewId=? ORDER BY rowid LIMIT 1").get(b.id) as any;
-      db.prepare("UPDATE brews SET userId=?, rating=?, notes=?, tasteTags=?, sliders=?, roasterNoteScores=?, brewerDrank=1 WHERE id=?").run(d.userId, d.rating, d.notes, d.tasteTags ?? "[]", d.sliders ?? "{}", d.roasterNoteScores ?? "[]", b.id);
+      const d = db.prepare("SELECT userId, rating, notes, tasteTags, sliders, roasterNoteScores, drankMl FROM brew_drinkers WHERE brewId=? ORDER BY rowid LIMIT 1").get(b.id) as any;
+      db.prepare("UPDATE brews SET userId=?, rating=?, notes=?, tasteTags=?, sliders=?, roasterNoteScores=?, drankMl=?, brewerDrank=1 WHERE id=?").run(d.userId, d.rating, d.notes, d.tasteTags ?? "[]", d.sliders ?? "{}", d.roasterNoteScores ?? "[]", d.drankMl ?? null, b.id);
       db.prepare("DELETE FROM brew_drinkers WHERE brewId=? AND userId=?").run(b.id, d.userId);
     }
     // Brews someone made only for them: with nobody else left who drank it, it counts as its brewer's again.
@@ -267,9 +269,11 @@ export function deleteUser(db: DB, id: number, heir = 1) {
     for (const t of SHARED_TABLES) db.prepare(`UPDATE ${t} SET ownerId=? WHERE ownerId=?`).run(heir, id);
     for (const b of db.prepare("SELECT inventoryId, SUM(doseG) g FROM brews WHERE userId=? AND inventoryId IS NOT NULL GROUP BY inventoryId").all(id) as any[])
       db.prepare("UPDATE inventory_items SET unloggedG=COALESCE(unloggedG,0)+? WHERE id=?").run(b.g ?? 0, b.inventoryId);
+    keepFilterUse(db, id);
     for (const t of PERSONAL_TABLES) db.prepare(`DELETE FROM ${t} WHERE userId=?`).run(id);
     removeAvatar(db.prepare("SELECT avatar FROM users WHERE id=?").get(id) as any);
     setOwnKey(id, null); // their own AI key, if any
+    setFellowAccount(id, null); // and their Fellow account
     forgetOidcFlows({ uid: id }); // and any account link they had in progress
     db.prepare("DELETE FROM users WHERE id=?").run(id); // sessions, tokens, settings, Discover status cascade
   })();

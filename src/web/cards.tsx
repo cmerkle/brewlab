@@ -1,3 +1,5 @@
+import { Icon } from "./icons";
+import { PRE_GROUND } from "../shared/grindsize";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { fmtG, fmtRatio, pourWeights, ratioOf, type Pours, type Step } from "../shared/brew";
 import { fmtTarget, marginSec, targetWords } from "../shared/target";
@@ -15,7 +17,7 @@ const TILE_ICONS = {
   ratio: "M6.5 9a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM17.5 20a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM19 5 5 19",
   temp: "M14 14.8V5a2 2 0 0 0-4 0v9.8a4 4 0 1 0 4 0Z",
   grind: "M12 3v3M12 18v3M3 12h3M18 12h3M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z",
-  cost: "M12 3v18M16 7.5c0-2-8-3-8 1 0 3 8 2 8 6 0 4-8 3-8 1",
+  cost: "M3.5 4.5h8l9 9-7 7-9-9v-7ZM8 9h.01",
   recipe: "M5 4h14v16H5zM8 8h8M8 12h8M8 16h5",
   cup: "M4 5h13v6a6.5 6.5 0 0 1-13 0V5ZM17 6h3v3a3 3 0 0 1-3 3M3 20h16",
   caffeine: "M13 2 5 14h6l-1 8 9-13h-6l1-7Z",
@@ -62,14 +64,14 @@ export function Sparkline({ values }: { values: (number | null)[] }) {
 }
 
 export function MetricIcon({ name }: { name: Metric["key"] }) {
-  return <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={TILE_ICONS[name]} /></svg>;
+  return <Icon d={TILE_ICONS[name]} size={15} />;
 }
 
 export function MetricTile({ tile: t, children, place }: { tile: Metric; children?: React.ReactNode; place?: Place }) {
   return (
     <div className={`num-tile tile-${t.key}${t.featured ? " featured" : ""}${place?.lone ?? ""}`} style={place?.style} data-testid={t.testId}>
       <span className="tile-head"><MetricIcon name={t.key} /><span>{t.label}</span>{t.action}</span>
-      <span className="num" data-testid={t.valueTestId}>{t.value}{t.unit && <small> {t.unit}</small>}</span>
+      <span className={`num${/^[A-Z][a-z]+([ -][a-z]+)*$/.test(t.value) ? " words" : ""}`} data-testid={t.valueTestId}>{t.value}{t.unit && <small> {t.unit}</small>}</span>
       {t.bar && <RangeBar {...t.bar} />}
       {t.spark && <Sparkline values={t.spark} />}
       {t.sub && <span className="num-sub">{t.sub}</span>}
@@ -94,10 +96,10 @@ function perRow(n: number, bp: (typeof BP)[number], max: number): number {
   return pick;
 }
 const score = (r: number) => (r === 0 ? 2 : r >= 2 ? 1 : 0);
-function places(n: number, max: number): Place[] {
+function places(n: number, max: number, roomy = false): Place[] {
   const out: Place[] = Array.from({ length: n }, () => ({ style: {}, lone: "" }));
   for (const bp of BP) {
-    const k = perRow(n, bp, max), r = n % k;
+    const k = roomy && n === 6 && bp !== "s" ? Math.min(bp === "m" ? 2 : 3, max) : perRow(n, bp, max), r = n % k;
     for (let i = 0; i < n; i++) {
       const short = r !== 0 && i >= n - r;
       const span = 12 / (short ? r : k);
@@ -112,7 +114,8 @@ export function MetricCards({ tiles, label, testId, className, max = 6 }: {
   tiles: Metric[]; label: string; testId?: string; className?: string;
   /** Most cards in a row on wide screens. */ max?: number;
 }) {
-  const at = places(tiles.length, max);
+  // Six cards, one with a button beside its label: two a row, three on wide screens, so the label isn't broken mid-word.
+  const at = places(tiles.length, max, tiles.some((t) => t.action));
   return (
     <section className={className ? `metric-cards ${className}` : "metric-cards"} data-testid={testId} aria-label={label}>
       <div className="brew-numbers">{tiles.map((t, i) => <MetricTile key={t.label} tile={t} place={at[i]} />)}</div>
@@ -122,8 +125,15 @@ export function MetricCards({ tiles, label, testId, className, max = 6 }: {
 
 /** Keep the unit small even when the setting has a secondary adjustment to show underneath. */
 export function grindMetric(grind: string, grinder?: string | null) {
+  if (grind.startsWith(PRE_GROUND)) {
+    const size = grind.slice(PRE_GROUND.length + 2);
+    return size ? { value: size.replace(/^./, (c) => c.toUpperCase()), unit: undefined, sub: PRE_GROUND } : { value: PRE_GROUND, unit: undefined, sub: undefined };
+  }
+  // A blade grinder's "Medium, 12 s": the size large, the time under it.
+  const blade = /^([A-Z][a-z]+[a-z -]*), (\d+ (?:min|s)\b.*)$/.exec(grind);
+  if (blade) return { value: blade[1], unit: undefined, sub: [blade[2], grinder].filter(Boolean).join(" · ") };
   const [primary, ...secondary] = grind.split(" · ");
-  const setting = /^(\d[\d.,]*)(?: (.+))?$/.exec(primary);
+  const setting = /^(\d[\d.,]*[½⅓⅔⅙⅚⅐⅑]?(?: \d+\/\d+)?)(?: (.+))?$/.exec(primary);
   return { value: setting?.[1] ?? primary, unit: setting?.[2], sub: [grinder, ...secondary].filter(Boolean).join(" · ") };
 }
 
@@ -156,7 +166,7 @@ export function brewCaffeineMetric(b: Brew): Metric | null {
   if (b.caffeineMg == null) return null;
   return {
     key: "caffeine", label: "Estimated caffeine", value: Math.round(caffeineShareMg(b)).toLocaleString(), unit: "mg", testId: "brew-caffeine", action: <CaffeineInfo />,
-    sub: b.share != null && b.share < 1 ? `${Math.round(b.caffeineMg).toLocaleString()} mg in the full brew` : undefined,
+    sub: (b.drankShare ?? b.share ?? 1) < 0.995 ? `${Math.round(b.caffeineMg).toLocaleString()} mg in the full brew` : undefined,
   };
 }
 
@@ -200,7 +210,7 @@ export function FreshnessBar({ day, rest, peakEnd, label, testId, compact }: {
       {!compact && <div className="fresh-scale muted" aria-hidden="true">
         <span>Roast</span>
         <span>Peak {rest}–{peakEnd} d</span>
-        <span>Past {peakEnd} d+</span>
+        <span>Past</span>
       </div>}
     </div>
   );

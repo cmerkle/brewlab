@@ -1,7 +1,7 @@
 // "Estimate the empty rows": fills a grinder's missing grind ranges from its other ranges, using
 // the rules in catalog/estimate-rules.json (data, not code). Used by the gear editor, and by the
 // library check that the library's estimated rows follow the same rules.
-import { METHODS, type GrindRange, type GrindRanges, type Method } from "./grind.js";
+import { METHODS, stepParts, type GrindRange, type GrindRanges, type Method } from "./grind.js";
 
 export interface EstimateRule { needs: Method[]; low: string; high: string; note: string }
 export interface EstimateRules {
@@ -79,8 +79,8 @@ const roundHalfEven = (x: number) => {
 };
 const round3 = (x: number) => roundHalfEven(x * 1000) / 1000;
 
-function roundForGrinder(v: number, gr: Pick<GrindRanges, "step" | "notation">): number {
-  if (gr.notation === "thirds") return roundHalfEven(v * 2) / 2; // ranges are linear values; halves are fine
+function roundForGrinder(v: number, gr: Pick<GrindRanges, "step">): number {
+  if (stepParts(gr.step)) return roundHalfEven(v * 2) / 2; // a dial in thirds: halves are fine for a range
   if (gr.step && gr.step > 0) return round3(roundHalfEven(v / gr.step) * gr.step);
   return roundHalfEven(v * 100) / 100;
 }

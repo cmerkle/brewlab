@@ -1,10 +1,16 @@
+import { AIDEN_PROFILES, BASKETS, basketOf, basketWords } from "../../shared/aiden";
+import { useDrankUnit } from "./Drank";
+import { bladeWords } from "../../shared/blade";
 import { drinkWords } from "../../shared/drinks";
+import { filtersWords } from "../../shared/coffeefilter";
 import { RoasterNoteResults } from "./RoasterNotes";
 import { Photo, BrewPhotos } from "./BrewPhotos";
 // A brew's page (#/brew/log/brew-<id>): everything recorded about one brew, read-only. Your rating, tags and notes
 // are changed in Details & rating (the Rate button), the brew itself in Edit; nothing here can be left unsaved.
 import { useMemo } from "react";
 import { api, type Brew } from "../api";
+import { FilterStackView, useStack } from "./FilterStack";
+import { basketAt } from "../../shared/aidenwater";
 import { useData, useVocab, Stars, Menu, fmtDate, fmtTime, fmtRating } from "../ui";
 import { METHOD_LABELS } from "../../shared/grind";
 import { useMe } from "../Auth";
@@ -12,7 +18,6 @@ import { BrewNumbers, BrewSteps, FreshnessBar } from "../cards";
 import { agesAt, effectiveWindow } from "../../shared/coffee";
 import { askAssistant, useAssistantAvailable } from "./askAssistant";
 import { AdviceCard, SliderDots } from "./Advice";
-import { FlavourRadar } from "./FlavourRadar";
 import { dateBits, peopleLine, nameList as list, useBrewDialogs } from "./BrewLog";
 
 const days = (n: number) => `${Math.floor(n)} day${Math.floor(n) === 1 ? "" : "s"}`;
@@ -21,7 +26,7 @@ export function BrewPage({ id }: { id: number }) {
   const { brews, loaded } = useData();
   const b = brews.find((x) => x.id === id);
   if (!loaded) return <p className="muted">Loading…</p>;
-  if (!b) return <p className="muted card" data-testid="brew-missing">This brew isn't in your log any more. <a href="#/brew/log">Brew Log ›</a></p>;
+  if (!b) return <p className="muted card" data-testid="brew-missing">This brew isn't in your log any more. <a className="link" href="#/brew/log">Brew Log ›</a></p>;
   return <BrewView b={b} />;
 }
 
@@ -64,6 +69,7 @@ function BrewView({ b }: { b: Brew }) {
         if (await act(async () => { await api.del(`/api/brews/${b.id}`); await reload(["brews", "bags"]); }, "Removed from your log")) leave();
       } },
   ];
+  const drank = useDrankUnit();
   const title = b.coffee ?? b.recipeName ?? "Brew";
   const hasTastingScales = Object.keys(b.sliders ?? {}).length > 0;
   const hasRoasterNotes = Boolean(b.roasterNoteScores?.length);
@@ -103,15 +109,12 @@ function BrewView({ b }: { b: Brew }) {
         <section className="card stack brew-section" data-testid="brew-page-cup">
           <h3 className="eyebrow">{b.brewedBy ? "Your cup" : "The cup"}</h3>
           {b.notes && <p className="entry-notes">{b.notes}</p>}
-          {hasCupScales && <div className="cup-profile">
-            <FlavourRadar scores={b.sliders} roasterNoteScore={b.roasterNoteScore} />
-            <div className="stack cup-scales">
-              {hasTastingScales && <div className="stack tight">
-                {hasRoasterNotes && <h4 className="eyebrow scale-group-title">Tasting scales</h4>}
-                <SliderDots values={b.sliders} />
-              </div>}
-              <RoasterNoteResults scores={b.roasterNoteScores} />
-            </div>
+          {hasCupScales && <div className="stack cup-scales">
+            {hasTastingScales && <div className="stack tight">
+              {hasRoasterNotes && <h4 className="eyebrow scale-group-title">Tasting scales</h4>}
+              <SliderDots values={b.sliders} />
+            </div>}
+            <RoasterNoteResults scores={b.roasterNoteScores} />
           </div>}
           {b.tasteTags?.length > 0 && <TagRow label="Tasted" tags={b.tasteTags} />}
           {b.processTags?.length > 0 && <TagRow label="How it went" tags={b.processTags} />}
@@ -126,7 +129,7 @@ function BrewView({ b }: { b: Brew }) {
               <li key={d.id}>
                 <span>{d.you ? `${d.name} (you)` : d.name}</span>
                 {d.drank === false ? <span className="muted small">made it for {list(people.slice(1).map((x) => (x.you ? "you" : x.name)))}, didn't drink it</span>
-                  : <span className="nobr">{d.rating != null ? `${fmtRating(d.rating)}★` : <span className="muted small">not rated yet</span>}{"tasteTags" in d && d.tasteTags?.length ? <span className="muted small"> · {d.tasteTags.join(", ")}</span> : null}</span>}
+                  : <span className="nobr">{d.drankMl != null && <span className="muted" data-testid="brew-page-drank">{drank.exact(d.drankMl)} · </span>}{d.rating != null ? `${fmtRating(d.rating)}★` : <span className="muted small">not rated yet</span>}{"tasteTags" in d && d.tasteTags?.length ? <span className="muted small"> · {d.tasteTags.join(", ")}</span> : null}</span>}
               </li>
             ))}
           </ul>
@@ -142,13 +145,13 @@ function BrewView({ b }: { b: Brew }) {
             <h3 className="eyebrow">The coffee that day</h3>
             {that.state && <span className="muted small">{that.state}</span>}
           </div>
-          {that.win && <FreshnessBar day={that.day} rest={that.win.rest} peakEnd={that.win.peakEnd}
+          {that.win && that.day != null && <FreshnessBar day={that.day} rest={that.win.rest} peakEnd={that.win.peakEnd}
             label={`${that.day != null ? `Brewed on day ${Math.floor(that.day)} off roast. ` : ""}Peak window: days ${that.win.rest}–${that.win.peakEnd}, Brewlab's estimate.`} />}
           <p className="muted small">{[
             that.day != null ? `Day ${Math.floor(that.day)}` : null,
             that.open != null ? `${that.day == null ? "Open" : "open"} ${days(that.open)}` : null,
           ].filter(Boolean).join(" · ")}</p>
-          <a className="small" href={`#/brew/stash/bag-${bag.id}`}>{bag.name} ›</a>
+          <a className="link small" href={`#/brew/stash/bag-${bag.id}`}>{bag.name} ›</a>
         </section>
       )}
 
@@ -170,22 +173,32 @@ function TagRow({ label, tags }: { label: string; tags: string[] }) {
 
 /** What it was brewed with: brewer, grinder, water and recipe as quiet rows. */
 function BrewGear({ b }: { b: Brew }) {
-  const { gear } = useData();
+  const { gear, settings } = useData();
+  const drank = useDrankUnit();
   const grinder = gear.find((g) => g.id === b.grinderId)?.name ?? b.grinderName;
   // The method only when it isn't the brewer's usual one (a Switch used for immersion), so an AeroPress isn't "AeroPress · AeroPress".
-  const usual = gear.find((g) => g.id === b.brewerId)?.defaultMethod;
+  const brewer = gear.find((g) => g.id === b.brewerId), usual = brewer?.defaultMethod;
+  // On an Aiden the method is which basket it went in, so that's what it says.
+  const at = basketAt(b.waterG, basketOf(b.waterG, b.method), settings.aidenWater);
+  const basket = brewer?.profiles === AIDEN_PROFILES && b.method !== "coldbrew" ? `${BASKETS[at]} basket` : null;
+  const stacked = useStack(b);
   const rows: [string, string | null, string | null][] = [
-    ["Brewer", b.brewerName, b.method && b.method !== usual ? METHOD_LABELS[b.method] : null],
+    ["Brewer", b.brewerName, basket ?? (b.method && b.method !== usual ? METHOD_LABELS[b.method] : null)],
     ["Recipe", b.recipeName, null],
+    ["Aiden profile", b.aidenProgram && basket ? `1:${b.aidenProgram.ratio} · ${basketWords(b.aidenProgram, at)}` : null, null],
+    ["Filter", stacked ? null : filtersWords(b.filters), null],
     ["Drink", drinkWords(b) || null, null],
-    ...(b.grindSetting == null ? [["Grinder", grinder, null] as [string, string | null, string | null]] : []),
+    // Shared: beside each name under Who drank it.
+    ["You drank", (b.drinkers?.length ?? 0) < 2 && b.drankMl != null ? drank.exact(b.drankMl) : null, null],
+    ...(b.grindSetting == null && !bladeWords(b) ? [["Grinder", grinder, null] as [string, string | null, string | null]] : []),
   ];
   const shown = rows.filter(([, v]) => v);
-  if (!shown.length) return null;
+  if (!shown.length && !stacked) return null;
   return (
     <section className="card brew-section" aria-label="Brewed with">
       <dl className="rows">
         {shown.map(([k, v, note]) => <div key={k}><dt>{k}</dt><dd>{v}{note && <span className="muted"> · {note}</span>}</dd></div>)}
+        {stacked && <div className="rows-stack"><dt>{stacked.length > 1 || stacked[0].n > 1 ? "Filters" : "Filter"}</dt><dd><FilterStackView filters={stacked} /></dd></div>}
       </dl>
     </section>
   );

@@ -1,0 +1,20 @@
+{
+  "id": "moccamaster-4",
+  "version": 1,
+  "name": "Moccamaster #4",
+  "brand": "Technivorm",
+  "material": "paper",
+  "color": "white",
+  "sizes": [
+    {
+      "label": "#4",
+      "fits": [
+        "wedge-4"
+      ],
+      "packs": [
+        100
+      ]
+    }
+  ],
+  "source": "https://us.moccamaster.com/products/4-coffee-filters-white-paper"
+}

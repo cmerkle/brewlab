@@ -1,0 +1,32 @@
+{
+  "id": "cafec-t90",
+  "version": 1,
+  "name": "CAFEC T-90 Medium-Dark Roast",
+  "brand": "CAFEC",
+  "material": "paper",
+  "color": "white",
+  "details": "0.28 mm paper, creped on both sides; made for medium-dark roasts.",
+  "sizes": [
+    {
+      "label": "Cup 1",
+      "fits": [
+        "cone-01"
+      ],
+      "packs": [
+        40,
+        100
+      ]
+    },
+    {
+      "label": "Cup 4",
+      "fits": [
+        "cone-02"
+      ],
+      "packs": [
+        40,
+        100
+      ]
+    }
+  ],
+  "source": "https://cafec-jp.com/products/filterpaper/"
+}

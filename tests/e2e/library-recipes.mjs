@@ -40,7 +40,7 @@ try {
   const candidates = ["hario-switch-03", "orea-z1", "fellow-aiden", "aeropress-xl"];
   const pick = candidates.map((id) => lib.find((g) => g.id === id)).find((g) => g && !gear.some((x) => x.catalogId === g.id || x.id === g.id));
   assert.ok(pick, "a library brewer with recipes that the demo lacks");
-  await page.goto(`${base}/#/brew/gear`);
+  await page.goto(`${base}/#/brew/gear/brewers`);
   await page.getByRole("button", { name: "Add gear" }).click();
   await page.getByTestId("add-new").click();
   const libSheet = page.getByTestId("gear-library");
@@ -53,15 +53,38 @@ try {
   assert.equal(await offer.locator('input[type="checkbox"]:checked').count(), offered, "the brewer's recipes are ticked");
   await offer.locator(".setup-nav .primary", { hasText: `Add ${offered} recipe` }).click();
   await offer.waitFor({ state: "detached" });
+  // Then the filters that fit it, in the same dialog: none of the demo's does.
+  const papers = page.getByTestId("brewer-filters");
+  await papers.getByTestId("filter-library").locator("li").first().waitFor();
+  assert.equal(await page.getByRole("dialog").last().locator("h2").first().textContent(), `Filters for ${pick.name}`);
+  await papers.getByRole("button", { name: "Not now" }).waitFor();
+  const shapes = pick.filterFits?.map((x) => x.fit) ?? (await get("/api/gear")).find((g) => g.catalogId === pick.id || g.id === pick.id).filterFits.map((x) => x.fit);
+  const owned = (await get("/api/filters")).length;
+  await papers.locator("[data-lib] button").first().click();
+  await papers.getByRole("button", { name: /^Remove / }).first().waitFor();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/brewer-filters.png` });
+  await papers.getByRole("button", { name: "Done" }).click();
+  await papers.waitFor({ state: "detached" });
+  const own = await get("/api/filters");
+  assert.equal(own.length, owned + 1);
+  assert.ok(own.some((f) => shapes.includes(f.fits[0]) && f.catalogId), "one that fits it");
+  // Done: back on Gear, with the new brewer there.
+  await libSheet.waitFor({ state: "detached" });
+  await page.locator(".gear-cards").getByText(pick.name).first().waitFor();
   const g1 = (await get("/api/gear")).find((g) => g.catalogId === pick.id || g.id === pick.id);
   assert.equal((await get("/api/recipes")).filter((r) => r.brewerId === g1.id).length, offered);
   ok(`adding ${pick.name} offers its ${offered} library recipe(s), ticked, and adds them for it`);
 
   // A second one: its own offer, for the new copy.
+  await page.getByRole("button", { name: "Add gear" }).click();
+  await page.getByTestId("add-new").click();
+  await libSheet.getByRole("searchbox").fill(pick.name);
   await libSheet.getByRole("button", { name: `Add another ${pick.name}` }).click();
   await offer.locator("li[data-template]").first().waitFor();
   await offer.locator(".setup-nav .primary", { hasText: `Add ${offered} recipe` }).click();
   await offer.waitFor({ state: "detached" });
+  await page.waitForTimeout(400);
+  assert.equal(await papers.count(), 0, "a filter of yours fits it already: not offered again");
   const copies = (await get("/api/gear")).filter((g) => g.catalogId === pick.id || g.id === pick.id);
   assert.equal(copies.length, 2);
   const second = copies.find((g) => g.id !== g1.id);
@@ -69,20 +92,21 @@ try {
   ok("a second copy gets its own offer and its own recipes");
 
   // Nothing left to offer: adding a grinder, or the same brewer's recipes all added already, opens no offer.
-  await page.getByRole("dialog").last().getByRole("button", { name: "Back", exact: true }).click();
+  await libSheet.waitFor({ state: "detached" });
+  await page.waitForFunction(() => !history.state?.brewlabDialogDepth); await page.waitForTimeout(300); // back on its tab
+  await page.getByTestId("gear-tab-grinders").click();
   await page.getByRole("button", { name: "Add gear" }).click();
   await page.getByTestId("add-new").click();
-  await libSheet.getByRole("tab", { name: /Grinders/ }).click();
   await libSheet.locator("li button.small-btn").first().click();
   await page.waitForTimeout(800);
   assert.equal(await page.getByTestId("library-recipes").count(), 0, "no offer for a grinder");
   ok("no offer after adding a grinder");
   // A custom brewer of a kind the library has recipes for (a cone dripper) gets the offer too, after Save.
   await page.getByRole("dialog").last().getByRole("button", { name: "Back", exact: true }).click();
+  await page.getByTestId("gear-tab-brewers").click();
   await page.getByRole("button", { name: "Add gear" }).click();
   await page.getByTestId("add-blank").click();
   await page.locator("#ge-name").fill("Test cone");
-  await page.locator("#ge-type").selectOption("brewer");
   await page.locator("#ge-cat").selectOption("cone-dripper");
   await page.getByRole("button", { name: /^Save/ }).click();
   await offer.locator("li[data-template]").first().waitFor();

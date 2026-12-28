@@ -1,4 +1,5 @@
 // First-run setup ("onboarding") and settings.
+import { libraryForAiden, portableAidenJson, storeAiden, takesAiden } from "./aiden-store.js";
 import fs from "node:fs";
 import { photosToRestore, restorePhotos, RESTORE_LIMIT } from "./backup-photos.js";
 import express, { type Response } from "express";
@@ -7,17 +8,18 @@ import { type DB, nowIso } from "./db.js";
 import { tidyBags, moveBagNotes } from "./bags.js";
 import { getSettings, setSettings, isOnboarded, setOnboarded } from "./settings.js";
 import { templatesByBrewer, renderTemplate, catalogRecipe, LIBRARY_REPO } from "./catalog.js";
-import { ownedGear, runSeed, linkGearToCatalog, normalizeGrindSettings, migrateGrindUnits, migrateEspressoCapable, fillGearCoffeeJson, syncGearWithLibrary } from "./seed.js";
+import { placeFilters } from "./routes-filters.js";
+import { ownedGear, runSeed, linkGearToCatalog, normalizeGrindSettings, migrateGrindUnits, dropThirdsNotation, migrateEspressoCapable, fillGearProfiles, fillGearAutomatic, fillGearFilterFits, fillGearCoffeeJson, syncGearWithLibrary } from "./seed.js";
 import { recipeRow } from "./routes-brew.js";
 import { llmConfig, pingLlm, PROVIDERS, ownKey, setOwnKey, aiUse } from "./llm.js";
 import { readSecrets, writeSecrets } from "./secrets.js";
 import { uidOf, isAdmin } from "./auth.js";
-import { householdKeysIn, householdSettings } from "./settings.js";
+import { householdKeysIn, householdSettings, restoreHousehold } from "./settings.js";
 
 export const DEMO_DIR = process.env.DEMO_DIR || path.resolve("demo");
 
 // Parents before children, so links resolve on restore.
-const DATA_TABLES = ["gear_items", "inventory_items", "water_recipes", "recipes", "brews", "board_editions", "picks", "tastings", "avoids"] as const;
+const DATA_TABLES = ["gear_items", "inventory_items", "water_recipes", "coffee_filters", "recipes", "brews", "board_editions", "picks", "tastings", "avoids"] as const;
 
 function isEmpty(db: DB) {
   return DATA_TABLES.every((t) => (db.prepare(`SELECT COUNT(*) n FROM ${t}`).get() as { n: number }).n === 0);
@@ -146,9 +148,9 @@ export function setupRouter(db: DB) {
     const existing = new Set((db.prepare("SELECT name, brewerId FROM recipes WHERE userId=?").all(uidOf(req)) as any[]).map((x) => `${x.name}::${x.brewerId}`));
     const only = typeof req.query.brewerId === "string" ? req.query.brewerId : undefined;
     res.json(
-      templatesByBrewer(ownedGear(db, uidOf(req)), only).map(({ template: t, rendered: x }) => ({
+      templatesByBrewer(ownedGear(db, uidOf(req)), only).map(({ template: t, rendered }) => ({ template: t, x: takesAiden(db, uidOf(req), rendered.brewerId) ? libraryForAiden(rendered, getSettings(db, uidOf(req)).aidenWater).recipe : rendered })).map(({ template: t, x }) => ({
         id: t.id, name: x.name, method: x.method, credit: t.credit ?? null, brewerId: x.brewerId, brewerName: x.brewerName,
-        grinderName: x.grinderName, grindSetting: x.grindSetting, grinderId: x.grinderId, doseG: x.doseG, waterG: x.waterG, tempC: x.tempC,
+        grinderName: x.grinderName, grindSetting: x.grindSetting, grindSize: x.grindSize, grinderId: x.grinderId, doseG: x.doseG, waterG: x.waterG, tempC: x.tempC,
         alreadyAdded: existing.has(`${x.name}::${x.brewerId}`),
       })),
     );
@@ -168,16 +170,20 @@ export function setupRouter(db: DB) {
       for (const { id, brewerId } of pairs) {
         const tpl = catalogRecipe(id);
         if (!tpl) throw new Error(`Unknown recipe template "${id}"`);
-        const x = renderTemplate(tpl, owned, brewerId);
+        let x = renderTemplate(tpl, owned, brewerId);
         if (!x.compatible) throw new Error(`"${tpl.name}" needs a brewer you don't have`);
         if (db.prepare("SELECT 1 FROM recipes WHERE name=? AND brewerId IS ? AND userId=?").get(x.name, x.brewerId, uidOf(req))) {
           skipped++;
           continue;
         }
+        // A recipe for an Aiden is its settings: saved as the Aiden brews it, like the recipe editor does.
+        const fit = takesAiden(db, uidOf(req), x.brewerId) ? libraryForAiden(x, getSettings(db, uidOf(req)).aidenWater) : null;
+        if (fit) x = fit.recipe;
         const info = db.prepare(
-          `INSERT INTO recipes (name, brewerId, brewerName, method, coffee, doseG, waterG, tempC, grinderId, grinderName, grindSetting, steps, notes, favorite, starter, inventoryId, targetSec, userId, createdAt, updatedAt)
-           VALUES (@name, @brewerId, @brewerName, @method, NULL, @doseG, @waterG, @tempC, @grinderId, @grinderName, @grindSetting, @steps, @notes, 0, 1, NULL, @targetSec, @uid, @t, @t)`,
+          `INSERT INTO recipes (name, brewerId, brewerName, method, coffee, doseG, waterG, tempC, grinderId, grinderName, grindSetting, grindSize, steps, notes, favorite, starter, inventoryId, targetSec, userId, createdAt, updatedAt)
+           VALUES (@name, @brewerId, @brewerName, @method, NULL, @doseG, @waterG, @tempC, @grinderId, @grinderName, @grindSetting, @grindSize, @steps, @notes, 0, 1, NULL, @targetSec, @uid, @t, @t)`,
         ).run({ ...x, steps: JSON.stringify(x.steps), uid: uidOf(req), t });
+        if (fit?.aiden) storeAiden(db, Number(info.lastInsertRowid), fit.aiden);
         created.push(recipeRow(db.prepare("SELECT * FROM recipes WHERE id=?").get(info.lastInsertRowid)));
       }
     });
@@ -228,27 +234,38 @@ export function setupRouter(db: DB) {
         // Older exports: the one Discover status is the admin's.
         if (Array.isArray(ex.refresh_state) && ex.refresh_state[0] && !Array.isArray(ex.discover_state))
           ex.discover_state = [{ userId: 1, lastRunAt: ex.refresh_state[0].lastRunAt ?? null, lastStatus: ex.refresh_state[0].lastStatus ?? null, lastNote: ex.refresh_state[0].lastNote ?? null }];
-        for (const table of [...DATA_TABLES, "refresh_candidates", "user_settings", "discover_state", "brew_drinkers", "bag_notes", "brew_suggestions", "coffee_uses", "gear_care", "brew_ops"] as const) {
+        for (const table of [...DATA_TABLES, "refresh_candidates", "user_settings", "discover_state", "brew_drinkers", "bag_notes", "brew_suggestions", "coffee_uses", "bag_corrections", "gear_care", "brew_ops"] as const) {
           const rows: any[] = Array.isArray(ex[table]) ? ex[table] : [];
           if (!rows.length) continue;
           const cols = new Set((db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name));
           if (table === "user_settings" || table === "discover_state") db.prepare(`DELETE FROM ${table}`).run();
-          for (const row of rows) {
+          for (const row0 of rows) {
+            // An older export can say which Aiden a recipe is on: that was another install's.
+            const row = table === "recipes" && row0?.aidenProfile ? { ...row0, aidenProfile: portableAidenJson(row0.aidenProfile) } : row0;
             const keys = Object.keys(row).filter((k) => cols.has(k));
             db.prepare(`INSERT INTO ${table} (${keys.join(",")}) VALUES (${keys.map((k) => "@" + k).join(",")})`).run(Object.fromEntries(keys.map((k) => [k, row[k]])));
           }
           counts[table] = rows.length;
         }
+        restoreHousehold(db, ex.household);
         // A deleted brew's id can be given out again here: its waiting copies must not find the new one.
         db.prepare("UPDATE brew_ops SET brewId=0 WHERE brewId NOT IN (SELECT id FROM brews)").run();
         linkGearToCatalog(db); // exports from before the gear library
         fillGearCoffeeJson(db); // … and from before gear had CoffeeJSON ids
+        db.prepare("UPDATE picks SET priceCurrency='USD' WHERE priceAmount IS NOT NULL AND priceCurrency IS NULL").run(); // exports from before the currency setting
+        db.prepare("UPDATE refresh_candidates SET data=json_set(data,'$.priceCurrency','USD') WHERE json_valid(data) AND json_extract(data,'$.priceAmount') IS NOT NULL AND json_extract(data,'$.priceCurrency') IS NULL").run();
         normalizeGrindSettings(db); // exports from before numeric grind settings
         migrateGrindUnits(db); // old library grinder settings and linked records move together
+        placeFilters(db);
+        dropThirdsNotation(db); // exports from when a dial in thirds was written 5.1 for 5⅓
         syncGearWithLibrary(db); // the same as at startup: newer library data such as the burr contact point
         tidyBags(db);
         moveBagNotes(db);
         migrateEspressoCapable(db);
+        // … and from before brewers said which take brew profiles: only rows without the field (an explicit null is "none").
+        fillGearProfiles(db, true, new Set((Array.isArray(ex.gear_items) ? ex.gear_items : []).filter((g: any) => g && typeof g === "object" && !("profiles" in g)).map((g: any) => String(g.id))));
+        fillGearAutomatic(db);
+        fillGearFilterFits(db);
         setOnboarded(db, true);
         restorePhotos(files, writtenPhotos);
       })();

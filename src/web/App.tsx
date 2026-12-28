@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Wordmark } from "./Logo";
 import { AuthGate, AccountMenu, useMe } from "./Auth";
-import { DataProvider, BackButton, IconButton, Menu, fireAction, useEdgeSwipeBack, anyDialogOpen, useData, useDemo } from "./ui";
+import { useAidenBrewers } from "./brew/AidenProfile";
+import { DataProvider, BackButton, IconButton, Menu, fireAction, useEdgeSwipeBack, anyDialogOpen, useData, useDemo, useTabRow } from "./ui";
 import { Setup } from "./Setup";
 import type { ReactNode } from "react";
 import { Recipes } from "./brew/Recipes";
@@ -10,12 +11,12 @@ import { Stash } from "./brew/Stash";
 import { BrewLog } from "./brew/BrewLog";
 import { BrewPage } from "./brew/BrewPage";
 import { ItemsHost, importItems } from "./ItemsTransfer";
-import { Gear } from "./brew/Gear";
+import { Gear, GearAddMenu, GearTabs, gearEditArg } from "./brew/Gear";
 import { Water } from "./brew/Water";
 import { Insights, InsightsTabs } from "./insights/Insights";
 import { RatioCalculatorPage } from "./brew/RatioCalculator";
 import { Discover } from "./discover/Discover";
-import { More, Settings, SettingsTabs } from "./More";
+import { More, Settings, SettingsTabs, brewingGroupTitle } from "./More";
 import { NAV_ICONS as I, Icon } from "./icons";
 import { ResumeScaleDialog, getActiveBrew, resumesUnderPicker, type ActiveBrew } from "./brew/ScaleDialog";
 import { Assistant } from "./brew/Assistant";
@@ -196,6 +197,12 @@ function useNewVersion(): string | null {
   return v;
 }
 
+/** What the Back button says on a brew's or bag's page: the page it goes to, when that's one of these. */
+const backLabel = (from: string, usual: string): string => {
+  const to: [RegExp, string][] = [[/^#\/brew\/insights/, "Insights"], [/^#\/brew\/stash\/bag-\d/, "Coffee"], [/^#\/brew\/log\/brew-\d/, "Brew"], [/^#\/brew\/stash/, "Stash"], [/^#\/brew\/log/, "Log"], [/^#\/brew\/recipes/, "Recipes"]];
+  return to.find(([page]) => page.test(from))?.[1] ?? usual;
+};
+
 /** Fetch the new service worker too, then load the page from the server. */
 function reloadForUpdate() {
   const done = () => window.location.reload();
@@ -210,7 +217,7 @@ export function App() {
   useKeyboardHidesTabBar(tabbar);
   const [route, setRoute] = useState(parseHash);
   const inAppNavs = useRef(0);
-  const cameFrom = useRef(""); // the page before this one (a brew's page says where Back goes) // hash navigations this session — is there an in-app page to go back to?
+  const cameFrom = useRef<string>(history.state?.brewlabFrom ?? ""); // the page Back goes to, kept on the page's own history entry, so it stays right after going further and coming back // hash navigations this session — is there an in-app page to go back to?
   useEffect(() => {
     // Each page's scroll position is kept for the session, so coming back to a list (the Brew Log from a brew's page,
     // the Stash from a coffee's) returns to where you were; a page not seen yet starts at the top.
@@ -219,7 +226,8 @@ export function App() {
     const on = (e: HashChangeEvent) => {
       inAppNavs.current++;
       const old = new URL(e.oldURL).hash;
-      cameFrom.current = old;
+      cameFrom.current = history.state?.brewlabFrom ?? old;
+      if (history.state?.brewlabFrom == null) history.replaceState({ ...history.state, brewlabFrom: old }, "");
       scrolls.set(old, scroller()?.scrollTop ?? window.scrollY);
       setRoute(parseHash());
       const to = scrolls.get(location.hash) ?? 0;
@@ -243,11 +251,9 @@ export function App() {
     main.addEventListener("scroll", on, { passive: true });
     return () => main.removeEventListener("scroll", on);
   }, [tabbar, route.section, route.tab]);
-  // On a narrow screen the Discover tab row scrolls: keep the open tab in view (Settings' row does the same).
-  const discoverTabs = useRef<HTMLElement>(null);
-  useEffect(() => { discoverTabs.current?.querySelector<HTMLElement>("a.on")?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [route.section, route.tab]);
+  const discoverTabs = useTabRow(`${route.section}/${route.tab}`);
   const go = (section: string, tab: string, arg = "") => (location.hash = `#/${section}/${tab}${arg ? "/" + encodeURIComponent(arg) : ""}`);
-  const editGrinder = (id: string) => go("brew", "gear", id);
+  const editGrinder = (id: string) => go("brew", "gear", gearEditArg(id));
 
   const [online, setOnline] = useState(navigator.onLine);
   const newVersion = useNewVersion();
@@ -289,8 +295,10 @@ export function App() {
   const nav = <MainNav items={NAV} more={MORE} hidden={inMore} tabbar={tabbar} onFit={setInMore} />;
 
 
+  // Settings → Brewing opens each group as its own page.
+  const settingsGroup = settingsOn ? brewingGroupTitle(route.arg) : null;
   const TITLES: Record<string, string> = { recipes: "Recipes", guide: "Grind guide", stash: "Stash", log: "Brew Log", gear: "Gear", water: "Water", insights: "Insights", ratio: "Ratio calculator" };
-  const title = route.section === "brew" && route.tab === "stash" && /^bag-\d+$/.test(route.arg) ? "Coffee" : route.section === "brew" && route.tab === "log" && /^brew-\d+$/.test(route.arg) ? "Brew" : route.section === "discover" ? "Discover" : route.section === "more" ? (route.tab === "settings" ? "Settings" : "More") : TITLES[route.tab] ?? "Brewlab";
+  const title = route.section === "brew" && route.tab === "stash" && /^bag-\d+$/.test(route.arg) ? "Coffee" : route.section === "brew" && route.tab === "log" && /^brew-\d+$/.test(route.arg) ? "Brew" : route.section === "discover" ? "Discover" : route.section === "more" ? (route.tab === "settings" ? settingsGroup ?? "Settings" : "More") : TITLES[route.tab] ?? "Brewlab";
   // Sub-pages reached from More get a back button (and the left-edge swipe) on touch screens.
   // Settings is always reached from More, so it has one on desktop too.
   // A bag's recipes or brews, opened from its ⋯ menu in the Stash (#/brew/recipes/bag-12): Back returns to the Stash.
@@ -299,10 +307,10 @@ export function App() {
   const coffeePage = route.section === "brew" && route.tab === "stash" && /^bag-\d+$/.test(route.arg) ? Number(route.arg.slice(4)) : null;
   // A brew's page (#/brew/log/brew-40), opened from its Brew Log entry (or a coffee's page).
   const brewPage = route.section === "brew" && route.tab === "log" && /^brew-\d+$/.test(route.arg) ? Number(route.arg.slice(5)) : null;
-  const subPage = bagFilter != null || coffeePage != null || brewPage != null || tabInMore;
+  const subPage = bagFilter != null || coffeePage != null || brewPage != null || settingsGroup != null || tabInMore;
   const goBack = () => {
     if (inAppNavs.current > 0) history.back();
-    else location.replace(brewPage != null ? "#/brew/log" : bagFilter != null || coffeePage != null ? "#/brew/stash" : "#/more"); // opened directly (e.g. relaunch) — don't leave the app
+    else location.replace(settingsGroup ? "#/more/settings/brewing" : brewPage != null ? "#/brew/log" : bagFilter != null || coffeePage != null ? "#/brew/stash" : "#/more"); // opened directly (e.g. relaunch) — don't leave the app
   };
   useEdgeSwipeBack(() => {
     if (!anyDialogOpen()) goBack();
@@ -312,24 +320,24 @@ export function App() {
     if (route.section !== "brew") return null;
     switch (route.tab) {
       case "recipes":
-        return <Menu label="New recipe" icon="plus" primary items={[{ label: "New blank recipe", onClick: () => fireAction("new-recipe"), testId: "add-new" }, { label: "From the recipe library…", onClick: () => fireAction("add-library-recipes"), testId: "add-library" }, { label: "Import from CoffeeJSON…", onClick: () => fireAction("open-coffeejson"), testId: "add-coffeejson" }, { label: "Import from Brewlab JSON…", onClick: importItems, testId: "add-import" }]} />;
+        return <RecipesAddMenu />;
       case "stash":
         if (coffeePage != null) return null;
-        return <Menu label="Add a bag" icon="plus" primary items={[{ label: "New coffee…", onClick: () => fireAction("add-bag"), testId: "add-new" }, { label: "Import from CoffeeJSON…", onClick: () => fireAction("open-coffeejson"), testId: "add-coffeejson" }, { label: "Import from Brewlab JSON…", onClick: importItems, testId: "add-import" }]} />;
+        return <Menu label="Add a bag" icon="plus" primary items={[{ label: "New coffee…", onClick: () => fireAction("add-bag"), testId: "add-new" }, { label: "Import CoffeeJSON…", onClick: () => fireAction("open-coffeejson"), testId: "add-coffeejson" }, { label: "Import Brewlab JSON…", onClick: importItems, testId: "add-import" }]} />;
       case "log":
         if (brewPage != null) return null;
         return <IconButton label="Log a brew manually" icon="plus" primary onClick={() => fireAction("log-brew")} />;
       case "gear":
-        return <Menu label="Add gear" icon="plus" primary items={[{ label: "From the gear library…", onClick: () => fireAction("add-gear"), testId: "add-new" }, { label: "New blank gear…", onClick: () => fireAction("add-custom-gear"), testId: "add-blank" }, { label: "Import from Brewlab JSON…", onClick: importItems, testId: "add-import" }]} />;
+        return <GearAddMenu active={route.arg} onImport={importItems} />;
       case "water":
-        return <Menu label="Add water" icon="plus" primary items={[{ label: "New water recipe…", onClick: () => fireAction("add-water"), testId: "add-new" }, { label: "Import from Brewlab JSON…", onClick: importItems, testId: "add-import" }]} />;
+        return <Menu label="Add water" icon="plus" primary items={[{ label: "New water recipe…", onClick: () => fireAction("add-own-water"), testId: "add-blank" }, { label: "Water library…", onClick: () => fireAction("add-water"), testId: "add-new" }, { label: "Import Brewlab JSON…", onClick: importItems, testId: "add-import" }]} />;
       default:
         return null;
     }
   };
   const pagebar = (
     <div className="pagebar">
-      {subPage && <BackButton onClick={goBack} label={brewPage != null ? (/^#\/brew\/stash\/bag-\d+/.test(cameFrom.current) ? "Coffee" : "Log") : bagFilter != null || coffeePage != null ? "Stash" : "Back"} />}
+      {subPage && <BackButton onClick={goBack} label={brewPage != null ? backLabel(cameFrom.current, "Log") : bagFilter != null || coffeePage != null ? backLabel(cameFrom.current, "Stash") : settingsGroup ? "Settings" : "Back"} />}
       <h1>{title}</h1>
       <div className="head-actions">{headerActions()}<AssistantButton /><AccountMenu /></div>
     </div>
@@ -359,8 +367,9 @@ export function App() {
         </div>
       )}
       <DemoBar />
-      {route.section === "more" && route.tab === "settings" && <SettingsTabs active={route.arg} />}
+      {settingsOn && !settingsGroup && <SettingsTabs active={route.arg} />}
       {route.section === "brew" && route.tab === "insights" && <InsightsTabs active={route.arg} />}
+      {route.section === "brew" && route.tab === "gear" && <GearTabs active={route.arg} />}
       {route.section === "discover" && (
         <nav className="tabs" aria-label="Discover tabs" ref={discoverTabs}>
           {DISCOVER_TABS.map((t) => (
@@ -374,7 +383,7 @@ export function App() {
         {route.section === "brew" && route.tab === "guide" && <Guide onEditGrinder={editGrinder} />}
         {route.section === "brew" && route.tab === "stash" && <Stash view={route.arg} />}
         {route.section === "brew" && route.tab === "log" && (brewPage != null ? <BrewPage id={brewPage} /> : <BrewLog bagId={bagFilter} />)}
-        {route.section === "brew" && route.tab === "gear" && <Gear editId={route.arg || null} onEditDone={() => route.arg && go("brew", "gear")} />}
+        {route.section === "brew" && route.tab === "gear" && <Gear arg={route.arg} />}
         {route.section === "brew" && route.tab === "water" && <Water />}
         {route.section === "brew" && route.tab === "insights" && <Insights tab={route.arg} />}
         {route.section === "brew" && route.tab === "ratio" && <RatioCalculatorPage />}
@@ -398,6 +407,13 @@ export function App() {
  * (your own key, or the household's when it's shared with you). Checked again on navigation and focus,
  * so connecting a provider in Settings shows it without a reload.
  */
+/** Recipes' "+": new, from the library, Import Brewlab JSON, and Import a brew.link while you have an Aiden. */
+function RecipesAddMenu() {
+  const aiden = useAidenBrewers().length > 0;
+  return <Menu label="New recipe" icon="plus" primary items={[{ label: "New recipe…", onClick: () => fireAction("new-recipe"), testId: "add-new" }, { label: "Recipe library…", onClick: () => fireAction("add-library-recipes"), testId: "add-library" }, { label: "Import CoffeeJSON…", onClick: () => fireAction("open-coffeejson"), testId: "add-coffeejson" }, { label: "Import Brewlab JSON…", onClick: importItems, testId: "add-import" },
+    ...(aiden ? [{ label: "Import a brew.link…", onClick: () => fireAction("import-brewlink"), testId: "add-brewlink" }] : [])]} />;
+}
+
 function AssistantButton() {
   const { settings } = useData();
   const demo = useDemo();

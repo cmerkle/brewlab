@@ -248,3 +248,26 @@ export function nextStepNow(steps: Step[], shifts: StepShift[], idx: number, ela
   const sec = elapsed - stepTimes(steps, shifts)[k];
   return sec ? [...shifts, { from: k, sec }] : shifts;
 }
+
+/** The words of a plain "fill it and start" cue; with any other word in it, a step says something more. */
+const FILL_WORDS = /^(?:fill|add|pour|put|start|brew|brewing|turn|switch|press|on|in|into|to|with|and|then|all|of|it|the|a|water|cold|fresh|tank|reservoir|brewer|machine|coffee|maker|button|[\d.,]+(?:g|ml|l)?|g|ml|l|grams?)$/i;
+/**
+ * On a brewer that brews by itself (gear `automatic`), a recipe's steps are notes for the person at the machine. The step that puts in
+ * all the water is "fill it and start", which the screen says itself (`fill`: anything more it says); what comes before the brew starts
+ * goes `before`, and the rest are listed `after`.
+ */
+export function machineSteps(all: readonly Step[], water: number | null): { before: Step[]; fill: string | null; after: Step[]; /** Pours written for doing it by hand (2+ rising amounts): left out, the brewer pours. */ pours: number } {
+  const amounts = all.flatMap((s) => (s.targetWaterG != null ? [s.targetWaterG] : [])), pours = new Set(amounts).size > 1 ? amounts.length : 0;
+  const steps = pours ? all.filter((s) => s.targetWaterG == null) : all;
+  const at = steps.findIndex((s) => s.targetWaterG != null);
+  const fills = at >= 0 && (water == null || steps[at].targetWaterG! >= water - 0.5);
+  const prep = (s: Step) => s.targetWaterG == null && !s.atSec;
+  // Without a fill step, prep is what's listed first with no time of its own.
+  const end = fills ? at : steps.findIndex((s) => !prep(s));
+  const lead = steps.slice(0, end < 0 ? steps.length : end), before = lead.filter(prep);
+  const step = fills ? steps[at] : null;
+  const words = step ? step.label.split(/[^\p{L}\p{N}.,]+/u).map((x) => x.replace(/[.,]+$/, "")).filter(Boolean) : [];
+  const says = step && !words.every((x) => FILL_WORDS.test(x)) ? step.label.replace(/[.\s]*$/, "") : null;
+  const fill = step ? [says, step.detail].filter(Boolean).join(". ") || null : null;
+  return { before, fill, pours, after: [...lead.filter((s) => !prep(s)), ...steps.slice(fills ? at + 1 : lead.length)] };
+}

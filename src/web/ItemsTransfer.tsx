@@ -52,8 +52,8 @@ export function ItemsHost() {
 type Chosen = Record<ItemKind, Set<number | string>>;
 
 function useItemData() {
-  const { recipes, bags, gear, water } = useData();
-  return useMemo(() => ({ gear: gear as any[], waters: water as any[], bags: bags as any[], recipes: recipes as any[] }), [recipes, bags, gear, water]);
+  const { recipes, bags, gear, water, filters } = useData();
+  return useMemo(() => ({ gear: gear as any[], filters: filters as any[], waters: water as any[], bags: bags as any[], recipes: recipes as any[] }), [recipes, bags, gear, water, filters]);
 }
 const nameOf = (k: ItemKind, r: any) => (k === "bags" && r.roaster ? `${r.name} · ${r.roaster}` : r.name);
 
@@ -71,6 +71,7 @@ export function ItemsTransferCard() {
 
 function ExportItems({ scope, onClose }: { scope: { kind: ItemKind; id: number | string } | null; onClose: () => void }) {
   const all_ = useItemData();
+  const { settings } = useData();
   // One item: offer it and what it links to (a bag: its recipes and what they use), all ticked.
   const offer = useMemo(() => scope ? linkedChoice(all_, scope.kind, scope.id, { links: true, recipes: true }) : null, [scope]); // eslint-disable-line react-hooks/exhaustive-deps
   const data = useMemo(() => offer ? (Object.fromEntries(ITEM_KINDS.map((k) => [k, all_[k].filter((r) => offer[k].has(r.id))])) as typeof all_) : all_, [offer]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -81,7 +82,7 @@ function ExportItems({ scope, onClose }: { scope: { kind: ItemKind; id: number |
   const toggle = (k: ItemKind, id: number | string) => setChosen((c) => { const s = new Set(c[k]); if (s.has(id)) s.delete(id); else s.add(id); return { ...c, [k]: s }; });
   const all = (k: ItemKind, on: boolean) => setChosen((c) => ({ ...c, [k]: new Set(on ? data[k].map((r) => r.id) : []) }));
   const download = () => {
-    const file = buildItemsFile(data, chosen, { personal, app: __APP_VERSION__ });
+    const file = buildItemsFile(data, chosen, { personal, app: __APP_VERSION__, currency: settings.currency });
     const url = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: "application/json" }));
     const slug = main ? String(main.name ?? "item").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "item" : `items-${new Date().toLocaleDateString("en-CA")}`;
     const a = Object.assign(document.createElement("a"), { href: url, download: `brewlab-${slug}.json` });
@@ -93,7 +94,7 @@ function ExportItems({ scope, onClose }: { scope: { kind: ItemKind; id: number |
     <FullScreen title={main ? `Export ${main.name}` : "Export items"} onClose={onClose}
       footer={<div className="row"><button onClick={onClose}>Cancel</button><button className="primary grow" disabled={!total} onClick={download} data-testid="items-download">Download {total} item{total === 1 ? "" : "s"}</button></div>}>
       <div className="stack grouped" data-testid="items-export-sheet">
-        <p className="muted small">{main ? "A Brewlab JSON file, to import into another Brewlab (+ → Import from Brewlab JSON). What it uses goes along, so its links still work there; untick what you don't want." : "A recipe keeps its links to the gear, water and coffee exported with it."} Photos aren't included.</p>
+        <p className="muted small">{main ? "A Brewlab JSON file, to import into another Brewlab (+ → Import Brewlab JSON). What it uses goes along, so its links still work there; untick what you don't want." : "A recipe keeps its links to the gear, water and coffee exported with it."} Photos aren't included.</p>
         {ITEM_KINDS.map((k) => data[k].length > 0 && (
           <div className="group" key={k}>
             <label className="check">
@@ -103,8 +104,8 @@ function ExportItems({ scope, onClose }: { scope: { kind: ItemKind; id: number |
             <details open={Boolean(main)}>
               <summary className="small">Choose {ITEM_LABELS[k].toLowerCase()}</summary>
               {data[k].map((r) => (
-                <label className="check" key={r.id}><span>{nameOf(k, r)}</span>
-                  <input type="checkbox" checked={chosen[k].has(r.id)} onChange={() => toggle(k, r.id)} data-testid={`items-pick-${k}-${r.id}`} /></label>
+                <label className="check" key={r.id}>
+                  <input type="checkbox" checked={chosen[k].has(r.id)} onChange={() => toggle(k, r.id)} data-testid={`items-pick-${k}-${r.id}`} /><span>{nameOf(k, r)}</span></label>
               ))}
             </details>
           </div>
@@ -122,7 +123,7 @@ function ExportItems({ scope, onClose }: { scope: { kind: ItemKind; id: number |
 
 function ImportItems({ file, onClose }: { file: ItemsFile; onClose: () => void }) {
   const have = useItemData();
-  const { reload } = useData();
+  const { reload, settings } = useData();
   const plan = useMemo(() => planImport(file, have), [file]); // eslint-disable-line react-hooks/exhaustive-deps
   const fresh = plan.filter((p) => p.existingId == null);
   const [skip, setSkip] = useState<Set<PlannedItem>>(new Set());
@@ -132,18 +133,19 @@ function ImportItems({ file, onClose }: { file: ItemsFile; onClose: () => void }
 
   const run = async () => {
     setBusy(true);
-    const out = await runImport(plan, skip, (method, url, body) => (method === "POST" ? api.post(url, body) : api.put(url, body)) as any);
-    await reload(["gear", "water", "bags", "recipes"]);
+    const out = await runImport(plan, skip, (method, url, body) => (method === "POST" ? api.post(url, body) : api.put(url, body)) as any, { from: file.currency ?? "USD", to: settings.currency });
+    await reload(["gear", "filters", "water", "bags", "recipes"]);
     setDone(out);
     setBusy(false);
   };
 
   if (done) {
-    const ok = done.filter((o) => o.ok).length, bad = done.filter((o) => !o.ok);
+    const ok = done.filter((o) => o.ok).length, bad = done.filter((o) => !o.ok), noted = done.filter((o) => o.ok && o.note);
     return (
       <FullScreen title="Import items" onClose={onClose} footer={<div className="row"><button className="primary grow" onClick={onClose} data-testid="items-done">Done</button></div>}>
         <div className="stack" data-testid="items-result">
           <p><strong>{ok} item{ok === 1 ? "" : "s"} added.</strong>{plan.length - fresh.length ? ` ${plan.length - fresh.length} you already had ${plan.length - fresh.length === 1 ? "was" : "were"} left as they are.` : ""}</p>
+          {noted.length > 0 && <ul className="small" data-testid="items-notes">{noted.map((o, i) => <li key={i}><strong>{o.label}</strong>: {o.note}.</li>)}</ul>}
           {bad.length > 0 && <>
             <p className="error">{bad.length} couldn't be added:</p>
             <ul className="small">{bad.map((o, i) => <li key={i}><strong>{o.label}</strong> ({ITEM_LABELS[o.kind].toLowerCase()}): {o.error}</li>)}</ul>
@@ -170,9 +172,9 @@ function ImportItems({ file, onClose }: { file: ItemsFile; onClose: () => void }
               <h3 className="group-head">{ITEM_LABELS[k]}</h3>
               <div className="group">
                 {rows.map((p, i) => p.existingId == null ? (
-                  <label className="check item-row" key={i}>
-                    <span>{p.label}</span>
+                  <label className="check" key={i}>
                     <input type="checkbox" checked={!skip.has(p)} onChange={() => setSkip((s) => { const x = new Set(s); if (x.has(p)) x.delete(p); else x.add(p); return x; })} data-testid="items-new" />
+                    <span>{p.label}</span>
                   </label>
                 ) : (
                   <div className="item-row" key={i} data-testid="items-have"><span>{p.label}</span><span className="muted small">Already here</span></div>

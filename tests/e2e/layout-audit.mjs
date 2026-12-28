@@ -92,9 +92,38 @@ const PAGES = [
     await p.reload();
     await p.getByTestId("brew-sliders").getByText("Aroma intensity", { exact: true }).waitFor();
   } },
-  { name: "Gear", hash: "brew/gear" },
+  { name: "Gear", hash: "brew/gear/grinders" },
+  { name: "Gear brewers", hash: "brew/gear/brewers" },
+  { name: "Gear filters", hash: "brew/gear/filters", act: async (p) => {
+    await p.evaluate(async () => {
+      const send = (u, b) => fetch(u, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) });
+      const lib = (await (await fetch("/api/filters")).json());
+      if (!lib.length) for (const [catalogId, size] of [["cafec-abaca-plus-wedge", "102"], ["aeropress-steel", "Standard"], ["hario-v60-white", "02"]]) await send("/api/filters/from-catalog", { catalogId, size });
+    });
+    await p.reload();
+    await p.locator('[data-testid^="filter-"]').first().waitFor();
+  } },
+  { name: "dialog: Filter library", hash: "brew/gear/filters", dialog: true, act: async (p) => {
+    await p.getByRole("button", { name: "Add gear" }).click(); await p.getByTestId("add-new").click();
+    await p.locator("[data-testid=filter-library] li").first().waitFor();
+    await p.getByRole("button", { name: "All", exact: true }).click();
+  } },
+  ...[["add a pack", "filter-add-pack"], ["past brews", "filter-past"]].map(([what, id]) => ({ name: `dialog: Filter ${what}`, hash: "brew/gear/filters", dialog: true, act: async (p) => {
+    await p.evaluate(async () => { const f = (await (await fetch("/api/filters")).json()).find((x) => x.material === "paper"); await fetch(`/api/filters/${f.id}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...f, count: 4 }) }); });
+    await p.reload();
+    await p.getByTestId("filter-low").first().waitFor();
+    await p.locator("article", { has: p.getByTestId("filter-low") }).first().getByRole("button", { name: /^More actions/ }).click();
+    await p.getByTestId(id).click();
+  } })),
+  { name: "dialog: Filter editor", hash: "brew/gear/filters", dialog: true, act: async (p) => {
+    await p.locator("article").first().getByRole("button", { name: "Edit" }).click(); await p.locator("#fe-counting").check().catch(() => {});
+  } },
+  { name: "dialog: Brewer editor filters", hash: "brew/gear/brewers", dialog: true, act: async (p) => {
+    await p.locator("article").first().getByRole("button", { name: "Edit" }).click(); await p.getByTestId("ge-fits-add").click();
+    await p.getByTestId("ge-fits").scrollIntoViewIfNeeded();
+  } },
   // Gear care on, with a task long overdue on the first grinder; later pages (Settings, the gear editor) show it too.
-  ...["Gear care due", "dialog: Gear care"].map((name) => ({ name, hash: "brew/gear", dialog: name.startsWith("dialog"), act: async (p) => {
+  ...["Gear care due", "dialog: Gear care"].map((name) => ({ name, hash: "brew/gear/grinders", dialog: name.startsWith("dialog"), act: async (p) => {
     await p.evaluate(async () => {
       const send = (m, u, b) => fetch(u, { method: m, headers: { "content-type": "application/json" }, body: JSON.stringify(b) });
       await send("PUT", "/api/settings", { gearCare: { enabled: true, since: null, intervals: {} } });
@@ -104,7 +133,7 @@ const PAGES = [
     await p.getByTestId("care-ode-gen2-grinder").getByText("Due").waitFor();
     if (name.startsWith("dialog")) { await p.getByTestId("care-ode-gen2").getByRole("button", { name: "Care log" }).click(); await p.getByTestId("care-dialog").waitFor(); }
   } })),
-  { name: "dialog: Gear editor care", hash: "brew/gear", dialog: true, act: async (p) => {
+  { name: "dialog: Gear editor care", hash: "brew/gear/grinders", dialog: true, act: async (p) => {
     await p.getByTestId("gear-ode-gen2").getByRole("button", { name: "Edit" }).click();
     await p.locator("#ge-care-grinder").selectOption("own");
     await p.locator("#ge-care-add").selectOption("own-");
@@ -187,12 +216,27 @@ const PAGES = [
   { name: "Your taste (research prompt open)", hash: "discover/taste", act: async (p) => p.getByRole("button", { name: /Show what the weekly research is told/ }).click() },
   { name: "More", hash: "more" },
   { name: "Settings", hash: "more/settings" },
+  ...["units", "adjust", "timer", "advice", "stash", "caffeine", "care"].map((g) => ({ name: `Settings · Brewing ${g}`, hash: `more/settings/brewing-${g}` })),
+  // One card is open at a time: the first, the middle one and the last.
+  ...[0, 0.5, 1].map((at) => ({ name: `Gear open (${["first", "middle", "last"][at * 2]})`, hash: "brew/gear", act: async (p) => { const l = await p.getByTestId("gear-toggle").all(); await l[Math.round(at * (l.length - 1))].click(); } })),
   { name: "Settings · Discover & AI", hash: "more/settings/discover" },
   { name: "Settings · Notifications", hash: "more/settings/notifications", act: async (p) => p.getByTestId("notify-email").waitFor() },
   { name: "Settings · Household", hash: "more/settings/household" },
   { name: "Settings · Your data", hash: "more/settings/data" },
   { name: "Settings · App", hash: "more/settings/app" },
   { name: "dialog: Brew setup", hash: "brew/recipes", dialog: true, act: async (p) => p.locator('[data-testid="recipe-1001"] [data-testid="recipe-brew"]').click() },
+  { name: "dialog: Brew setup, two filters", hash: "brew/recipes", dialog: true, act: async (p) => {
+    const id = await p.evaluate(async () => {
+      const call = async (m, u, b) => (await fetch(u, { method: m, headers: { "content-type": "application/json" }, body: b && JSON.stringify(b) })).json();
+      const all = await call("GET", "/api/recipes"), have = all.find((r) => r.name === "Example shot"); if (have) return have.id;
+      const { id: _id, ...r } = all.find((x) => x.id === 1001);
+      const add = (catalogId, size) => call("POST", "/api/filters/from-catalog", { catalogId, size });
+      const a = await add("normcore-espresso-paper", "58 mm"), b = await add("normcore-puck-screen", "58.5 mm");
+      return (await call("POST", "/api/recipes", { ...r, name: "Example shot", method: "espresso", filters: [{ id: a.id, n: 1, place: "bottom" }, { id: b.id, n: 1, place: "top" }] })).id;
+    });
+    await p.reload();
+    await p.locator(`[data-testid="recipe-${id}"] [data-testid="recipe-brew"]`).click(); await p.locator("#sd-filter-2").waitFor();
+  } },
   { name: "dialog: Brew setup, a latte", hash: "brew/recipes", dialog: true, act: async (p) => {
     const id = await p.evaluate(async () => {
       const have = (await (await fetch("/api/recipes")).json()).find((r) => r.name === "Audit Latte");
@@ -218,6 +262,16 @@ const PAGES = [
     await p.locator('[data-testid="advice-card"]').waitFor();
   } },
   { name: "dialog: Brew setup (last time's suggestion)", hash: "brew/recipes", dialog: true, act: async (p) => {
+    // "For next time" above makes the suggestion; run on its own (PAGE_ONLY), this makes one.
+    if (await p.evaluate(async () => {
+      const call = (method, url, body) => fetch(`/api/${url}`, { method, headers: { "content-type": "application/json" }, body: body && JSON.stringify(body) }).then((r) => r.json());
+      if (await call("GET", "recipes/1001/suggestion")) return false;
+      const r = (await call("GET", "recipes")).find((x) => x.id === 1001);
+      await call("PUT", "settings", { brewAdvice: { enabled: true, when: "off", belowRating: 4, useAi: false } });
+      const b = await call("POST", "brews", { recipeId: r.id, brewerId: r.brewerId, grinderId: r.grinderId, grindSetting: r.grindSetting, doseG: r.doseG, waterG: r.waterG, tempC: r.tempC, steps: r.steps, rating: 3, tasteTags: ["sour"], processTags: ["fast drawdown"] });
+      await call("POST", `brews/${b.id}/suggestion`, {});
+      return true;
+    })) await p.reload();
     await p.locator('[data-testid="recipe-1001"] [data-testid="recipe-brew"]').click();
     await p.locator('[data-testid="next-time"]').waitFor();
   } },
@@ -227,6 +281,7 @@ const PAGES = [
   { name: "dialog: Recommend a brew", hash: "brew/stash", dialog: true, beforeLoad: async (p) => p.route("**/api/ai", (r) => r.fulfill({ json: { enabled: true, using: "household", researchSupported: false } })), act: async (p) => { await p.getByRole("button", { name: /^More actions for/ }).first().click(); await p.getByRole("menuitem", { name: "Recommend a brew…" }).click(); await p.getByTestId("recommend-brew-form").waitFor(); } },
   { name: "dialog: Brewlab assistant", hash: "more", dialog: true, beforeLoad: async (p) => p.route("**/api/ai", (r) => r.fulfill({ json: { enabled: true, using: "household", researchSupported: false } })), act: async (p) => { await p.getByRole("button", { name: /Brewlab assistant/ }).click(); await p.getByTestId("assistant").waitFor(); } },
   { name: "dialog: Brewlab assistant (reply)", hash: "more", dialog: true, beforeLoad: async (p) => { await p.route("**/api/ai", (r) => r.fulfill({ json: { enabled: true, using: "household", researchSupported: true } })); await p.route("**/api/assistant", (r) => r.fulfill({ json: { answer: "Your three best-rated brews of this coffee were all around 1:16 at 93 °C, a little finer than your usual setting.\n- Try 15 g to 240 g\n- Grind one step finer", sources: [{ title: "A very long roaster product page title that needs to wrap on a narrow phone screen", url: "https://roaster.example/products/a-very-long-product-handle-that-keeps-going-and-going" }], warnings: ["The grinder it named isn't in your gear, so pick one and a grind setting in the editor."], lookups: ["your brews", "bag: A coffee with a fairly long name from a roaster", "brew stats", "grind conversion"], recipes: [], gear: [], waters: [],
+      filters: [{ editId: null, libraryId: null, name: "A coffee filter with a rather long product name", brand: null, material: "paper", color: "white", size: null, shape: null, packSize: null, notes: null, warnings: ["Its shape isn't one Brewlab knows, so pick one in the editor."] }],
       brews: [1, 2].map((n) => ({ editId: null, coffee: `A coffee with a fairly long name from a roaster ${n}`, inventoryId: null, recipeId: null, brewedOn: null, brewerId: null, grinderId: null, doseG: 15, waterG: 250, tempC: null, grindSetting: null, rating: null, tasteTags: [], processTags: [], notes: null, totalTimeSec: null })),
       // A change (its summary shows under the button) with a note of its own, and a long new roaster name.
       bags: [{ editId: 1, name: null, roaster: "A roaster with a rather long name that needs to wrap", origin: null, processMethod: null, roastLevel: null, roastDate: null, purchaseDate: null, tastingNotes: [], amountG: null, price: 21, url: null, notes: null,
@@ -248,31 +303,39 @@ const PAGES = [
   { name: "Brew log (filtered)", hash: "brew/log", act: async (p) => { await p.getByRole("button", { name: /^Filters/ }).click(); await p.getByTestId("filter-sheet").locator("button.chip").first().click(); await p.getByTestId("filter-show").click(); await p.getByTestId("active-filters").waitFor(); } },
   { name: "dialog: Filter your stash", hash: "brew/stash", dialog: true, act: async (p) => { await p.getByRole("button", { name: /^Filters/ }).click(); await p.getByTestId("filter-sheet").waitFor(); } },
   { name: "Stash (filtered)", hash: "brew/stash", act: async (p) => { await p.getByRole("button", { name: /^Filters/ }).click(); await p.getByTestId("filter-sheet").locator("button.chip").first().click(); await p.getByTestId("filter-show").click(); await p.getByTestId("active-filters").waitFor(); } },
-  { name: "dialog: Gear editor", hash: "brew/gear", dialog: true, act: async (p) => p.locator('[data-testid="gear-ode-gen2"]').getByRole("button", { name: "Edit" }).click() },
+  { name: "dialog: Gear editor", hash: "brew/gear/grinders", dialog: true, act: async (p) => p.locator('[data-testid="gear-ode-gen2"]').getByRole("button", { name: "Edit" }).click() },
   // First-run setup (re-run from Settings on the seeded data; finished again afterwards).
   ...[
-    ["Welcome", 0], ["Brewers", 1], ["Grinders", 2], ["Preferences", 3], ["Starter recipes", 4], ["Discover", 5],
-  ].map(([n, k]) => ({
+    "Welcome", "Brewers", "Grinders", "Filters", "Preferences", "Starter recipes", "Discover",
+  ].map((n) => ({
     name: `setup: ${n}`, hash: "brew/recipes", setup: true,
     act: async (p) => {
-      if (k > 0) await p.getByRole("button", { name: "Start" }).click();
-      for (let i = 1; i < k; i++) await p.locator(".setup-nav").getByRole("button").first().click();
+      await setupStep(p, n);
       await p.waitForFunction((want) => document.querySelector('[data-testid="setup"]')?.getAttribute("data-step") === want, n);
       await p.waitForLoadState("networkidle");
     },
   })),
   { name: "setup: custom grinder + calibration", hash: "brew/recipes", setup: true, act: async (p) => {
-    await p.getByRole("button", { name: "Start" }).click();
-    await p.locator(".setup-nav").getByRole("button").first().click();
+    await setupStep(p, "Grinders");
     await p.getByRole("button", { name: /add your own grinder/i }).click();
     await p.fill("#cg-v60", "25");
     await p.locator('[data-testid="calibration"]').waitFor();
   } },
-  { name: "dialog: Suggest to the library", hash: "brew/gear", dialog: true, act: async (p) => { await p.locator('[data-testid="gear-ode-gen2"]').getByRole("button", { name: "Edit" }).click(); await p.locator('[data-testid="suggest-open"]').click(); await p.locator('[data-testid="suggest-json"]').waitFor(); } },
-  { name: "dialog: Gear library", hash: "brew/gear", dialog: true, act: async (p) => { await p.getByRole("button", { name: "Add gear" }).click().then(() => p.getByTestId("add-new").click()); await p.locator('[data-testid="gear-library"] li').first().waitFor(); } },
+  { name: "dialog: Suggest to the library", hash: "brew/gear/grinders", dialog: true, act: async (p) => { await p.locator('[data-testid="gear-ode-gen2"]').getByRole("button", { name: "Edit" }).click(); await p.locator('[data-testid="suggest-open"]').click(); await p.locator('[data-testid="suggest-json"]').waitFor(); } },
+  { name: "dialog: Gear library", hash: "brew/gear/grinders", dialog: true, act: async (p) => { await p.getByRole("button", { name: "Add gear" }).click().then(() => p.getByTestId("add-new").click()); await p.locator('[data-testid="gear-library"] li').first().waitFor(); } },
   { name: "dialog: Water library", hash: "brew/water", dialog: true, act: async (p) => { await p.getByRole("button", { name: "Add water" }).click().then(() => p.getByTestId("add-new").click()); await p.locator('[data-testid^="water-lib-"]').first().waitFor(); } },
   { name: "dialog: Water editor", hash: "brew/water", dialog: true, act: async (p) => { await p.locator('[data-testid="water-1"]').getByRole("button", { name: "Edit" }).click(); await p.locator('[data-testid="water-form"]').waitFor(); await p.getByRole("button", { name: "+ Add an additive" }).click(); await p.selectOption("#wr-add-4", "__custom"); await p.selectOption("#wr-base", "tap"); } },
 ];
+
+/** First-run setup's screens by name: which ones there are depends on the gear (Filters). */
+async function setupStep(p, want) {
+  const at = () => p.getByTestId("setup").getAttribute("data-step");
+  for (let i = 0; i < 8 && await at() !== want; i++) {
+    const was = await at();
+    await (was === "Welcome" ? p.getByRole("button", { name: "Start" }) : p.locator(".setup-nav").getByRole("button").first()).click();
+    await p.waitForFunction((x) => document.querySelector('[data-testid="setup"]')?.getAttribute("data-step") !== x, was);
+  }
+}
 
 function auditInPage({ isDialog, deviceW, deviceH }) {
   // Measure against the DEVICE size: on mobile browsers a too-wide element silently grows the
@@ -300,6 +363,11 @@ function auditInPage({ isDialog, deviceW, deviceH }) {
     return null;
   };
   const scope = isDialog ? document.querySelector('[role="dialog"]') : document.body;
+  // 00. an on/off switch keeps its own size, whatever row it's in
+  for (const el of scope.querySelectorAll("input.switch")) {
+    const r = el.getBoundingClientRect(), small = el.classList.contains("small");
+    if (r.height && (Math.abs(r.width - (small ? 40 : 51)) > 1 || Math.abs(r.height - (small ? 24 : 31)) > 1)) issues.push(`on/off switch stretched to ${Math.round(r.width)}×${Math.round(r.height)} (${el.id || el.getAttribute("aria-label") || "no name"})`);
+  }
   // 0. a segmented switch that hides part of a button (its overflow is clipped, so the checks below miss it)
   for (const seg of document.querySelectorAll(".seg")) {
     const s = seg.getBoundingClientRect();
@@ -311,6 +379,53 @@ function auditInPage({ isDialog, deviceW, deviceH }) {
   }
   // 1. horizontal page overflow
   const sw = document.documentElement.scrollWidth;
+  // Corners. A card on the page has the card corner; a box in a card's corner sits as far from the side as from the top or bottom,
+  // and its own corner follows the card's (card corner less that distance).
+  const filled = (el) => { const c = getComputedStyle(el); return !/^(transparent|rgba\(.*, 0\))$/.test(c.backgroundColor) && c.visibility !== "hidden"; };
+  const probe = document.createElement("i"); probe.style.cssText = "position:absolute;background:var(--surface);border-radius:var(--card-radius)"; document.body.append(probe);
+  const surface = getComputedStyle(probe).backgroundColor, cardR = parseFloat(getComputedStyle(probe).borderTopLeftRadius); probe.remove();
+  const seen = new Set(), corner = (msg, el) => { const k = `${msg.split(":")[0]} ${el.className}`; if (!seen.has(k)) { seen.add(k); issues.push(`${msg}: ${desc(el)}`); } };
+  // Insights: a hidden card never leaves a hole beside another one.
+  for (const grid of document.querySelectorAll(".insights-grid")) {
+    const g = grid.getBoundingClientRect(), rows = new Map(); if (!g.width) continue;
+    for (const c of grid.children) { const b = c.getBoundingClientRect(); if (b.width) rows.set(Math.round(b.top), Math.max(rows.get(Math.round(b.top)) ?? 0, b.right)); }
+    for (const right of rows.values()) if (g.right - right > 4) corner(`${Math.round(g.right - right)}px hole beside the last card of a row`, grid);
+  }
+  for (const card of scope.querySelectorAll("*")) {
+    const c = card.getBoundingClientRect(), R = parseFloat(getComputedStyle(card).borderTopLeftRadius);
+    if (c.height < 44 || c.width < 120 || !R || !filled(card)) continue;
+    if (getComputedStyle(card).backgroundColor === surface && c.height >= 60 && R < 900 && Math.abs(R - cardR) > .5 && !card.matches("button, a, input")) corner(`card with a ${R}px corner, not ${cardR}px`, card);
+    if (Math.abs(R - cardR) > .5) continue;
+    // The space above the first thing in a card and below the last (rows that bring their own padding add it to the card's).
+    let top = Infinity, bottom = -Infinity;
+    for (const el of card.querySelectorAll("*")) {
+      const b = el.getBoundingClientRect(); if (!b.width || !b.height || !visible(el)) continue;
+      const text = [...el.childNodes].filter((n) => n.nodeType === 3 && n.textContent.trim());
+      const own = el.matches("svg, img, input, select, textarea, canvas, video") || filled(el) ? [b] : text.map((n) => { const g = document.createRange(); g.selectNodeContents(n); return g.getBoundingClientRect(); });
+      for (const x of own) if (x.height) { top = Math.min(top, x.top); bottom = Math.max(bottom, x.bottom); }
+    }
+    if (Number.isFinite(top) && !card.matches("button, .num-tile")) {
+      if (top - c.top > 30) corner(`${Math.round(top - c.top)}px of empty space at a card's top`, card);
+      // Cards side by side are stretched to the same height.
+      const beside = [...(card.parentElement?.children ?? [])].some((x) => x !== card && x.getBoundingClientRect().height && Math.abs(x.getBoundingClientRect().top - c.top) < 2);
+      if (!beside && c.bottom - bottom > 30) corner(`${Math.round(c.bottom - bottom)}px of empty space at a card's bottom`, card);
+    }
+    for (const box of card.querySelectorAll("*")) {
+      const b = box.getBoundingClientRect();
+      if (b.height < 28 || b.width < 60 || !filled(box) || box.matches(".switch, td, th") || getComputedStyle(box).position === "absolute") continue;
+      let up = box.parentElement; while (up !== card && !filled(up)) up = up.parentElement;
+      if (up !== card) continue;
+      const r = Math.min(parseFloat(getComputedStyle(box).borderTopLeftRadius) || 0, b.height / 2);
+      const side = Math.min(c.right - b.right, b.left - c.left), end = Math.min(b.top - c.top, c.bottom - b.bottom);
+      const left = b.left - c.left, right = c.right - b.right;
+      if (box.matches("input, textarea") && b.width > c.width * .85 && !box.nextElementSibling?.matches(".row-x") && Math.abs(left - right) > 3) corner(`box ${Math.round(left)}px from the card's left but ${Math.round(right)}px from its right`, box);
+      if (side < 1 || end < 1 || side >= cardR || end >= cardR) continue;
+      if (box.matches("button") && side >= 14 && Math.abs((b.top - c.top) - (c.bottom - b.bottom)) < 2) continue; // centred beside the text
+      if (Math.abs(side - end) > 4.5) corner(`box ${Math.round(side)}px from the card's side but ${Math.round(end)}px from its end`, box);
+      else if (r < b.height / 2 - 1 && (side < 14 ? Math.abs(r - (cardR - side)) > 4 : r > 14.5)) corner(`box corner ${r}px, ${Math.round(side)}px inside a ${cardR}px one`, box);
+    }
+  }
+
   if (sw > vw + 1) issues.push(`page scrolls horizontally (scrollWidth ${sw} > ${vw})`);
   const els = [...scope.querySelectorAll("*")].filter(visible);
   for (const el of els) {
@@ -370,7 +485,7 @@ async function navChecks(p, v) {
     const issues = [];
     const tabbar = document.documentElement.classList.contains("tabbar");
     if (tabbar !== touch) issues.push(`wrong layout: ${tabbar ? "tab bar" : "top nav"} on a ${touch ? "touch" : "desktop"} screen`);
-    const want = { "#/brew/recipes": ["New recipe"], "#/brew/stash": ["Add a bag"], "#/brew/log": ["Log a brew manually"], "#/brew/gear": ["Add gear"] }[location.hash] ?? [];
+    const want = { "#/brew/recipes": ["New recipe"], "#/brew/stash": ["Add a bag"], "#/brew/log": ["Log a brew manually"], "#/brew/gear/grinders": ["Add gear"], "#/brew/gear/brewers": ["Add gear"], "#/brew/gear/filters": ["Add gear"] }[location.hash] ?? [];
     for (const label of want)
       if (!document.querySelector(`.head-actions button[aria-label="${label}"]`)) issues.push(`title-bar button "${label}" missing`);
     const nav = document.querySelector(".nav");

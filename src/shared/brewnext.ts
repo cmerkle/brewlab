@@ -1,6 +1,8 @@
 // "What should I brew?" (the card on the Stash): which bag to reach for, with which recipe, and when coffee is running
 // low. Plain rules over your own bags, brews and recipes: no AI, nothing stored.
 import type { RestState } from "./stash.js";
+import type { Method } from "./grind.js";
+import { sizeFits, type GrindSizeWords } from "./grindsize.js";
 
 export interface BrewNextSettings {
   enabled: boolean;
@@ -19,9 +21,11 @@ export interface NextBag {
   /** Days until its peak ends, or until it's rested (negative = past). */
   daysToPeakEnd: number | null;
   daysToRest: number | null;
+  /** Pre-ground: its size, which only suits some methods. */
+  grindSize?: string | null;
 }
 export interface NextBrew { inventoryId: number | null; recipeId: number | null; rating: number | null; doseG: number; brewedAt: string; mine?: boolean; share?: number }
-export interface NextRecipe { id: number; name: string; doseG: number; inventoryId: number | null; mine?: boolean }
+export interface NextRecipe { id: number; name: string; method?: Method | null; doseG: number; inventoryId: number | null; mine?: boolean }
 
 export interface BrewPick { bagId: number; recipeId: number | null; /** Why this bag, in words. */ why: string; /** Why this recipe. */ recipeWhy: string | null; cupsLeft: number | null }
 
@@ -36,6 +40,9 @@ export function usualDose(bagId: number, brews: { inventoryId: number | null; do
   const its = all.filter((b) => b.inventoryId === bagId);
   return its.length ? median(its.map((b) => b.doseG)) : all.length ? median(all.slice(0, 20).map((b) => b.doseG)) : 18;
 }
+
+/** One cup of yours from a bag: `usualDose` by your share of each brew, so a pot for two isn't one cup. */
+const serving = (bagId: number, brews: NextBrew[]) => usualDose(bagId, brews.map((b) => ({ inventoryId: b.inventoryId, doseG: b.doseG * (b.share ?? 1) })));
 
 /** Order to reach for bags in: open ones first (they stale fastest), at their peak before past it, resting ones last. */
 function rank(b: NextBag): number {
@@ -58,7 +65,7 @@ function whyBag(b: NextBag): string {
 }
 
 /** The recipe to use with a bag: your best with it, else the one linked to it, else your best at its roast level, else your most used. */
-function pickRecipe(bag: NextBag, brews: NextBrew[], recipes: NextRecipe[], levelOf: Map<number, string | null>): { id: number; why: string } | null {
+function pickRecipe(bag: NextBag, brews: NextBrew[], recipes: NextRecipe[], levelOf: Map<number, string | null>, sizes?: GrindSizeWords | null): { id: number; why: string } | null {
   // Only what there's enough coffee for.
   const own = new Map(recipes.filter((r) => r.mine !== false && (bag.remainingG == null || r.doseG <= bag.remainingG)).map((r) => [r.id, r]));
   const mine = brews.filter((b) => b.mine !== false && b.recipeId != null && own.has(b.recipeId));
@@ -72,11 +79,14 @@ function pickRecipe(bag: NextBag, brews: NextBrew[], recipes: NextRecipe[], leve
   if (here && here.avg >= 3) return { id: here.id, why: `${stars(here.avg)} with this coffee` };
   const linked = [...own.values()].find((r) => r.inventoryId === bag.id);
   if (linked) return { id: linked.id, why: "linked to this coffee" };
+  // Beyond what you've done with it, only recipes its grind suits (when it came ground to a known size).
+  for (const [id, r] of own) if (sizeFits(bag.grindSize, r.method, sizes) === false) own.delete(id);
+  const suited = mine.filter((b) => own.has(b.recipeId!));
   const level = bag.roastLevel;
-  const alike = level ? best(mine.filter((b) => b.inventoryId != null && b.inventoryId !== bag.id && levelOf.get(b.inventoryId) === level), 2) : null;
+  const alike = level ? best(suited.filter((b) => b.inventoryId != null && b.inventoryId !== bag.id && levelOf.get(b.inventoryId) === level), 2) : null;
   if (alike && alike.avg >= 3) return { id: alike.id, why: `${stars(alike.avg)} with ${level!.toLowerCase()} roasts` };
   const uses = new Map<number, number>();
-  for (const b of mine) uses.set(b.recipeId!, (uses.get(b.recipeId!) ?? 0) + 1);
+  for (const b of suited) uses.set(b.recipeId!, (uses.get(b.recipeId!) ?? 0) + 1);
   const top = [...uses].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0];
   return top ? { id: top[0], why: "the one you use most" } : null;
 }
@@ -85,7 +95,7 @@ function pickRecipe(bag: NextBag, brews: NextBrew[], recipes: NextRecipe[], leve
  * Up to `limit` bags to brew next. `bags` = everything visible (finished ones only lend their roast level); finished,
  * frozen and empty bags aren't suggested, and a resting one only when nothing else is ready.
  */
-export function brewNext(bags: NextBag[], brews: NextBrew[], recipes: NextRecipe[], limit = 3): BrewPick[] {
+export function brewNext(bags: NextBag[], brews: NextBrew[], recipes: NextRecipe[], limit = 3, sizes?: GrindSizeWords | null): BrewPick[] {
   const levelOf = new Map(bags.map((b) => [b.id, b.roastLevel]));
   const ready = bags.filter((b) => b.status !== "finished" && !b.frozen)
     .map((b) => ({ b, cups: b.remainingG == null ? null : Math.floor(b.remainingG / usualDose(b.id, brews)) }))
@@ -97,8 +107,8 @@ export function brewNext(bags: NextBag[], brews: NextBrew[], recipes: NextRecipe
       || (x.b.daysToPeakEnd ?? inf) - (y.b.daysToPeakEnd ?? inf) || (x.cups ?? inf) - (y.cups ?? inf) || x.b.name.localeCompare(y.b.name))
     .slice(0, limit)
     .map(({ b, cups }) => {
-      const r = pickRecipe(b, brews, recipes, levelOf);
-      return { bagId: b.id, recipeId: r?.id ?? null, why: whyBag(b), recipeWhy: r?.why ?? null, cupsLeft: cups };
+      const r = pickRecipe(b, brews, recipes, levelOf, sizes);
+      return { bagId: b.id, recipeId: r?.id ?? null, why: whyBag(b), recipeWhy: r?.why ?? null, cupsLeft: b.remainingG == null ? null : Math.floor(b.remainingG / serving(b.id, brews)) };
     });
 }
 

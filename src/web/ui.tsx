@@ -1,14 +1,19 @@
+import { Icon, NAV_ICONS } from "./icons";
+import { DEFAULT_CURRENCY, currencyCode, currencyDecimals, fmtMoney, priceFromWords, type PriceFrom } from "../shared/money";
 import { DEFAULT_BREW_NEXT, type BrewNextSettings } from "../shared/brewnext";
+import { DEFAULT_AIDEN_WATER, type AidenWater } from "../shared/aidenwater";
 import { DEFAULT_GEAR_CARE, type CareItem, type CareTask, type GearCareSettings } from "../shared/care";
-import { contactAssumed, DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE, type DoseNudge, type RoastNudge } from "../shared/grind";
+import { fractionOf, contactAssumed, DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE, type DoseNudge, type RoastNudge } from "../shared/grind";
+import { useMe } from "./Auth";
 import React, { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import type { RestOverrides, RoastLevelDef } from "../shared/stash";
 import { emptyPrefs, type Prefs } from "../shared/prefs";
 import { DEFAULT_BREW_ADVICE, type BrewAdviceSettings } from "../shared/suggest";
-import { DEFAULT_CAFFEINE_LIMIT_MG } from "../shared/caffeine";
-import { api, type Bag, type Brew, type Gear, type Limits, type Recipe, type WaterRecipe } from "./api";
+import { api, type Bag, type Brew, type Gear, type Limits, type Recipe, type WaterRecipe, type CoffeeFilter } from "./api";
+import { DEFAULT_CAFFEINE_LIMIT_MG, DEFAULT_LARGE_BREW_G } from "../shared/caffeine";
 import { G_PER_OZ, DEFAULT_TIME_NUDGE, DEFAULT_POUR_STEP_G, type TimeNudge } from "../shared/brew";
+import { DEFAULT_FILTER_LOW } from "../shared/coffeefilter";
 import { DEFAULT_TARGET_MARGIN_PCT } from "../shared/target";
 import { clockDigits, digitsToSec, fmtClock, fmtDigits, parseClock } from "../shared/clock";
 export { fmtClock, parseClock };
@@ -82,6 +87,9 @@ export function usePref<T>(key: string, fallback: T): [T, (v: T) => void] {
 
 export interface Settings {
   dailyCaffeineLimitMg: number;
+  largeBrewG: number | null;
+  /** The household's currency (ISO 4217): what bag prices are in. */
+  currency: string;
   tempUnit: "C" | "F"; elevationUnit: ElevationUnit; elevationBand: number | null; waterUnit: "g" | "oz"; defaultRatio: number; discoverEnabled: boolean; assistantEnabled: boolean; assistantWebSearch: boolean; assistantKeepDays: number;
   /** Settings → App → Appearance colours (per person; light/dark is per device). */
   appearance: Appearance;
@@ -95,8 +103,11 @@ export interface Settings {
   timeNudge: TimeNudge;
   /** Brew timer: grams per tap of a step's − / +. */
   pourStepG: number;
+  filterLow: number;
   /** % of a recipe's target time, either side, that still counts as on target. */
   targetMarginPct: number;
+  /** The water amounts a Fellow Aiden can be set to (src/shared/aidenwater.ts). */
+  aidenWater: AidenWater;
   updateCheck: boolean;
   metrics: boolean;
   backupKeep: number | null;
@@ -122,6 +133,8 @@ export interface DemoInfo { idleMinutes: number; repo: string }
 export interface SetupState { onboarded: boolean; empty: boolean; settings: Settings; timeZone?: string; demo?: DemoInfo | null }
 
 interface CareData { tasks: CareTask[]; items: CareItem[] }
+/** A button in the message ("View brew"). */
+interface ToastAction { label: string; run: () => void }
 interface Data {
   loaded: boolean;
   /** First-run state + preferences (null until loaded). */
@@ -135,27 +148,31 @@ interface Data {
   brews: Brew[];
   bags: Bag[];
   water: WaterRecipe[];
+  /** Coffee filters (Gear → Filters). */
+  filters: CoffeeFilter[];
   /** Gear care: the tasks, and where each stands on your gear (no items while reminders are off). */
   care: CareData;
+  setFilters: React.Dispatch<React.SetStateAction<CoffeeFilter[]>>;
   setCare: (c: CareData) => void;
   /** Read the reminders again (opening Gear, a tapped notification). */
   refreshCare: () => Promise<void>;
-  reload: (what?: ("gear" | "recipes" | "brews" | "bags" | "water")[]) => Promise<void>;
-  toast: (msg: string, kind?: "ok" | "err") => void;
+  reload: (what?: ("gear" | "recipes" | "brews" | "bags" | "water" | "filters")[]) => Promise<void>;
+  toast: (msg: string, kind?: "ok" | "err", action?: ToastAction) => void;
   /** Run an action, toasting `ok` on success and the error message on failure. */
   act: (fn: () => Promise<unknown>, ok?: string) => Promise<boolean>;
 }
 const Ctx = createContext<Data | null>(null);
 export const DEFAULT_SETTINGS: Settings = {
-  dailyCaffeineLimitMg: DEFAULT_CAFFEINE_LIMIT_MG,
+  dailyCaffeineLimitMg: DEFAULT_CAFFEINE_LIMIT_MG, largeBrewG: DEFAULT_LARGE_BREW_G, currency: DEFAULT_CURRENCY,
   tempUnit: "C", elevationUnit: "m", elevationBand: null, waterUnit: "g", defaultRatio: 16, discoverEnabled: true, assistantEnabled: true, assistantWebSearch: true, assistantKeepDays: 7,
   appearance: DEFAULT_APPEARANCE,
   prefs: emptyPrefs(), palateNotes: "", dismissedSuggestions: [],
   doseNudge: DEFAULT_DOSE_NUDGE,
   roastNudge: DEFAULT_ROAST_NUDGE,
   timeNudge: DEFAULT_TIME_NUDGE,
-  pourStepG: DEFAULT_POUR_STEP_G,
+  pourStepG: DEFAULT_POUR_STEP_G, filterLow: DEFAULT_FILTER_LOW,
   targetMarginPct: DEFAULT_TARGET_MARGIN_PCT,
+  aidenWater: DEFAULT_AIDEN_WATER,
   updateCheck: false,
   metrics: false,
   backupKeep: null,
@@ -355,6 +372,12 @@ export const useData = () => useContext(Ctx)!;
 /** The online demo's info, or null on a real install. */
 export const useDemo = () => useData().setup?.demo ?? null;
 
+/** Sent when what's on screen changes without the address changing: a dialog opens or closes, or setup moves a step. */
+export const SCREEN_CHANGED = "brewlab:screen";
+/** When the person last tapped or pressed a key: a message from before it is old news once the screen changes; one since then belongs to it ("Saved" as a form closes). */
+let lastTap = 0;
+if (typeof document !== "undefined") for (const k of ["pointerdown", "keydown"] as const) document.addEventListener(k, () => { lastTap = Date.now(); }, true);
+
 export function DataProvider({ children }: { children: React.ReactNode }) {
   const [limits, setLimits] = useState<Limits | null>(null);
   const [gear, setGear] = useState<Gear[]>([]);
@@ -362,6 +385,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const [brews, setBrews] = useState<Brew[]>([]);
   const [bags, setBags] = useState<Bag[]>([]);
   const [water, setWater] = useState<WaterRecipe[]>([]);
+  const [filters, setFilters] = useState<CoffeeFilter[]>([]);
   const [care, setCareState] = useState<CareData>({ tasks: [], items: [] });
   // Only the latest answer counts: a slow refresh doesn't undo a Done or Undo made meanwhile.
   const careTurn = useRef(0);
@@ -371,7 +395,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     const c = await api.get<CareData>("/api/care");
     if (turn === careTurn.current) setCareState(c);
   }, []);
-  const [toasts, setToasts] = useState<{ id: number; msg: string; kind: string }[]>([]);
+  const [toasts, setToasts] = useState<{ id: number; at: number; msg: string; kind: string; action?: ToastAction }[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [setup, setSetup] = useState<SetupState | null>(null);
   // This person's colours, once their settings are loaded (and whenever they change).
@@ -391,17 +415,47 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     if (patch.gearCare) await refreshCare();
   }, [refreshCare]);
 
-  const reload = useCallback(async (what: ("gear" | "recipes" | "brews" | "bags" | "water")[] = ["gear", "recipes", "brews", "bags", "water"]) => {
+  const reload = useCallback(async (what: ("gear" | "recipes" | "brews" | "bags" | "water" | "filters")[] = ["gear", "recipes", "brews", "bags", "water", "filters"]) => {
     await Promise.all([
       what.includes("gear") && api.get<Gear[]>("/api/gear").then(setGear),
       what.includes("recipes") && api.get<Recipe[]>("/api/recipes").then(setRecipes),
       what.includes("brews") && api.get<Brew[]>("/api/brews").then(setBrews),
       what.includes("bags") && api.get<Bag[]>("/api/inventory").then(setBags),
       what.includes("water") && api.get<WaterRecipe[]>("/api/water").then(setWater),
+      what.includes("filters") && api.get<CoffeeFilter[]>("/api/filters").then(setFilters),
       // Reminders move with brews and gear. A miss here never fails the save that asked for the reload.
       (what.includes("gear") || what.includes("brews")) && refreshCare().catch(() => {}),
+      // How many filters are left moves with the brews too.
+      what.includes("brews") && !what.includes("filters") && api.get<CoffeeFilter[]>("/api/filters").then(setFilters, () => {}),
     ]);
   }, [refreshCare]);
+  // Someone else in the household may have changed what's shared, or what's in it: an open app looks again when it comes back to the front
+  // or moves to another page (at most every 30 s, and never under an open dialog).
+  const signedIn = useMe().me.signin;
+  const shared = useRef("");
+  shared.current = JSON.stringify(setup?.settings.sharing);
+  useEffect(() => {
+    if (!signedIn) return;
+    let at = Date.now(), asked = 0, again = 0;
+    const look = () => {
+      if (document.visibilityState === "hidden" || anyDialogOpen()) return;
+      if (Date.now() - at < 30_000) {
+        // Sooner than that: only whether what's shared has changed.
+        clearTimeout(again);
+        if (Date.now() - asked < 1000) { again = window.setTimeout(look, 1000); return; } // once more after a quick run of pages
+        asked = Date.now();
+        api.get<{ settings: Settings }>("/api/setup").then((s) => {
+          const now = JSON.stringify(s.settings.sharing);
+          if (now !== shared.current) { at = Date.now(); return Promise.all([reload(), reloadSetup()]); }
+        }).catch(() => {});
+        return;
+      }
+      at = Date.now();
+      Promise.all([reload(), reloadSetup()]).catch(() => {});
+    };
+    window.addEventListener("focus", look); document.addEventListener("visibilitychange", look); window.addEventListener("hashchange", look);
+    return () => { clearTimeout(again); window.removeEventListener("focus", look); document.removeEventListener("visibilitychange", look); window.removeEventListener("hashchange", look); };
+  }, [signedIn, reload, reloadSetup]);
   // Days pass and others brew while the app stays open: look again when it comes back to the front.
   const careOn = Boolean(setup?.settings.gearCare.enabled);
   useEffect(() => {
@@ -411,10 +465,23 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     window.addEventListener("focus", look); document.addEventListener("visibilitychange", look);
     return () => { window.removeEventListener("focus", look); document.removeEventListener("visibilitychange", look); };
   }, [careOn, refreshCare]);
-  const toast = useCallback((msg: string, kind: "ok" | "err" = "ok") => {
-    const id = Date.now() + Math.random();
-    setToasts((t) => [...t, { id, msg, kind }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3500);
+  const toast = useCallback((msg: string, kind: "ok" | "err" = "ok", action?: ToastAction) => {
+    const at = Date.now(), id = at + Math.random();
+    // One at a time: a new message takes the place of the last. An error from the same tap stays with it.
+    setToasts((t) => [...t.filter((x) => x.kind === "err" && x.at >= lastTap && at - x.at < 1000), { id, at, msg, kind, action }]);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), action ? 6000 : 3500);
+  }, []);
+  // Another page, dialog or setup step: what was said on the last one goes (not what this tap just said, like "Saved" as a form closes).
+  useEffect(() => {
+    const clear = () => setToasts((t) => (t.some((x) => x.at < lastTap) ? t.filter((x) => x.at >= lastTap) : t));
+    window.addEventListener("hashchange", clear); window.addEventListener(SCREEN_CHANGED, clear);
+    return () => { window.removeEventListener("hashchange", clear); window.removeEventListener(SCREEN_CHANGED, clear); };
+  }, []);
+  // A form's error shows where the "saved" messages do: they make way for it.
+  useEffect(() => {
+    const clear = () => setToasts((t) => (t.some((x) => x.kind === "ok") ? t.filter((x) => x.kind !== "ok") : t));
+    window.addEventListener("brewlab:form-error", clear);
+    return () => window.removeEventListener("brewlab:form-error", clear);
   }, []);
   const act = useCallback(async (fn: () => Promise<unknown>, ok?: string) => {
     try {
@@ -443,13 +510,13 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   }, [reload, reloadSetup, toast]);
 
   return (
-    <Ctx.Provider value={{ loaded, setup, settings: setup?.settings ?? DEFAULT_SETTINGS, saveSettings, reloadSetup, limits, gear, recipes, brews, bags, water, care, setCare, refreshCare, reload, toast, act }}>
+    <Ctx.Provider value={{ loaded, setup, settings: setup?.settings ?? DEFAULT_SETTINGS, saveSettings, reloadSetup, limits, gear, recipes, brews, bags, water, filters, setFilters, care, setCare, refreshCare, reload, toast, act }}>
       {children}
       {/* At the document root, outside what an open dialog makes inert, so it's still announced. */}
       {createPortal(
         <div className="toasts" role="status" aria-live="polite" data-dialog-exempt="">
           {toasts.map((t) => (
-            <div key={t.id} className={`toast ${t.kind}`}>{t.msg}</div>
+            <div key={t.id} className={`toast ${t.kind}`} onClick={() => setToasts((l) => l.filter((x) => x.id !== t.id))}>{t.msg}{t.action && <button type="button" className="link" onClick={t.action.run}>{t.action.label}</button>}</div>
           ))}
         </div>,
         document.body,
@@ -478,7 +545,7 @@ export function NumInput(props: {
   "aria-label"?: string;
   "aria-describedby"?: string;
   className?: string;
-  /** Also accept fractions like "1/3" (kept exact), and show such values that way. */
+  /** Also accept fractions like "1/3" (kept exact), and show such values that way. A phone's number pad has no "/": a rounded one counts too (0.33, 0.17: `fractionOf`). */
   fractions?: boolean;
   /** Shown but not typed in (the ratio card's locked field). */
   readOnly?: boolean;
@@ -523,7 +590,7 @@ export function NumInput(props: {
         } else if (t.trim() === "" || t === "." || t === "-") onChange(null);
         else {
           const n = parseFloat(t);
-          if (!Number.isNaN(n)) onChange(n);
+          if (!Number.isNaN(n)) onChange((props.fractions && fractionOf(t)) || n);
         }
       }}
     />
@@ -668,7 +735,7 @@ export function ChoiceField({ id, label, value, options, onChange }: { id: strin
       if (e.target.value === CUSTOM_CHOICE) { setCustom(true); if (known) onChange(""); }
       else { setCustom(false); onChange(e.target.value); }
     }}>
-      <option value="">—</option>
+      <option value="">Not set</option>
       {options.map((o) => <option key={o} value={o}>{o}</option>)}
       <option value={CUSTOM_CHOICE}>Custom…</option>
     </select>
@@ -677,7 +744,7 @@ export function ChoiceField({ id, label, value, options, onChange }: { id: strin
 }
 
 export function InfoIcon() {
-  return <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="9.25" fill="none" stroke="currentColor" strokeWidth="1.6" /><path d="M12 10.5v6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /><circle cx="12" cy="7.4" r="1.15" fill="currentColor" /></svg>;
+  return <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="9.25" fill="none" stroke="currentColor" strokeWidth="1.8" /><path d="M12 10.5v6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /><circle cx="12" cy="7.4" r="1.15" fill="currentColor" /></svg>;
 }
 
 /** A small ⓘ next to a title or label that reveals an explanation inline. */
@@ -707,6 +774,20 @@ export function CardHead({ title, info, sub, level = 2, titleAction, children }:
   );
 }
 
+/**
+ * Every on/off setting. It moves at once; `onChange` may return the save, and the switch shows the saved value again when that ends
+ * (so a failed save puts it back). `small`: beside small text in a chart's controls. Checkboxes are for picking from a list.
+ */
+export function Switch({ checked, onChange, small, ...rest }: { checked: boolean; onChange: (on: boolean) => unknown; small?: boolean; id?: string; disabled?: boolean; "aria-label"?: string; "data-testid"?: string }) {
+  const [moved, setMoved] = useState<boolean | null>(null);
+  const turn = useRef(0);
+  return <input {...rest} type="checkbox" role="switch" className={small ? "switch small" : "switch"} checked={moved ?? checked} onChange={(e) => {
+    const on = e.target.checked, mine = ++turn.current;
+    setMoved(on);
+    void Promise.resolve(onChange(on)).catch(() => {}).finally(() => { if (turn.current === mine) setMoved(null); });
+  }} />;
+}
+
 /** Just the ⓘ and its panel, for places without a title (after a line of text, beside a control). */
 export function Info({ about, children }: { about: string; children: React.ReactNode }) {
   const { button, panel } = useInfo(about, children);
@@ -721,6 +802,39 @@ export function Field({ label, htmlFor, children, hint, info }: { label: string;
       {panel}
       {children}
       {hint && <div className="hint">{hint}</div>}
+    </div>
+  );
+}
+
+/** A short list with a box per entry, × to remove one and a button to add another (Enter adds one too). Empty boxes are the form's to drop. */
+export function ListFields({ id, label, item, values, onChange, info, placeholder, max = 20 }: {
+  id: string; label: string; /** One entry, lower case: "size". */ item: string; values: string[]; onChange: (v: string[]) => void;
+  info?: React.ReactNode; placeholder?: string; max?: number;
+}) {
+  const { button, panel } = useInfo(label, info);
+  const box = useRef<HTMLDivElement>(null), add = useRef<HTMLButtonElement>(null);
+  const [focusOn, setFocusOn] = useState<number | null>(null);
+  useEffect(() => {
+    if (focusOn == null) return;
+    box.current?.querySelectorAll("input")[focusOn]?.focus();
+    setFocusOn(null);
+  }, [focusOn]);
+  const one = `${item[0].toUpperCase()}${item.slice(1)}`;
+  const more = () => { if (values.length < max) { onChange([...values, ""]); setFocusOn(values.length); } };
+  return (
+    <div className="field list-fields" role="group" aria-labelledby={`${id}-label`} ref={box} data-testid={id}>
+      <div className="label-info"><span className="label" id={`${id}-label`}>{label}</span>{button}</div>
+      {panel}
+      {values.map((v, i) => (
+        <div className="list-line" key={i}>
+          <input id={`${id}-${i}`} aria-label={`${one} ${i + 1}`} value={v} placeholder={placeholder} maxLength={200} autoComplete="off"
+            onChange={(e) => onChange(values.map((x, j) => (j === i ? e.target.value : x)))}
+            onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing && v.trim()) { e.preventDefault(); more(); } }} />
+          <button type="button" className="row-x" aria-label={`Remove ${v.trim() || `${item} ${i + 1}`}`}
+            onClick={() => { onChange(values.filter((_, j) => j !== i)); add.current?.focus(); }}>×</button>
+        </div>
+      ))}
+      <button type="button" className="small-btn" ref={add} disabled={values.length >= max} onClick={more} data-testid={`${id}-add`}>+ Add {values.length ? "another " : `${/^[aeiou]/.test(item) ? "an" : "a"} `}{item}</button>
     </div>
   );
 }
@@ -741,13 +855,24 @@ export function Stars({ value, onChange, label = "Rating" }: { value: number | n
         {[1, 2, 3, 4, 5].map((n) => <span key={n} className={fill(n)} aria-hidden="true">★</span>)}
       </span>
     );
+  // One Tab stop, on the rating (or the first choice); the arrows move and pick, like native radio buttons.
+  const steps = [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5];
+  const onKey = (e: React.KeyboardEvent<HTMLElement>) => {
+    const at = value == null ? -1 : steps.indexOf(value), last = steps.length - 1;
+    const to = e.key === "ArrowRight" || e.key === "ArrowUp" ? (at >= last ? 0 : at + 1) : e.key === "ArrowLeft" || e.key === "ArrowDown" ? (at <= 0 ? last : at - 1)
+      : e.key === "Home" ? 0 : e.key === "End" ? last : null;
+    if (to == null) return;
+    e.preventDefault();
+    onChange(steps[to]);
+    e.currentTarget.querySelector<HTMLElement>(`[data-v="${steps[to]}"]`)?.focus();
+  };
   return (
-    <span className="stars input" role="radiogroup" aria-label={label}>
+    <span className="stars input" role="radiogroup" aria-label={label} onKeyDown={onKey}>
       {[1, 2, 3, 4, 5].map((n) => (
         <span key={n} className={`rstar ${fill(n)}`}>
           <span aria-hidden="true">★</span>
           {[n - 0.5, n].map((v) => (
-            <button key={v} type="button" role="radio" aria-checked={value === v} aria-label={`${fmtRating(v)} star${v === 1 ? "" : "s"}`}
+            <button key={v} type="button" role="radio" data-v={v} tabIndex={v === (value ?? 0.5) ? 0 : -1} aria-checked={value === v} aria-label={`${fmtRating(v)} star${v === 1 ? "" : "s"}`}
               className={Number.isInteger(v) ? "rh" : "lh"} onClick={() => onChange(value === v ? null : v)} />
           ))}
         </span>
@@ -773,6 +898,7 @@ type DialogEntry = { id: number; close: () => void; el: HTMLElement | null };
  * data-dialog-exempt (the toasts). With no dialog open, nothing is inert.
  */
 function applyInert() {
+  window.dispatchEvent(new Event(SCREEN_CHANGED));
   const top = dialogStack[dialogStack.length - 1]?.el ?? null;
   for (const child of Array.from(document.body.children) as HTMLElement[]) {
     const keep = !top || child === top || child.hasAttribute("data-dialog-exempt") || child.tagName === "SCRIPT";
@@ -787,6 +913,10 @@ const dialogStack: DialogEntry[] = [];
 export const anyDialogOpen = () => dialogStack.length > 0;
 let nextDialogId = 1;
 let ignorePops = 0;
+/** Dialogs that opened as another closed (a library's "Add custom gear"): their history entries wait until the closed one's is gone, or going back would take theirs with it. */
+let waiting: DialogEntry[] = [];
+const pushEntry = (entry: DialogEntry) => history.pushState({ brewlabDialogDepth: dialogStack.indexOf(entry) + 1, brewlabDialogId: entry.id }, "");
+const pushWaiting = () => { const open = waiting.filter((x) => dialogStack.includes(x)); waiting = []; open.forEach(pushEntry); };
 let popListening = false;
 
 function ensurePopListener() {
@@ -795,17 +925,45 @@ function ensurePopListener() {
   window.addEventListener("popstate", () => {
     if (ignorePops > 0) {
       ignorePops--;
+      if (ignorePops) return;
+      // Two closed together (Done on what followed the library): the one underneath left its entry too.
+      if ((history.state?.brewlabDialogDepth || 0) > dialogStack.filter((x) => !waiting.includes(x)).length) { ignorePops++; history.back(); return; }
+      pushWaiting();
       return;
     }
     const depth = (history.state && history.state.brewlabDialogDepth) || 0;
     const top = dialogStack[dialogStack.length - 1];
-    if (!top || dialogStack.length <= depth) return;
+    // Forward onto the entry of a dialog that's closed: nothing is there, so go back to the page's own.
+    if (depth > dialogStack.length) { ignorePops++; history.back(); return; }
+    if (!top || dialogStack.length === depth) return;
     top.close();
     // If the dialog declined to close (e.g. "Stop this brew?" → Cancel), restore its history entry.
     setTimeout(() => {
       if (dialogStack.includes(top)) history.pushState({ brewlabDialogDepth: dialogStack.length, brewlabDialogId: top.id }, "");
     }, 80);
   });
+}
+
+/**
+ * A page reloaded with a dialog open (iOS Safari does this when a phone folds) starts on that dialog's history entry, though no
+ * dialog is open yet: the first Back then only reached the leftover entry and seemed to do nothing. Step back to the page's own
+ * entry before the app draws; a dialog that reopens adds its own. Resolves at once when there's nothing left over.
+ */
+export async function dropLeftoverDialogs(): Promise<void> {
+  if (!history.state?.brewlabDialogDepth) return ensurePopListener();
+  // Safari: moving through history while the page is still loading leaves it loading for good.
+  if (document.readyState !== "complete") await new Promise((done) => window.addEventListener("load", () => setTimeout(done), { once: true }));
+  while (history.state?.brewlabDialogDepth) {
+    const moved = await new Promise<boolean>((done) => {
+      const end = (ok: boolean) => { window.removeEventListener("popstate", on); clearTimeout(t); done(ok); };
+      const on = () => end(true);
+      const t = setTimeout(() => end(false), 500); // never hold up the app
+      window.addEventListener("popstate", on);
+      history.back();
+    });
+    if (!moved) break;
+  }
+  ensurePopListener(); // from the start, so Forward onto a closed dialog's entry is noticed before any dialog has opened
 }
 
 /** Swipe right from the left edge → callback. */
@@ -858,7 +1016,7 @@ export function useEdgeSwipeBack(onBack: () => void, enabled = true) {
 export function BackButton({ onClick, label = "Back" }: { onClick: () => void; label?: string }) {
   return (
     <button type="button" className="back-btn" onClick={onClick} aria-label={label === "Back" ? "Back" : `Back to ${label}`}>
-      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg>
+      <Glyph name="back" size={22} />
       <span>{label}</span>
     </button>
   );
@@ -867,6 +1025,42 @@ export function BackButton({ onClick, label = "Back" }: { onClick: () => void; l
 /** Confirm before discarding unsaved changes, including dialog back and swipe navigation. */
 export function confirmDiscard(dirty: boolean, message = "Discard your unsaved changes?"): boolean {
   return !dirty || window.confirm(message);
+}
+
+/** A page's section tabs: one row that scrolls sideways. Keeps the open tab in view, and a mouse wheel over the row scrolls it. */
+export function useTabRow(on: string | undefined) {
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => { ref.current?.querySelector<HTMLElement>("a.on")?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [on]);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    // Not React's onWheel: that listener is passive, and the page would scroll along.
+    const wheel = (e: WheelEvent) => {
+      if (e.ctrlKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
+      const was = el.scrollLeft;
+      el.scrollLeft += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+      if (el.scrollLeft !== was) e.preventDefault();
+    };
+    el.addEventListener("wheel", wheel, { passive: false });
+    return () => el.removeEventListener("wheel", wheel);
+  }, [on]); // again when the row appears
+  return ref;
+}
+
+/**
+ * An editor's way out: asks first when `state` (its form) differs from how it was once the person first typed or tapped in it, so values
+ * filled in while it loads aren't edits. `skip`: the edits are kept elsewhere (a draft opened from the assistant).
+ */
+export function useDiscardGuard(state: unknown, onClose: () => void, skip = false): () => void {
+  const now = JSON.stringify(state), latest = useRef(now), first = useRef<string | null>(null);
+  latest.current = now;
+  useEffect(() => {
+    const mark = () => { first.current ??= latest.current; };
+    const kinds = ["pointerdown", "keydown", "beforeinput", "change"] as const;
+    kinds.forEach((k) => document.addEventListener(k, mark, true));
+    return () => kinds.forEach((k) => document.removeEventListener(k, mark, true));
+  }, []);
+  return () => { if (skip || confirmDiscard(first.current != null && first.current !== now)) onClose(); };
 }
 
 /** Full-screen dialog: fixed to the viewport so it is always visible on a phone. */
@@ -892,7 +1086,9 @@ export function FullScreen({ title, onClose, children, footer, bodyClassName }: 
     applyInert();
     // Focus into the dialog: a field that asked for it (autoFocus), else the title.
     if (!boxRef.current?.contains(document.activeElement)) titleRef.current?.focus({ preventScroll: true });
-    history.pushState({ brewlabDialogDepth: dialogStack.length, brewlabDialogId: entry.id }, "");
+    // The timer: in case the browser never says the closed one's entry is gone.
+    if (ignorePops > 0) { waiting.push(entry); setTimeout(() => { if (waiting.includes(entry)) pushWaiting(); }, 400); }
+    else pushEntry(entry);
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const onKey = (e: KeyboardEvent) => {
@@ -972,6 +1168,7 @@ export function ErrorBox({ error }: { error: string | null }) {
   useEffect(() => {
     setHidden(false);
     if (!slot?.el || !error) return;
+    window.dispatchEvent(new Event("brewlab:form-error"));
     const t = setTimeout(() => setHidden(true), errorMs(error));
     return () => clearTimeout(t);
   }, [error, taps, slot?.el]);
@@ -1011,7 +1208,9 @@ export const fmtTime = (sec: number) => {
  * the button, Tab closes it.
  */
 /** A "⋯" menu; with `icon` the button is a title-bar action (the "+" that offers new, import …). */
-export function Menu({ items, label = "More actions", icon, primary }: { items: { label: string; onClick: () => void; danger?: boolean; testId?: string }[]; label?: string; icon?: keyof typeof ICONS; primary?: boolean }) {
+/** `part`: a new number starts a new section, set apart by a gap (a long menu reads as a few short ones). */
+export interface MenuItem { label: string; onClick: () => void; danger?: boolean; testId?: string; part?: number }
+export function Menu({ items, label = "More actions", icon, primary }: { items: MenuItem[]; label?: string; icon?: keyof typeof ICONS; primary?: boolean }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const btn = useRef<HTMLButtonElement>(null);
@@ -1073,11 +1272,11 @@ export function Menu({ items, label = "More actions", icon, primary }: { items: 
     <div className={open ? "menu open" : "menu"} ref={ref} onKeyDown={onKey}>
       {icon
         ? <button ref={btn} type="button" className={`icon-action ${primary ? "primary" : ""}`} aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Glyph name={icon} /></button>
-        : <button ref={btn} className="icon-btn" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>⋯</button>}
+        : <button ref={btn} className="icon-btn" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Glyph name="more" size={22} /></button>}
       {open && (
         <div className={`menu-pop${place?.up ? " up" : ""}`} role="menu" aria-label={label} style={place ? { maxHeight: place.max, ...(place.top != null ? { top: place.top } : {}) } : { visibility: "hidden" }}>
-          {items.map((it) => (
-            <button key={it.label} role="menuitem" tabIndex={-1} className={it.danger ? "danger" : ""} data-testid={it.testId} onClick={() => {
+          {items.map((it, i) => (
+            <button key={it.label} role="menuitem" tabIndex={-1} className={[it.danger && "danger", i > 0 && it.part !== items[i - 1].part && "starts-part"].filter(Boolean).join(" ")} data-testid={it.testId} onClick={() => {
               btn.current?.focus({ preventScroll: true });
               setOpen(false);
               it.onClick();
@@ -1093,7 +1292,7 @@ export function Menu({ items, label = "More actions", icon, primary }: { items: 
 
 /** Title-bar actions. The App renders the buttons for the current route itself (so they can't
     go missing); a button fires a named action and the visible page handles it. */
-export type PageAction = "new-recipe" | "open-coffeejson" | "add-library-recipes" | "add-bag" | "log-brew" | "add-gear" | "add-custom-gear" | "add-water";
+export type PageAction = "new-recipe" | "open-coffeejson" | "add-library-recipes" | "add-bag" | "log-brew" | "add-gear" | "add-custom-gear" | "add-water" | "add-own-water" | "import-brewlink";
 export const fireAction = (name: PageAction) => window.dispatchEvent(new CustomEvent("brewlab:action", { detail: name }));
 export function useAction(name: PageAction, fn: () => void) {
   const ref = useRef(fn);
@@ -1115,13 +1314,16 @@ const ICONS = {
   star: "m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3Z",
   edit: "M4 20h4L19 9l-4-4L4 16v4Zm9-13 4 4",
   close: "M6 6l12 12M18 6 6 18",
+  more: NAV_ICONS.more,
+  sort: "M7 4v16M7 20l-3-3M7 20l3-3M17 20V4M17 4l-3 3M17 4l3 3",
+  up: "M12 19V5M6 11l6-6 6 6",
+  down: "M12 5v14M6 13l6 6 6-6",
+  back: "m15 5-7 7 7 7",
+  next: "m9 5 7 7-7 7",
+  frozen: "M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9M9.5 4.5 12 7l2.5-2.5M9.5 19.5 12 17l2.5 2.5",
 } as const;
 export function Glyph({ name, filled = false, size = 20 }: { name: keyof typeof ICONS; filled?: boolean; size?: number }) {
-  return (
-    <svg viewBox="0 0 24 24" width={size} height={size} fill={filled ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d={ICONS[name]} />
-    </svg>
-  );
+  return <Icon d={ICONS[name]} size={size} filled={filled} />;
 }
 export function IconButton({ label, icon, onClick, primary = false }: { label: string; icon: keyof typeof ICONS; onClick: () => void; primary?: boolean }) {
   return (
@@ -1155,6 +1357,24 @@ export function useTemp() {
     fmt: (c: number | null | undefined) => (c == null ? "" : unit === "F" ? `${Math.round(cToF(c))}°F` : `${Math.round(c * 10) / 10}°C`),
   };
 }
+/** The household's currency and amounts written in it: `fmt` always with its decimals, `whole` without them on a whole amount. */
+export function useMoney() {
+  const code = useData().settings.currency ?? DEFAULT_CURRENCY;
+  return useMemo(() => ({ code, decimals: currencyDecimals(code), fmt: (n: number) => fmtMoney(n, code), whole: (n: number) => fmtMoney(n, code, { whole: true }) }), [code]);
+}
+/**
+ * A price an import or lookup found, as it's told under the form: converted (what the source said, the rate and its day), or left
+ * out because its currency isn't stated or has no rate. Null when it was filled as it is.
+ */
+export function foundPriceNote(d: { price?: unknown; priceCurrency?: unknown; priceFrom?: any } | undefined, code: string): string | null {
+  if (d?.price == null) return null;
+  if (d.priceFrom) return `Price: ${priceFromWords(d.priceFrom as PriceFrom, fmtDate)}. Change it if you paid something else.`;
+  const from = currencyCode(d.priceCurrency);
+  if (from === code) return null;
+  return from ? `The page's price is ${fmtMoney(Number(d.price), from, { named: true })}. There's no exchange rate for it, so it wasn't filled in: enter what you paid.`
+    : `The page's price is ${d.price}, but it doesn't say in which currency, so it wasn't filled in: check the page and enter what you paid.`;
+}
+
 /** The person's elevation unit (settings.elevationUnit) and elevations formatted in it. */
 export function useElevation() {
   const { settings } = useData();
@@ -1239,8 +1459,8 @@ export async function copyText(text: string): Promise<boolean> {
 /** A textarea as tall as its text (one line when empty): long step details wrap instead of running off the side. */
 /** A textarea that grows with its text. `singleLine`: one line of text that still wraps on screen (a step's name):
     Enter adds no line break and pasted line breaks become spaces. */
-export function AutoTextarea({ value, singleLine, onChange, onKeyDown, className, ...rest }: React.TextareaHTMLAttributes<HTMLTextAreaElement> & { value: string; singleLine?: boolean }) {
-  const ref = useRef<HTMLTextAreaElement>(null);
+export function AutoTextarea({ value, singleLine, onChange, onKeyDown, className, boxRef, ...rest }: React.TextareaHTMLAttributes<HTMLTextAreaElement> & { value: string; singleLine?: boolean; boxRef?: React.RefObject<HTMLTextAreaElement> }) {
+  const own = useRef<HTMLTextAreaElement>(null), ref = boxRef ?? own;
   const fit = () => { const el = ref.current; if (!el) return; el.style.height = "auto"; el.style.height = `${el.scrollHeight}px`; };
   useLayoutEffect(fit, [value]);
   useEffect(() => { const ro = new ResizeObserver(fit); if (ref.current) ro.observe(ref.current); return () => ro.disconnect(); }, []);
@@ -1256,4 +1476,25 @@ export function ContactAssumedNote({ grinder }: { grinder: { name: string; grind
     Grind moves assume {grinder.name}'s burrs touch at 0. If they touch at another setting, set <em>Burrs touch at</em> in{" "}
     <a href="#/brew/gear">Gear</a> → {grinder.name} → Edit so the moves are sized right.
   </p>;
+}
+
+let closeOpenCard: (() => void) | null = null;
+/**
+ * Cards that open in a list (recipes, gear, filters): one at a time (owner's choice 2026-12-27). Opening one closes the other, and the
+ * card tapped stays where it is on screen, also when the one that closed was above it.
+ */
+export function useOneOpen(): { ref: React.RefObject<HTMLElement>; open: boolean; toggle: () => void } {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLElement>(null);
+  const close = useCallback(() => setOpen(false), []);
+  useEffect(() => () => { if (closeOpenCard === close) closeOpenCard = null; }, [close]);
+  const toggle = () => {
+    if (open) { closeOpenCard = null; setOpen(false); return; }
+    const top = () => ref.current?.getBoundingClientRect().top ?? 0, before = top();
+    flushSync(() => { closeOpenCard?.(); setOpen(true); });
+    closeOpenCard = close;
+    const moved = top() - before, main = document.querySelector("main");
+    if (Math.abs(moved) >= 1) (main && main.scrollHeight > main.clientHeight && getComputedStyle(main).overflowY !== "visible" ? main : window).scrollBy(0, moved);
+  };
+  return { ref, open, toggle };
 }

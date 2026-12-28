@@ -1,5 +1,9 @@
 // Brew Log search and filters, on the shared facet engine (filters.ts). A brew is filtered together
 // with its Stash bag (`bag`), so roaster, origin, roast level and process come from the bag.
+import { filterNames, type FiltersUsed } from "./coffeefilter.js";
+import { drinkOrEspresso } from "./drinks.js";
+import { bladeWords } from "./blade.js";
+import { groundWith, preGroundWords, sizeLabel } from "./grindsize.js";
 import { METHOD_LABELS, type Method } from "./grind.js";
 import { bagVarieties, blendOrSingle, elevationBandsOf, originsOf, processesOf, speciesOf, type Component } from "./composition.js";
 import { fold, localDay, matchesFilters, ratingValue, type DateDef, type FacetDef, type Filters } from "./filters.js";
@@ -9,11 +13,17 @@ export interface FilterBrew {
   brewedAt: string;
   recipeName: string | null;
   brewerName: string | null;
+  /** Bought ground, and its size (then there's no grinder). */
+  preGround?: boolean;
+  grindSize?: string | null;
+  grindTimeSec?: number | null;
   grinderName: string | null;
   grindSetting?: number | string | null;
   method: string | null;
   coffee: string | null;
   waterName?: string | null;
+  /** Coffee filters used (src/shared/coffeefilter.ts). */
+  filters?: FiltersUsed;
   rating: number | null;
   notes: string | null;
   doseG: number | null;
@@ -43,11 +53,12 @@ export interface FilterBag {
   components?: Component[] | null;
   tastingNotes?: string[];
 }
-export type BrewItem<T extends FilterBrew = FilterBrew> = T & { bag: FilterBag | null };
+export type BrewItem<T extends FilterBrew = FilterBrew> = T & { bag: FilterBag | null; itsMethod?: string | null };
 
 /** Pair each brew with its Stash bag (null if none, or the bag was deleted). */
-export function withBags<T extends FilterBrew>(brews: T[], bags: Map<number, FilterBag>): BrewItem<T>[] {
-  return brews.map((b) => ({ ...b, bag: b.inventoryId != null ? bags.get(b.inventoryId) ?? null : null }));
+/** `methodFor`: the brew's method, or its brewer's when none was saved. */
+export function withBags<T extends FilterBrew>(brews: T[], bags: Map<number, FilterBag>, methodFor?: (b: T) => string | null): BrewItem<T>[] {
+  return brews.map((b) => ({ ...b, itsMethod: methodFor?.(b) ?? b.method, bag: b.inventoryId != null ? bags.get(b.inventoryId) ?? null : null }));
 }
 
 const methodLabel = (m: string | null) => (m ? METHOD_LABELS[m as Method] ?? m : null);
@@ -67,9 +78,12 @@ export const BREW_FACETS: readonly FacetDef<BrewItem>[] = [
   { id: "recipe", label: "Recipe", get: (b) => b.recipeName },
   { id: "method", label: "Grind category", get: (b) => methodLabel(b.method) },
   { id: "brewer", label: "Brewer", get: (b) => b.brewerName },
-  { id: "grinder", label: "Grinder", get: (b) => b.grinderName },
+  { id: "grinder", label: "Grinder", get: groundWith },
+  // In words: pre-ground coffee, and what came out of a blade grinder.
+  { id: "grindSize", label: "Grind size", get: (b) => sizeLabel(b.grindSize) },
   { id: "water", label: "Water", get: (b) => b.waterName },
-  { id: "drink", label: "Drink", get: (b) => b.drink },
+  { id: "filter", label: "Coffee filter", get: (b) => filterNames(b.filters) },
+  { id: "drink", label: "Drink", get: (b) => drinkOrEspresso(b, b.itsMethod ?? b.method) },
   { id: "milk", label: "Milk", get: (b) => b.milkType },
   { id: "rating", label: "Rating", get: (b) => ratingValue(b.rating), order: "number" },
   { id: "tasted", label: "How it tasted", get: (b) => b.tasteTags ?? [] },
@@ -86,7 +100,7 @@ export function brewMatchesQuery(b: BrewItem, query: string): boolean {
   const hay = fold([
     ...BREW_FACETS.map((f) => f.get(b)).flat(), b.coffee, b.notes, ...(b.bag?.tastingNotes ?? []),
     decafWords(b.bag?.decaffeination), ...(b.bag?.components ?? []).map((part) => decafWords(part.decaffeination)),
-    b.grindSetting != null ? String(b.grindSetting) : "", b.doseG != null ? `${b.doseG}g` : "", b.waterG != null ? `${b.waterG}g` : "",
+    preGroundWords(b), bladeWords(b), b.grindSetting != null ? String(b.grindSetting) : "", b.doseG != null ? `${b.doseG}g` : "", b.waterG != null ? `${b.waterG}g` : "",
     day, month,
   ].filter(Boolean).join(" \u0000 "));
   return words.every((w) => hay.includes(w));

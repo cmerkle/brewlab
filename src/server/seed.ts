@@ -1,15 +1,25 @@
 // Idempotent seed import: upsert by id. Safe to re-run.
+import { currencyCode, DEFAULT_CURRENCY } from "../shared/money.js";
+import { isGrindSize } from "../shared/grindsize.js";
 import { asksDrink, normalizeDrink, normalizeMilk } from "../shared/drinks.js";
 import { loadBrewVocab } from "./catalog.js";
+import { FilterSchema, firstError } from "./schemas.js";
 import { readElevation, strictElevation, tidyElevation } from "../shared/elevation.js";
 import { coffeeWithComponents, componentsProblem, tidyComponents } from "../shared/composition.js";
 import { householdSettings } from "./settings.js";
 import fs from "node:fs";
 import path from "node:path";
 import { type DB, nowIso, deriveStatus } from "./db.js";
-import { toGrindNumber } from "../shared/grind.js";
+import { AUTOMATIC_KINDS, fromThirds, toGrindNumber } from "../shared/grind.js";
 import { splitTags } from "../shared/stash.js";
-import { CATALOG_DIR, loadCatalog, catalogGear, catalogRecipe, gearFromCatalog, renderTemplate, rangeInfoFromCatalog, catalogWater, waterFromTemplate, type OwnedGear, type GearRangeInfo } from "./catalog.js";
+import { colorOf } from "../shared/coffeefilter.js";
+import { CATALOG_DIR, loadCatalog, catalogGear, catalogRecipe, gearFromCatalog, renderTemplate, rangeInfoFromCatalog, catalogWater, waterFromTemplate, loadFilterCatalog, filterFromCatalog, filterShapes, type OwnedGear, type GearRangeInfo } from "./catalog.js";
+
+/** A blade grinder's size and time on a seed recipe or brew (only when the file has them). */
+function seedBlade(x: { grindSize?: unknown; grindTimeSec?: unknown }) {
+  if (x.grindSize == null && x.grindTimeSec == null) return {};
+  return { grindSize: isGrindSize(x.grindSize) ? x.grindSize : null, grindTimeSec: typeof x.grindTimeSec === "number" && x.grindTimeSec >= 1 && x.grindTimeSec <= 600 ? Math.round(x.grindTimeSec) : null };
+}
 
 /** A seed recipe's or brew's drink and milk (only when the file has them), like the API: the list's spelling, none for a method that isn't a drink method. */
 function seedDrink(x: { drink?: unknown; milkG?: unknown; milkType?: unknown }, method: string | null) {
@@ -43,6 +53,7 @@ function readSeed<T>(file: string, dir = SEED_DIR): T | null {
 
 export interface SeedReport {
   water: number;
+  filters: number;
   gear: number;
   starterRecipes: number;
   recipes: number;
@@ -75,7 +86,7 @@ function seedComponents(input: unknown, unread: string[] = []) {
 
 export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
   const t = nowIso();
-  const report: SeedReport = { water: 0, gear: 0, starterRecipes: 0, recipes: 0, brews: 0, inventory: 0, editions: 0, picks: 0, tastings: 0, avoids: 0 };
+  const report: SeedReport = { water: 0, filters: 0, gear: 0, starterRecipes: 0, recipes: 0, brews: 0, inventory: 0, editions: 0, picks: 0, tastings: 0, avoids: 0 };
   // This instance's starting setup (seed-data/setup.json): library gear + recipe templates.
   // This install's own values for some gear, used instead of the library's (e.g. what a spec
   // requires): grindRanges apply only when the gear is first installed (later edits are kept);
@@ -88,7 +99,7 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
     for (const id of setup.gear ?? []) {
       const c = catalogGear(id);
       if (!c) throw new Error(`setup.json lists gear "${id}", which isn't in the gear library`);
-      const existing = db.prepare("SELECT createdAt, grindRanges, rangeInfo FROM gear_items WHERE id=?").get(id) as { createdAt: string; grindRanges: string | null; rangeInfo: string | null } | undefined;
+      const existing = db.prepare("SELECT createdAt, grindRanges, rangeInfo, filterFits FROM gear_items WHERE id=?").get(id) as { createdAt: string; grindRanges: string | null; rangeInfo: string | null; filterFits: string | null } | undefined;
       const row = gearFromCatalog(c);
       // Keep ranges the user has edited; otherwise take the library's. The install's own ranges
       // carry no library source.
@@ -97,6 +108,7 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
         ...row, units: setup.units?.[id] ?? row.units,
         grindRanges: existing?.grindRanges ?? (own ? JSON.stringify(own) : row.grindRanges),
         rangeInfo: existing ? existing.rangeInfo : own ? null : row.rangeInfo,
+        filterFits: existing?.filterFits ?? row.filterFits, // [] = cleared by the person
         builtin: 0, createdAt: existing?.createdAt ?? t, updatedAt: t,
       });
       report.gear++;
@@ -112,7 +124,7 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
       upsert(db, "recipes", {
         id: tpl.legacyId, name: r.name, brewerId: r.brewerId, brewerName: r.brewerName, method: r.method,
         coffee: null, doseG: r.doseG, waterG: r.waterG, tempC: r.tempC, grinderId: r.grinderId,
-        grinderName: r.grinderName, grindSetting: r.grindSetting, steps: JSON.stringify(r.steps),
+        grinderName: r.grinderName, grindSetting: r.grindSetting, grindSize: r.grindSize, steps: JSON.stringify(r.steps),
         notes: r.notes, favorite: 0, starter: 1, inventoryId: null, targetSec: r.targetSec, createdAt: existing?.createdAt ?? t, updatedAt: t,
       });
       report.starterRecipes++;
@@ -141,6 +153,22 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
       });
       report.water++;
     }
+    // Coffee filters (filters.json): { filters: [{ id, library: "<catalog/filters id>", size } | { id, name, material, fits, … }] }
+    for (const x of readSeed<{ filters: any[] }>("filters.json", dir)?.filters ?? []) {
+      const line = x.library ? loadFilterCatalog().filters.find((f) => f.id === x.library) : null, size = line?.sizes.find((s) => s.label === x.size);
+      if (x.library && !size) throw new Error(`filters.json lists "${x.library}" in size "${x.size ?? ""}", which isn't in the filter library`);
+      const p = line ? null : FilterSchema.safeParse(x);
+      if (p && !p.success) throw new Error(`filters.json: ${firstError(p.error)}`);
+      const odd = p?.data?.fits.find((f) => !filterShapes().some((s) => s.id === f));
+      if (odd) throw new Error(`filters.json: unknown filter shape "${odd}"`);
+      const v = line && size ? { ...filterFromCatalog(line, size), ...(x.name ? { name: x.name } : {}) } : { ...p!.data!, fits: JSON.stringify(p!.data!.fits) };
+      upsert(db, "coffee_filters", {
+        id: x.id, name: v.name, brand: v.brand ?? null, material: v.material, color: colorOf(v), size: v.size ?? null, fits: v.fits, packSize: v.packSize ?? null,
+        notes: v.notes ?? null, source: v.source ?? null, catalogId: line?.id ?? null, catalogSize: size?.label ?? null, catalogVersion: line?.version ?? null,
+        createdAt: x.createdAt ?? t, updatedAt: x.updatedAt ?? t,
+      });
+      report.filters++;
+    }
     const waterName = (id: unknown) => (id == null ? null : ((db.prepare("SELECT name FROM water_recipes WHERE id=?").get(id) as { name: string } | undefined)?.name ?? null));
 
     // Inventory first so recipe/brew links resolve.
@@ -159,6 +187,7 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
         roastLevel: i.roastLevel ?? null, roastDate: i.roastDate ?? null, purchaseDate: i.purchaseDate ?? null,
         openedDate: i.openedDate ?? null, finishedDate: i.finishedDate ?? null, amountG: i.amountG ?? null,
         tastingNotes: JSON.stringify(Array.isArray(i.tastingNotes) ? i.tastingNotes : splitTags(i.tastingNotes)),
+        preGround: i.preGround ? 1 : 0, grindSize: i.preGround && isGrindSize(i.grindSize) ? i.grindSize : null,
         price: i.price ?? null, url: i.url ?? null, rating: i.rating ?? null, notes: [i.notes, ...unread].filter(Boolean).join("\n") || null,
         source: i.source ?? "manual", status: deriveStatus(i), createdAt: i.createdAt ?? t, updatedAt: i.updatedAt ?? t,
       });
@@ -171,7 +200,7 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
         id: r.id, name: r.name, brewerId: r.brewerId ?? null, brewerName: gearName.get(r.brewerId) ?? r.brewerName ?? null,
         method: r.method ?? brewerMethod.get(r.brewerId) ?? null,
         coffee: r.coffee ?? null, doseG: r.doseG, waterG: r.waterG, tempC: r.tempC ?? null, grinderId: r.grinderId ?? null,
-        grinderName: gearName.get(r.grinderId) ?? r.grinderName ?? null, grindSetting: r.grindSetting ?? null, grindSecondary: r.grindSecondary ?? null,
+        grinderName: gearName.get(r.grinderId) ?? r.grinderName ?? null, grindSetting: r.grindSetting ?? null, grindSecondary: r.grindSecondary ?? null, ...seedBlade(r),
         steps: JSON.stringify(r.steps ?? []), notes: r.notes ?? null, favorite: r.favorite ? 1 : 0, starter: 0,
         inventoryId: r.inventoryId ?? null, waterId: r.waterId ?? null, waterName: waterName(r.waterId) ?? r.waterName ?? null,
         createdAt: r.createdAt ?? t, updatedAt: r.updatedAt ?? t,
@@ -187,7 +216,7 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
         brewerName: gearName.get(x.brewerId) ?? x.brewerName ?? null, method: x.method ?? brewerMethod.get(x.brewerId) ?? null,
         coffee: x.coffee ?? null, doseG: x.doseG ?? null, waterG: x.waterG ?? null, tempC: x.tempC ?? null,
         grinderId: x.grinderId ?? null, grinderName: gearName.get(x.grinderId) ?? x.grinderName ?? null,
-        grindSetting: x.grindSetting ?? null, grindSecondary: x.grindSecondary ?? null, steps: x.steps ? JSON.stringify(x.steps) : null,
+        grindSetting: x.grindSetting ?? null, grindSecondary: x.grindSecondary ?? null, ...seedBlade(x), steps: x.steps ? JSON.stringify(x.steps) : null,
         inventoryId: x.inventoryId ?? null, rating: x.rating ?? null, notes: x.notes ?? null,
         totalTimeSec: x.totalTimeSec ?? null, brewedAt: x.brewedAt ?? t,
         waterId: x.waterId ?? null, waterName: waterName(x.waterId) ?? x.waterName ?? null,
@@ -208,7 +237,9 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
             id: p.id, editionId: e.id, rank: p.rank ?? null, kind: p.kind ?? "pick", name: p.name, roaster: p.roaster ?? null,
             origin: p.origin ?? null, processMethod: p.processMethod ?? null, decaffeination: p.decaffeination ?? null, tastingNotes: p.tastingNotes ?? null,
             roastLevel: p.roastLevel ?? null, species: p.species ?? null, variety: p.variety ?? null, producer: p.producer ?? null,
-            ...tidyElevation(p.elevationLow, p.elevationHigh), components: j(p.components), priceAmount: p.priceAmount ?? null, priceText: p.priceText ?? null,
+            ...tidyElevation(p.elevationLow, p.elevationHigh), components: j(p.components), priceAmount: p.priceAmount ?? null,
+            // Seed files from before prices had a currency were in USD.
+            priceCurrency: p.priceAmount == null ? null : currencyCode(p.priceCurrency) ?? DEFAULT_CURRENCY, priceText: p.priceText ?? null,
             url: p.url ?? null, whyFit: p.whyFit ?? null, brewTip: p.brewTip ?? null, funkRisk: p.funkRisk ?? null,
             status: p.status ?? "new", inventoryState: p.inventoryState ?? "not_added",
           });
@@ -236,6 +267,8 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
     db.prepare("INSERT INTO meta (key, value) VALUES ('seededAt', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(t);
   })();
   normalizeGrindSettings(db);
+  dropThirdsNotation(db);
+  fillGearAutomatic(db);
   return report;
 }
 
@@ -243,7 +276,7 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
 /** The gear one person can brew with (all of it while gear is shared). The seed's is the admin's. */
 export function ownedGear(db: DB, uid = 1): OwnedGear[] {
   const own = householdSettings(db).sharing.gear ? "" : " WHERE ownerId=?";
-  return (db.prepare(`SELECT id, catalogId, name, type, category, units, grindRanges FROM gear_items${own}`).all(...(own ? [uid] : [])) as any[]).map((g) => ({
+  return (db.prepare(`SELECT id, catalogId, name, type, category, units, grindRanges, profiles FROM gear_items${own}`).all(...(own ? [uid] : [])) as any[]).map((g) => ({
     ...g,
     grindRanges: g.grindRanges ? JSON.parse(g.grindRanges) : null,
   }));
@@ -297,6 +330,7 @@ export function counts(db: DB) {
     avoids: c("SELECT COUNT(*) n FROM avoids"),
     gear: c("SELECT COUNT(*) n FROM gear_items"),
     water: c("SELECT COUNT(*) n FROM water_recipes"),
+    filters: c("SELECT COUNT(*) n FROM coffee_filters"),
   };
 }
 
@@ -334,6 +368,48 @@ export function normalizeGrindSettings(db: DB): number {
   return changed;
 }
 
+/**
+ * Until 0.26 a dial in thirds was saved "5.1" for 5⅓ and "5.2" for 5⅔ (`grindRanges.notation: "thirds"`). The notation is gone: its recipes,
+ * brews, suggestions and burr contact become the numbers they meant, once, as the grinder loses the mark. Any other number stays as it is.
+ * Before `syncGearWithLibrary`, which would replace the mark with the library's ranges.
+ */
+export function dropThirdsNotation(db: DB): string[] {
+  const out: string[] = [];
+  db.transaction(() => {
+    for (const g of db.prepare("SELECT id, grindRanges FROM gear_items WHERE grindRanges LIKE '%\"notation\"%'").all() as { id: string; grindRanges: string }[]) {
+      const { notation, ...ranges } = JSON.parse(g.grindRanges);
+      if (notation === "thirds") {
+        ranges.step = 1 / 3;
+        if (typeof ranges.contactDial === "number") ranges.contactDial = fromThirds(ranges.contactDial);
+        if (typeof ranges.scale === "string") ranges.scale = ranges.scale.replace(" (5.1 = 5⅓, 5.2 = 5⅔)", "");
+        for (const table of ["recipes", "brews"] as const) {
+          const upd = db.prepare(`UPDATE ${table} SET grindSetting=? WHERE id=?`);
+          for (const r of db.prepare(`SELECT id, grindSetting FROM ${table} WHERE grinderId=? AND grindSetting IS NOT NULL`).all(g.id) as { id: number; grindSetting: string }[]) {
+            const n = Number(r.grindSetting);
+            if (Number.isFinite(n) && fromThirds(n) !== n) upd.run(fromThirds(n), r.id);
+          }
+        }
+        // What a CoffeeJSON recipe was opened with, or its grind would look changed since.
+        for (const r of db.prepare("SELECT id, coffeejson FROM recipes WHERE coffeejson IS NOT NULL AND json_valid(coffeejson)").all() as { id: number; coffeejson: string }[]) {
+          const cj = JSON.parse(r.coffeejson);
+          if (cj?.base?.grinder !== g.id || typeof cj.base.grindSetting !== "number") continue;
+          cj.base.grindSetting = fromThirds(cj.base.grindSetting);
+          db.prepare("UPDATE recipes SET coffeejson=? WHERE id=?").run(JSON.stringify(cj), r.id);
+        }
+        for (const r of db.prepare("SELECT brewId, userId, advice FROM brew_suggestions WHERE json_valid(advice)").all() as { brewId: number; userId: number; advice: string }[]) {
+          const advice = JSON.parse(r.advice);
+          let edited = false;
+          for (const c of advice?.changes ?? []) if (c?.kind === "grind" && c.grinderId === g.id) for (const k of ["from", "to"]) if (typeof c[k] === "number") { c[k] = fromThirds(c[k]); edited = true; }
+          if (edited) db.prepare("UPDATE brew_suggestions SET advice=? WHERE brewId=? AND userId=?").run(JSON.stringify(advice), r.brewId, r.userId);
+        }
+        out.push(g.id);
+      }
+      db.prepare("UPDATE gear_items SET grindRanges=? WHERE id=?").run(JSON.stringify(ranges), g.id);
+    }
+  })();
+  return out;
+}
+
 /** Convert known legacy catalog units and every linked numeric setting in one transaction. */
 export function migrateGrindUnits(db: DB, manual?: { id: string; from: string; factor: number }): string[] {
   const file = path.join(CATALOG_DIR, "grind-unit-migrations.json");
@@ -350,7 +426,6 @@ export function migrateGrindUnits(db: DB, manual?: { id: string; from: string; f
     if (!m || !lib || lib.units !== "clicks" || (row.units ?? "") !== m.from || (!manual && (row.catalogVersion ?? 0) >= lib.version) || !row.grindRanges) continue;
     try { const migrated = db.transaction(() => {
       const ranges = JSON.parse(row.grindRanges) as GrindRanges;
-      if (ranges.notation === "thirds") return false;
       const defaultStep = !manual && "defaultStepFrom" in m && ranges.step === m.defaultStepFrom;
       for (const key of ["min", "max", "safeMin", "safeMax", "step", "contactDial"] as const) if (typeof ranges[key] === "number") ranges[key] = scale(ranges[key]!, m.factor);
       if (defaultStep && "defaultStepTo" in m && typeof m.defaultStepTo === "number") ranges.step = m.defaultStepTo;
@@ -458,7 +533,7 @@ export function syncGearWithLibrary(db: DB): { updated: string[]; merged: string
       const newer = (r.catalogVersion ?? 0) < c.version;
       if (newer && untouched) {
         // Personal adjustment calibration is independent of the library's brewing ranges.
-        const calibrated = { ...lib, ...(mine?.adjustmentSpans ? { adjustmentSpans: mine.adjustmentSpans } : {}), ...(mine?.direction ? { direction: mine.direction } : {}), ...(mine?.safeMin != null ? { safeMin: mine.safeMin } : {}), ...(mine?.safeMax != null ? { safeMax: mine.safeMax } : {}), ...(mine?.secondaryLabel !== undefined ? { secondaryLabel: mine.secondaryLabel } : {}), ...(mine?.contactDial !== undefined ? { contactDial: mine.contactDial } : {}) };
+        const calibrated = { ...lib, ...(mine?.adjustmentSpans ? { adjustmentSpans: mine.adjustmentSpans } : {}), ...(mine?.direction ? { direction: mine.direction } : {}), ...(mine?.safeMin != null ? { safeMin: mine.safeMin } : {}), ...(mine?.safeMax != null ? { safeMax: mine.safeMax } : {}), ...(mine?.secondaryLabel !== undefined ? { secondaryLabel: mine.secondaryLabel } : {}), ...(mine?.contactDial !== undefined ? { contactDial: mine.contactDial } : {}), ...(mine?.stepless !== undefined ? { stepless: mine.stepless } : {}) };
         upd.run(JSON.stringify(calibrated), JSON.stringify(rangeInfoFromCatalog(c)), c.version, t, r.id);
         out.updated.push(r.id);
       } else if (newer) {
@@ -470,7 +545,7 @@ export function syncGearWithLibrary(db: DB): { updated: string[]; merged: string
         const libEst = c.rangeInfo?.estimated ?? [];
         const next: GearRangeInfo = { ...(info ?? {}), estimated: [...new Set([...(info?.estimated ?? []), ...add.filter((m) => libEst.includes(m))])] };
         if (add.length) next.note = [info?.note, `Added from the gear library (v${c.version}): ${add.join(", ")}.`].filter(Boolean).join(" ");
-        upd.run(JSON.stringify({ ...mine, safeMin: mine!.safeMin ?? lib.safeMin, safeMax: mine!.safeMax ?? lib.safeMax, secondaryLabel: mine!.secondaryLabel ?? lib.secondaryLabel, ...(mine!.contactDial === undefined && lib.contactDial != null ? { contactDial: lib.contactDial } : {}), methods, ...(unsupported.length ? { unsupported } : {}) }), JSON.stringify(next), c.version, t, r.id);
+        upd.run(JSON.stringify({ ...mine, safeMin: mine!.safeMin ?? lib.safeMin, safeMax: mine!.safeMax ?? lib.safeMax, secondaryLabel: mine!.secondaryLabel ?? lib.secondaryLabel, ...(mine!.contactDial === undefined && lib.contactDial != null ? { contactDial: lib.contactDial } : {}), ...(mine!.stepless === undefined && lib.stepless ? { stepless: true } : {}), methods, ...(unsupported.length ? { unsupported } : {}) }), JSON.stringify(next), c.version, t, r.id);
         if (add.length) out.merged.push(`${r.id} (+${add.join(", ")})`);
       } else if (mine && mine.contactDial === undefined && lib.contactDial != null) {
         // The burr contact point arrived in the library after this grinder was installed. It's filled in on edited copies too:
@@ -492,6 +567,61 @@ export function syncGearWithLibrary(db: DB): { updated: string[]; merged: string
  * espresso-capable (and with no espresso range) gets espresso in grindRanges.unsupported. Runs at
  * startup after syncGearWithLibrary; clears the old column so it runs once per row.
  */
+/**
+ * Brewers from before gear said which brew by themselves (`automatic` NULL: an older install, export or seed): the library's value,
+ * else by kind (a drip coffee maker does). Only fills NULLs, so a choice made in the gear editor stays.
+ */
+export function fillGearAutomatic(db: DB): string[] {
+  const out: string[] = [];
+  for (const g of db.prepare("SELECT id, catalogId, category FROM gear_items WHERE type='brewer' AND automatic IS NULL").all() as { id: string; catalogId: string | null; category: string | null }[]) {
+    const lib = g.catalogId ? catalogGear(g.catalogId) : null;
+    const on = lib ? lib.automatic === true : AUTOMATIC_KINDS.includes(g.category ?? "");
+    db.prepare("UPDATE gear_items SET automatic=? WHERE id=?").run(on ? 1 : 0, g.id);
+    if (on) out.push(g.id);
+  }
+  return out;
+}
+
+/**
+ * Brewers installed from the library before it said which take brew profiles (gear.profiles) get the library's
+ * value — once (meta.gearProfilesFilled), so choosing "none" in the gear editor afterwards sticks. A restore
+ * (`restored`) fills only `only`: the brewers whose exported row had no `profiles` at all (an export from before
+ * it); a row that says `profiles: null` is someone's "none" and stays none.
+ */
+export function fillGearProfiles(db: DB, restored = false, only?: Set<string>): string[] {
+  if (!restored && db.prepare("SELECT 1 FROM meta WHERE key='gearProfilesFilled'").get()) return [];
+  if (restored && only && !only.size) return [];
+  const out: string[] = [];
+  db.transaction(() => {
+    for (const g of db.prepare("SELECT id, catalogId FROM gear_items WHERE type='brewer' AND catalogId IS NOT NULL AND profiles IS NULL").all() as { id: string; catalogId: string }[]) {
+      if (only && !only.has(g.id)) continue;
+      const p = catalogGear(g.catalogId)?.profiles;
+      if (!p) continue;
+      db.prepare("UPDATE gear_items SET profiles=? WHERE id=?").run(p, g.id);
+      out.push(g.id);
+    }
+    db.prepare("INSERT INTO meta (key, value) VALUES ('gearProfilesFilled', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(nowIso());
+  })();
+  return out;
+}
+
+/**
+ * Library brewers get the filter shapes the library says they take while they have none (NULL), so shapes added to the
+ * library later reach installed brewers too. Clearing them in the gear editor saves [], which stays.
+ */
+export function fillGearFilterFits(db: DB): string[] {
+  const out: string[] = [];
+  db.transaction(() => {
+    for (const g of db.prepare("SELECT id, catalogId FROM gear_items WHERE type='brewer' AND catalogId IS NOT NULL AND filterFits IS NULL").all() as { id: string; catalogId: string }[]) {
+      const v = catalogGear(g.catalogId)?.filterFits;
+      if (!v?.length) continue;
+      db.prepare("UPDATE gear_items SET filterFits=? WHERE id=?").run(JSON.stringify(v), g.id);
+      out.push(g.id);
+    }
+  })();
+  return out;
+}
+
 export function migrateEspressoCapable(db: DB): string[] {
   const rows = db.prepare("SELECT id, espressoCapable, grindRanges FROM gear_items WHERE espressoCapable IS NOT NULL").all() as { id: string; espressoCapable: number; grindRanges: string | null }[];
   const changed: string[] = [];

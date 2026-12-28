@@ -68,10 +68,10 @@ try {
 
   await step("weighting: Each coffee changes the averages' wording", async () => {
     await page.getByTestId("taste-weight-coffee").click();
-    await page.getByTestId("taste-mix").filter({ hasText: "each coffee counts once" }).waitFor();
+    await page.locator('[data-testid="taste-weight-coffee"][aria-pressed="true"]').waitFor();
     assert.match(await page.getByTestId("taste-profile").textContent(), /each coffee counts once/);
     await page.getByTestId("taste-weight-brew").click();
-    await page.getByTestId("taste-mix").filter({ hasText: "each cup counts" }).waitFor();
+    await page.locator('[data-testid="taste-weight-brew"][aria-pressed="true"]').waitFor();
   });
 
   await step("filters: shared by Taste and Brewing, and the rest of Insights ignores them", async () => {
@@ -161,6 +161,9 @@ try {
     await page.waitForFunction(() => /^#\/brew\/log\/brew-\d+$/.test(location.hash));
     await page.goBack();
     await page.waitForFunction(() => location.hash === "#/brew/insights/taste");
+    await page.getByTestId("taste-drill").waitFor(); // the list it was opened from
+    await page.goBack();
+    await page.getByTestId("taste-drill").waitFor({ state: "detached" });
     await page.getByTestId("taste-section").waitFor();
   });
 

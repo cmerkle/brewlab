@@ -93,6 +93,18 @@ try {
   await page.getByTestId("timer-target").getByText("Target 3:15").waitFor();
   await page.getByRole("button", { name: "Start timer" }).click();
   await page.getByTestId("timer-target").getByText("Target 3:15").waitFor();
+  // Past the target its time changes every second; a screen reader hears that it's past once.
+  assert.equal(await page.getByTestId("timer-target-said").textContent(), "");
+  const heard = await page.evaluate(() => new Promise((done) => {
+    const el = document.querySelector('[data-testid="timer-target-said"]'), out = [], real = Date.now, t0 = real();
+    new MutationObserver(() => out.push(el.textContent)).observe(el, { childList: true, characterData: true, subtree: true });
+    Date.now = () => real() + 194_000;
+    setTimeout(() => { Date.now = () => real() + 230_000; }, 1200);
+    setTimeout(() => { const seen = document.querySelector('[data-testid="timer-target"]').textContent; Date.now = real; done({ out: [...out], seen, ms: real() - t0 }); }, 4500);
+  }));
+  assert.deepEqual(heard.out, ["On target (3:15)", "Past the target (3:15)"]);
+  assert.match(heard.seen, /by \d+ s$/);
+  await page.getByTestId("timer-target").getByText("Target 3:15").waitFor();
   await page.getByRole("button", { name: "Finish" }).click();
   await page.locator("#lg-time").fill("230");
   await page.getByTestId("lg-target").getByText("2:30: 45 s short of 3:15").waitFor();
@@ -114,7 +126,7 @@ try {
   });
 
   // A tighter margin (Settings → Brewing → Target time) makes the same brew over its target.
-  await page.goto(`${base}/#/more/settings/brewing`);
+  await page.goto(`${base}/#/more/settings/brewing-timer`);
   await page.getByTestId("target-margin-settings").waitFor();
   assert.equal(await page.locator("#target-margin").inputValue(), "10");
   const savedSetting = page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");

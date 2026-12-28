@@ -1,14 +1,16 @@
 // "What should I brew?" at the top of the Stash (rules in src/shared/brewnext.ts), and its Settings card.
+import { methodOf } from "../grindui";
+import { useBrewVocab } from "./Advice";
 import { useEffect, useMemo, useState } from "react";
 import type { Bag, Recipe } from "../api";
-import { CardHead, NumInput, useData, useVocab } from "../ui";
+import { Switch, CardHead, NumInput, useData, useVocab } from "../ui";
 import { effectiveWindow } from "../../shared/coffee";
 import { freshnessAge, type RestState } from "../../shared/stash";
 import { brewNext, stashLow } from "../../shared/brewnext";
 
 export function BrewNextCard({ onBrew, onChoose }: { onBrew: (bag: Bag, recipe: Recipe) => void; onChoose: (bag: Bag) => void }) {
-  const { bags, brews, recipes, settings } = useData();
-  const vocab = useVocab();
+  const { bags, brews, recipes, settings, gear } = useData();
+  const vocab = useVocab(), words = useBrewVocab();
   const [more, setMore] = useState(false);
   const { picks, low } = useMemo(() => {
     const now = new Date();
@@ -17,11 +19,11 @@ export function BrewNextCard({ onBrew, onChoose }: { onBrew: (bag: Bag, recipe: 
       const age = freshnessAge(b.roastDate, b.frozenPeriods, now);
       const day = age.effective == null ? null : Math.floor(age.effective);
       const rest: RestState | null = !w || day == null || day < 0 ? null : day < w.rest ? "resting" : day <= w.peakEnd ? "peak" : "past";
-      return { id: b.id, name: b.name, status: b.status, remainingG: b.remainingG, roastLevel: b.roastLevel, rest, frozen: age.frozen,
+      return { id: b.id, name: b.name, status: b.status, remainingG: b.remainingG, roastLevel: b.roastLevel, grindSize: b.preGround ? b.grindSize : null, rest, frozen: age.frozen,
         daysToPeakEnd: w && day != null ? w.peakEnd - day : null, daysToRest: w && day != null ? w.rest - day : null };
     });
-    return { picks: brewNext(next, brews, recipes), low: stashLow(bags, brews, settings.brewNext.lowDays, now) };
-  }, [bags, brews, recipes, vocab, settings]);
+    return { picks: brewNext(next, brews, recipes.map((r) => ({ ...r, method: methodOf(r, gear) })), 3, words), low: stashLow(bags, brews, settings.brewNext.lowDays, now) };
+  }, [bags, brews, recipes, vocab, settings, gear, words]);
   if (!settings.brewNext.enabled || (!picks.length && !low)) return null;
   const shown = more ? picks : picks.slice(0, 1);
   return (
@@ -40,7 +42,7 @@ export function BrewNextCard({ onBrew, onChoose }: { onBrew: (bag: Bag, recipe: 
                 {recipe && <span className="muted small">{recipe.name}{p.recipeWhy ? ` · ${p.recipeWhy}` : ""}</span>}
               </div>
               <div className="brew-next-go">
-                <button type="button" className="small-btn" onClick={() => (recipe ? onBrew(bag, recipe) : onChoose(bag))} aria-label={`Brew ${bag.name}${recipe ? ` with ${recipe.name}` : ""}`}>Brew</button>
+                <button type="button" className="primary small-btn" onClick={() => (recipe ? onBrew(bag, recipe) : onChoose(bag))} aria-label={`Brew ${bag.name}${recipe ? ` with ${recipe.name}` : ""}`}>Brew</button>
                 {recipe && <button type="button" className="link small" onClick={() => onChoose(bag)} aria-label={`Another recipe for ${bag.name}`}>Other recipe</button>}
               </div>
             </li>
@@ -58,14 +60,12 @@ export function BrewNextSettingsCard() {
   const [cups, setCups] = useState<number | null>(s.lowCups);
   const [days, setDays] = useState<number | null>(s.lowDays);
   useEffect(() => { setCups(s.lowCups); setDays(s.lowDays); }, [s.lowCups, s.lowDays]);
-  const save = (patch: Partial<typeof s>) => void act(() => saveSettings({ brewNext: { ...settings.brewNext, ...patch } }));
+  const save = (patch: Partial<typeof s>) => act(() => saveSettings({ brewNext: { ...settings.brewNext, ...patch } }));
   const ok = (n: number | null, max: number): n is number => n != null && Number.isInteger(n) && n >= 0 && n <= max;
   return (
     <section className="card stack" data-testid="brew-next-settings">
       <CardHead title="What should I brew?" info={<>A card at the top of the Stash that suggests a bag and one of your recipes for it, and says when your coffee is running low at the pace of your last four weeks.</>}>
-        <div className="seg big" role="group" aria-label="What should I brew card">
-          {[true, false].map((v) => <button key={String(v)} className={s.enabled === v ? "on" : ""} aria-pressed={s.enabled === v} onClick={() => save({ enabled: v })}>{v ? "On" : "Off"}</button>)}
-        </div>
+        <Switch aria-label="What should I brew card" checked={s.enabled} onChange={(v) => save({ enabled: v })} />
       </CardHead>
       <div className="pref-row"><label htmlFor="bn-cups">A bag is low from</label>
         <span className="row"><NumInput id="bn-cups" className="short" value={cups} min={0} max={100} decimals={0} onChange={(n) => { setCups(n); if (ok(n, 100) && n !== s.lowCups) save({ lowCups: n }); }} /><span className="muted">cups left</span></span></div>

@@ -1,6 +1,6 @@
 {
   "id": "timemore-sculptor-064s",
-  "version": 2,
+  "version": 3,
   "name": "Timemore Sculptor 064S",
   "brand": "Timemore",
   "type": "grinder",
@@ -15,6 +15,7 @@
     "min": 0,
     "max": 16,
     "step": 0.1,
+    "stepless": true,
     "methods": {
       "espresso": {
         "low": 0,

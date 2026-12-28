@@ -95,6 +95,19 @@ test("assistant respects household visibility and only proposes reviewed drafts"
   reply.recipeDraft = { ...reply.recipeDraft, method: "espresso", grindSetting: 5 };
   cleared = await member("POST", "/api/assistant", message);
   assert.equal(cleared.body.recipes[0].grindSetting, null); assert.match(notes(cleared.body), /can't grind/);
+  // For coffee bought ground: no grinder or setting. Naming a grinder for such a recipe makes it whole beans again.
+  const kept = reply.recipeDraft;
+  reply.recipeDraft = { ...kept, method: "pourover", preGround: true, grindSize: "medium" };
+  const forGround = (await member("POST", "/api/assistant", message)).body.recipes[0];
+  assert.deepEqual([forGround.preGround, forGround.grindSize, forGround.grinderId, forGround.grindSetting], [true, "medium", null, null]);
+  const groundRecipe = (await member("POST", "/api/recipes", { name: "Ground cone", method: "pourover", doseG: 18, waterG: 300, steps: [], preGround: true, grindSize: "fine" })).body;
+  const none = { ...kept, editId: groundRecipe.id, inventoryId: null, method: null, grinderId: null, grindSetting: null };
+  reply.recipeDraft = { ...none, grindSize: "coarse" };
+  assert.equal((await member("POST", "/api/assistant", message)).body.recipes[0].grindSize, "coarse", "its size alone can change");
+  reply.recipeDraft = { ...none, grinderId: ranged.id, grindSetting: 15 };
+  const whole = (await member("POST", "/api/assistant", message)).body.recipes[0];
+  assert.deepEqual([whole.preGround, whole.grinderId, whole.grindSetting], [false, ranged.id, 15]);
+  reply.recipeDraft = kept;
   reply.recipeDraft = { ...reply.recipeDraft, method: "pourover", grindSetting: 15 };
   assert.equal((await member("POST", "/api/assistant", message)).body.recipes[0].grindSetting, 15, "a grind inside the method's range is kept");
   reply = { answer: "Review the gear.", sources: [], draft: null, recipeDraft: null, bagDraft: null, gearDraft: { name: "Test mill", type: "grinder", brand: null, details: null, units: "clicks", burrs: null, defaultMethod: null } };
@@ -115,6 +128,17 @@ test("assistant respects household visibility and only proposes reviewed drafts"
   reply.gearDraft = { name: "Test mill", type: "grinder", brand: null, details: null, units: "clicks", burrs: null, defaultMethod: null };
   const both = (await member("POST", "/api/assistant", message)).body;
   assert.equal(both.bags.length + both.gear.length, 2, "several drafts can come in one reply");
+  // Gear stays what it is: an edit that would turn a grinder into a brewer keeps its other changes only.
+  const mill = (await member("POST", "/api/gear", { name: "Type mill", type: "grinder", units: "clicks" })).body;
+  reply.bagDraft = null;
+  const blankGear = { editId: mill.id, name: null, type: "brewer", brand: "Example", details: null, units: null, burrs: null, defaultMethod: null };
+  reply.gearDraft = blankGear;
+  const typed = (await member("POST", "/api/assistant", message)).body;
+  assert.deepEqual([typed.gear.length, typed.gear[0].type, typed.gear[0].brand], [1, null, "Example"]); assert.match(notes(typed), /stays a grinder/);
+  reply.gearDraft = { ...blankGear, brand: null };
+  assert.equal((await member("POST", "/api/assistant", message)).body.gear.length, 0, "nothing else to change: no draft");
+  assert.equal((await member("PUT", `/api/gear/${mill.id}`, { name: "Type mill", type: "brewer" })).status, 400);
+  assert.equal((await member("GET", "/api/gear")).body.find((g) => g.id === mill.id).type, "grinder");
   // Someone else's shared recipe can be read but not changed: an edit draft for it is left out.
   const theirs = (await admin("POST", "/api/recipes", { name: "Admin shared recipe", doseG: 15, waterG: 250, steps: [] })).body;
   assert.equal((await admin("PATCH", `/api/recipes/${theirs.id}/shared`, { shared: true })).status, 200);
@@ -128,4 +152,58 @@ test("assistant respects household visibility and only proposes reviewed drafts"
   assert.equal((await member("POST", "/api/assistant", { messages: [{ role: "assistant", text: "Hi" }] })).status, 400);
   await admin("PUT", "/api/settings", { sharing: { ...sharing, ai: false, stash: false, gear: false } });
   assert.equal((await member("POST", "/api/assistant", message)).status, 503, "members cannot use an unshared household provider");
+});
+
+test("assistant: Fellow Aiden profiles on recipe drafts (only for an Aiden, only within its limits)", async () => {
+  const msg = { messages: [{ role: "user", text: "Make me an Aiden recipe" }] };
+  const recipeKeys = { editId: null, brewerId: null, grinderId: null, inventoryId: null, method: null, roastLevel: null, doseG: null, waterG: null, tempC: null, grindSetting: null, notes: null, steps: [] };
+  const profile = { title: "Café Ñandú – batch", ratio: 16, bloomEnabled: true, bloomRatio: 2, bloomDuration: 45, bloomTemperature: 94,
+    ssPulsesEnabled: true, ssPulsesNumber: 3, ssPulsesInterval: 30, ssPulseTemperatures: [94],
+    batchPulsesEnabled: true, batchPulsesNumber: 2, batchPulsesInterval: 40, batchPulseTemperatures: [93, 92] };
+  // Without an Aiden the prompt says to leave it out.
+  reply = { answer: "Hi.", sources: [], draft: null, gearDraft: null, bagDraft: null, recipeDraft: null };
+  await admin("POST", "/api/assistant", msg);
+  assert.match(prompt, /Leave aidenProfile null/);
+  const aiden = (await admin("POST", "/api/gear/from-catalog", { catalogId: "fellow-aiden" })).body;
+  const v60 = (await admin("POST", "/api/gear", { name: "Plain dripper", type: "brewer", defaultMethod: "pourover" })).body;
+  await admin("POST", "/api/assistant", msg);
+  assert.match(prompt, /takesAidenProfiles/); assert.match(prompt, /ratio 1:14–20 in steps of 0\.5/); assert.match(prompt, /You cannot send it/);
+  assert.match(prompt, /"takesAidenProfiles":true/, "the snapshot marks the Aiden");
+
+  // Kept, tidied: the title made acceptable, the single-serve temperatures fitted to its 3 pulses.
+  reply.recipeDraft = { ...recipeKeys, name: "Aiden test", brewerId: aiden.id, method: "batch", doseG: 20, waterG: 320, tempC: 94, aidenProfile: profile };
+  let r = (await admin("POST", "/api/assistant", msg)).body;
+  const kept = r.recipes[0].aidenProfile;
+  assert.equal(kept.title, "Cafe Nandu - batch"); assert.deepEqual(kept.ssPulseTemperatures, [94, 94, 94]); assert.deepEqual(kept.batchPulseTemperatures, [93, 92]);
+  assert.equal(kept.profileType, 0);
+
+  // Outside the limits: left out with the reason; the recipe draft stays.
+  reply.recipeDraft = { ...reply.recipeDraft, aidenProfile: { ...profile, ratio: 25 } };
+  r = (await admin("POST", "/api/assistant", msg)).body;
+  assert.equal(r.recipes[0].aidenProfile, null); assert.match(notes(r), /Aiden settings were left out: Ratio must be 1:14/);
+  // On another brewer: left out.
+  reply.recipeDraft = { ...reply.recipeDraft, brewerId: v60.id, method: "pourover", aidenProfile: profile };
+  r = (await admin("POST", "/api/assistant", msg)).body;
+  assert.equal(r.recipes[0].aidenProfile, null); assert.match(notes(r), /only go with a recipe for a Fellow Aiden/);
+
+  // Gear drafts say whether a brewer brews by itself (null when it isn't said).
+  reply.recipeDraft = null;
+  reply.gearDraft = { name: "Office drip", type: "brewer", brand: null, details: null, units: null, burrs: null, defaultMethod: "batch", automatic: true };
+  assert.equal((await admin("POST", "/api/assistant", msg)).body.gear[0].automatic, true);
+  delete reply.gearDraft.automatic;
+  assert.equal((await admin("POST", "/api/assistant", msg)).body.gear[0].automatic, null);
+  reply.gearDraft = null;
+
+  // A profile for an existing recipe on the Aiden (editId only): kept; get_recipe shows the current profile without device ids.
+  const recipe = (await admin("POST", "/api/recipes", { name: "Aiden existing", brewerId: aiden.id, method: "batch", doseG: 20, waterG: 320, tempC: 94, steps: [] })).body;
+  reply.recipeDraft = { ...recipeKeys, editId: recipe.id, name: null, aidenProfile: profile };
+  r = (await admin("POST", "/api/assistant", msg)).body;
+  assert.equal(r.recipes[0].aidenProfile.title, "Cafe Nandu - batch", "the recipe's own brewer counts");
+  await admin("PUT", `/api/recipes/${recipe.id}/aiden`, { profile: kept });
+  db.prepare("UPDATE recipes SET aidenProfile=? WHERE id=?").run(JSON.stringify({ profile: kept, link: "https://brew.link/p/abc", deviceId: "dev-secret", deviceProfileId: "prof-secret" }), recipe.id);
+  const adminId = (await admin("GET", "/api/auth/me")).body.user.id;
+  const got = new ToolRunner(assistantContext(db, adminId, getSettings(db, adminId)).tools).run("get_recipe", { id: recipe.id });
+  assert.match(got, /"hasBrewLink":true/); assert.match(got, /"brewLinkOutOfDate":false/); assert.doesNotMatch(got, /dev-secret|prof-secret/);
+  await admin("POST", "/api/assistant", msg);
+  assert.match(prompt, /"name":"Aiden existing"[^}]*"aidenProfile":true/, "the snapshot says which recipes have one");
 });

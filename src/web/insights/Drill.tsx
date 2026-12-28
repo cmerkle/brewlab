@@ -15,6 +15,8 @@ export type Drill = {
   title: string; sub?: string; period?: string; noun?: "brew" | "cup"; testId?: string;
   cups?: Cup[]; bags?: InsightBag[]; uses?: InsightUse[]; coverage?: string; coffeeGrams?: boolean;
   caffeine?: boolean;
+  /** The cups in parts, each under its own heading (a filter's: by what it was used with); together they are `cups`. */
+  groups?: { label: string; cups: Cup[] }[];
   chart?: ReactNode; scales?: SliderDef[];
 };
 
@@ -32,9 +34,40 @@ export function afterDrill(close: () => void, open: () => void) {
   close();
 }
 
+/** The list a brew or bag was opened from, so Back brings it back: its number is on the page's history entry (a tab tapped again starts clean). */
+let left: { id: number; d: Drill } | null = null, lists = 0;
+export const drillLeft = (): Drill | null => (left && history.state?.brewlabDrill === left.id ? left.d : null);
+const leave = (d: Drill, open: () => void) => () => {
+  left = { id: ++lists, d };
+  history.replaceState({ ...history.state, brewlabDrill: left.id }, "");
+  open();
+};
+
 /** The cups behind a mark, newest first; each opens its brew. */
 export function DrillSheet({ d, onClose, onOpen }: { d: Drill; onClose: () => void; onOpen: (b: Brew) => void }) {
-  const list = [...(d.cups ?? [])].sort((a, b) => b.brewedAt.localeCompare(a.brewedAt));
+  const newest = (l: Cup[]) => [...l].sort((a, b) => b.brewedAt.localeCompare(a.brewedAt));
+  const list = newest(d.cups ?? []);
+  const rows = (cups: Cup[]) => (
+    <ul className="taste-cups">
+      {cups.map((b) => (
+        <li key={b.id}>
+          <button type="button" className="taste-cup" onClick={() => afterDrill(onClose, leave(d, () => onOpen(b)))}>
+            <span>{b.bag?.name ?? b.coffee ?? "A coffee"}<span className="muted small">{fmtDate(b.brewedAt)}{b.recipeName ? ` · ${b.recipeName}` : ""}{d.coffeeGrams ? ` · ${gramsOf(b).toLocaleString(undefined, { maximumFractionDigits: 2 })} g of coffee` : ""}{d.caffeine ? ` · ${Math.round(caffeineShareMg(b))} mg estimated` : ""}</span>
+              {d.scales?.length ? (
+                <span className="taste-cup-scale" data-testid="drill-scale">
+                  <SliderDots values={b.sliders ?? undefined} defs={d.scales.filter((def) => def.id !== ROASTER_NOTE_SCALE.id)} />
+                  {d.scales.some((def) => def.id === ROASTER_NOTE_SCALE.id) && b.roasterNoteScore != null &&
+                    <span className="muted small">{ROASTER_NOTE_SCALE.label}: {Number(b.roasterNoteScore.toFixed(2))}/5</span>}
+                  {d.scales.filter((def) => T.answerOf(b, def.id) == null).map((def) => <span key={def.id} className="muted small">{def.label}: not answered</span>)}
+                </span>
+              ) : null}
+            </span>
+            <span className="taste-cup-rating">{b.rating != null ? `${fmtRating(b.rating)}★` : <span className="muted small">not rated</span>}</span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
   return (
     <FullScreen title={d.title} onClose={onClose}>
       <div className="stack" data-testid={d.testId ?? "taste-drill"}>
@@ -58,7 +91,7 @@ export function DrillSheet({ d, onClose, onOpen }: { d: Drill; onClose: () => vo
             <a className="taste-cup" href={`#/brew/stash/bag-${b.id}`} onClick={(e) => {
               if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
               e.preventDefault();
-              afterDrill(onClose, () => { location.hash = `#/brew/stash/bag-${b.id}`; });
+              afterDrill(onClose, leave(d, () => { location.hash = `#/brew/stash/bag-${b.id}`; }));
             }}>
               <span>{b.name}
                 {b.roaster && <span className="muted small">{b.roaster}</span>}
@@ -68,29 +101,22 @@ export function DrillSheet({ d, onClose, onOpen }: { d: Drill; onClose: () => vo
             </a>
           </li>)}
         </ul>}
-        <ul className="taste-cups">
-          {list.map((b) => (
-            <li key={b.id}>
-              <button type="button" className="taste-cup" onClick={() => afterDrill(onClose, () => onOpen(b))}>
-                <span>{b.bag?.name ?? b.coffee ?? "A coffee"}<span className="muted small">{fmtDate(b.brewedAt)}{b.recipeName ? ` · ${b.recipeName}` : ""}{d.coffeeGrams ? ` · ${gramsOf(b).toLocaleString(undefined, { maximumFractionDigits: 2 })} g of coffee` : ""}{d.caffeine ? ` · ${Math.round(caffeineShareMg(b))} mg estimated` : ""}</span>
-                  {d.scales?.length ? (
-                    <span className="taste-cup-scale" data-testid="drill-scale">
-                      <SliderDots values={b.sliders ?? undefined} defs={d.scales.filter((def) => def.id !== ROASTER_NOTE_SCALE.id)} />
-                      {d.scales.some((def) => def.id === ROASTER_NOTE_SCALE.id) && b.roasterNoteScore != null &&
-                        <span className="muted small">{ROASTER_NOTE_SCALE.label}: {Number(b.roasterNoteScore.toFixed(2))}/5</span>}
-                      {d.scales.filter((def) => T.answerOf(b, def.id) == null).map((def) => <span key={def.id} className="muted small">{def.label}: not answered</span>)}
-                    </span>
-                  ) : null}
-                </span>
-                <span className="taste-cup-rating">{b.rating != null ? `${fmtRating(b.rating)}★` : <span className="muted small">not rated</span>}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
+        {d.groups ? d.groups.map((g) => (
+          <section key={g.label} className="drill-group" data-testid="drill-group">
+            <h3>{g.label} <span className="muted">· {plural(g.cups.length, d.noun ?? "cup")}{averageOf(g.cups)}</span></h3>
+            {rows(newest(g.cups))}
+          </section>
+        )) : rows(list)}
       </div>
     </FullScreen>
   );
 }
+
+/** " · 4.2★ average" over a group's rated cups; nothing when none is. */
+const averageOf = (cups: Cup[]) => {
+  const rated = cups.filter((c) => c.rating != null);
+  return rated.length ? ` · ${(rated.reduce((a, c) => a + c.rating!, 0) / rated.length).toFixed(1)}★ average` : "";
+};
 
 /** A bag row's coffee line: a blend's components, else its origin, then process and roast. */
 const bagLine = (b: InsightBag) => [blendWords(b) ?? b.origin, b.processMethod, b.roastLevel].filter(Boolean).join(" · ");

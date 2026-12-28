@@ -1,11 +1,16 @@
 {
   "id": "breville-dual-boiler",
-  "version": 1,
+  "version": 2,
   "name": "Breville Dual Boiler",
   "brand": "Breville",
   "type": "brewer",
   "coffeejsonId": "breville-dual-boiler",
   "category": "espresso-machine",
   "details": "Dual-boiler espresso machine (Sage in the UK and Europe).",
-  "defaultMethod": "espresso"
+  "defaultMethod": "espresso",
+  "filterFits": [
+    {
+      "fit": "espresso-58"
+    }
+  ]
 }

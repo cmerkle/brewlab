@@ -1,3 +1,5 @@
+import type { GrindSize } from "../shared/grindsize";
+import type { AidenProfile, RecipeAiden } from "../shared/aiden";
 import type { RoasterNoteScore } from "../shared/roaster-notes";
 import type { Component } from "../shared/composition";
 import type { GearCare } from "../shared/care";
@@ -5,6 +7,7 @@ import type { Decaffeination } from "../shared/decaffeination";
 import type { Timeline as BrewTimeline } from "../shared/timeline";
 import type { GrindRanges, Method } from "../shared/grind";
 import type { Step } from "../shared/brew";
+import type { FilterColor, FilterFit, FilterMaterial, FilterShape, FiltersUsed } from "../shared/coffeefilter";
 import type { Hardness, VolumeUnit, WaterAdditive, WaterBase, WaterLine } from "../shared/water";
 import type { Advice, AdviceChange } from "../shared/suggest";
 
@@ -41,6 +44,19 @@ export interface WaterTemplate {
   hardness: Hardness;
 }
 export interface WaterCatalog { bases: WaterBase[]; additives: WaterAdditive[]; recipes: WaterTemplate[]; errors: string[] }
+
+/** A coffee filter in your gear; `fits` are shape ids (catalog/filter-fits.json). */
+export interface CoffeeFilter {
+  id: number; name: string; brand: string | null; material: FilterMaterial; color: FilterColor | null; size: string | null; fits: string[];
+  packSize: number | null; notes: string | null; source: string | null; catalogId: string | null; catalogSize: string | null;
+  /** How many are left, worked out from the brews since they were counted; null = not counted. */
+  left?: number | null;
+}
+export interface LibraryFilter {
+  id: string; name: string; brand: string; material: FilterMaterial; color?: FilterColor; details?: string; source: string;
+  sizes: { label: string; fits: string[]; packs?: number[]; source?: string }[];
+}
+export interface FilterCatalog { shapes: FilterShape[]; filters: LibraryFilter[]; errors: string[] }
 
 export class ApiError extends Error {
   constructor(message: string, public status: number, public body: any) {
@@ -119,6 +135,10 @@ export interface Gear {
   id: string;
   name: string;
   type: "grinder" | "brewer" | "other";
+  /** Brews by itself once started (a drip machine): no pour timer. */
+  automatic?: boolean | null;
+  /** Brewers that take brew profiles in a known format ("aiden" = Fellow Aiden). */
+  profiles?: string | null;
   brand: string | null;
   details: string | null;
   units: string | null;
@@ -126,6 +146,8 @@ export interface Gear {
   variants: string[] | null;
   grindRanges: GrindRanges | null;
   defaultMethod: Method | null;
+  /** The filter shapes a brewer takes (null = follow the library, [] = none said). */
+  filterFits?: FilterFit[] | null;
   /** The same model's id in CoffeeJSON's gear registry ("" = none, null = follow the library). */
   coffeejsonId?: string | null;
   /** This gear's own care: override and added reminders (src/shared/care.ts); null = follows Settings. */
@@ -163,6 +185,11 @@ export interface Recipe {
   /** What you set on the grinder, as a plain number (units come from the grinder). */
   grindSetting: number | null;
   grindSecondary?: string | null;
+  /** For coffee bought ground (no grinder; `grindSize` is its size); null = as its coffee is (`recipeGround`). */
+  preGround?: boolean | null;
+  /** On a blade grinder: how coarse, and how long it ran in seconds (src/shared/blade.ts). */
+  grindSize?: GrindSize | null;
+  grindTimeSec?: number | null;
   /** Espresso / moka: what it was made into and the milk in it (src/shared/drinks.ts). */
   drink?: string | null;
   milkG?: number | null;
@@ -175,6 +202,8 @@ export interface Recipe {
   /** Default water recipe (name kept if that water is deleted). */
   waterId: number | null;
   waterName: string | null;
+  /** Coffee filters: null = not recorded, [] = none. */
+  filters: FiltersUsed;
   /** The roast it was written for (a roast level label; null = the roast nudge's baseline). */
   roastLevel: string | null;
   /** When the whole brew should finish, in seconds. */
@@ -185,6 +214,10 @@ export interface Recipe {
   owner?: string | null;
   /** Shared with the household (when the admin allows sharing recipe by recipe). */
   shared?: boolean;
+  /** When it was last changed: sent back so a save never writes over someone else's change. */
+  updatedAt?: string;
+  /** Its Fellow Aiden profile and brew.link, when it has one (src/shared/aiden.ts). */
+  aidenProfile?: RecipeAiden | null;
 }
 
 export interface Brew {
@@ -207,6 +240,11 @@ export interface Brew {
   grinderId: string | null;
   grinderName: string | null;
   /** What you set on the grinder, as a plain number (units come from the grinder). */
+  /** Bought ground, and its size (then no grinder or setting), as the coffee was when it was brewed. */
+  preGround?: boolean;
+  grindSize?: GrindSize | null;
+  /** How long a blade grinder ran, in seconds. */
+  grindTimeSec?: number | null;
   grindSetting: number | null;
   grindSecondary?: string | null;
   /** Espresso / moka: what it was made into and the milk in it (src/shared/drinks.ts). */
@@ -224,14 +262,19 @@ export interface Brew {
   /** The water recipe this brew used (name kept if that water is deleted). */
   waterId: number | null;
   waterName: string | null;
+  /** Coffee filters: null = not recorded, [] = none. */
+  filters: FiltersUsed;
   /** Households: false = someone else's brew you drank (only your rating and notes are yours). */
   mine?: boolean;
   /** Who made it, when it isn't you. */
   brewedBy?: string | null;
   /** Who drank it ("Who drank this?"), the brewer first. */
-  drinkers?: { id: number; name: string; rating?: number | null; tasteTags?: string[]; /** false: the brewer (first) made it for the others. */ drank?: boolean }[];
+  drinkers?: { id: number; name: string; rating?: number | null; tasteTags?: string[]; /** false: the brewer (first) made it for the others. */ drank?: boolean; /** What they drank, in ml, when said. */ drankMl?: number | null }[];
   /** false: its brewer made it for the others in `drinkers` and didn't drink it. */
   brewerDrank?: boolean;
+  /** How much of the brew you said you drank, in ml (null = all of it, or an even share), and what that comes to (0–1). */
+  drankMl?: number | null;
+  drankShare?: number;
   /** Your share of its coffee (1 ÷ drinkers; 1 in the household's view) — Insights' grams. */
   share?: number;
   /** Taste sliders, 1–5 by slider id (yours, like tasteTags). */
@@ -246,6 +289,8 @@ export interface Brew {
   processTags: string[];
   /** When each step actually started, from the timer (null for brews logged by hand or before). */
   timeline: BrewTimeline | null;
+  /** The settings a Fellow Aiden ran, its ratio included (null: another brewer, or logged without them). */
+  aidenProgram?: AidenProfile | null;
 }
 export type { BrewTimeline };
 
@@ -261,6 +306,9 @@ export interface Bag {
   roaster: string | null;
   origin: string | null;
   processMethod: string | null;
+  /** Bought ground (else whole beans), and how coarsely. */
+  preGround?: boolean;
+  grindSize?: GrindSize | null;
   decaffeination?: Decaffeination | null;
   /** Free text: variety or cultivar, and the farm or person who grew it. */
   variety: string | null;
@@ -320,6 +368,7 @@ export interface Pick {
   tastingNotes: string | null;
   roastLevel: string | null;
   priceAmount: number | null;
+  priceCurrency: string | null;
   priceText: string | null;
   url: string | null;
   whyFit: string | null;

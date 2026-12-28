@@ -76,6 +76,28 @@ CREATE TABLE IF NOT EXISTS water_recipes (
   updatedAt TEXT NOT NULL
 );
 
+-- Coffee filters (Gear -> Filters). fits: JSON list of shape ids (catalog/filter-fits.json).
+CREATE TABLE IF NOT EXISTS coffee_filters (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  brand TEXT,
+  material TEXT NOT NULL DEFAULT 'paper',
+  color TEXT,
+  size TEXT,
+  fits TEXT NOT NULL DEFAULT '[]',
+  packSize INTEGER,
+  notes TEXT,
+  source TEXT,
+  catalogId TEXT,
+  catalogSize TEXT,
+  catalogVersion INTEGER,
+  stockCount INTEGER, -- how many there were at stockFrom; null = not counted
+  stockFrom TEXT,
+  ownerId INTEGER NOT NULL DEFAULT 1,
+  createdAt TEXT NOT NULL,
+  updatedAt TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS recipes (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL,
@@ -273,7 +295,7 @@ CREATE TABLE IF NOT EXISTS password_tokens (
 
 -- Each "Use coffee" (grams taken from a bag without logging a brew), dated, so Insights can count it as coffee
 -- used. The bag's remaining still comes from inventory_items.unloggedG; this is the dated record of the
--- taps only ("edit what's left" is a correction and isn't recorded). A deleted bag keeps its uses (name kept).
+-- taps only ("edit what's left" is a correction: bag_corrections). A deleted bag keeps its uses (name kept).
 CREATE TABLE IF NOT EXISTS coffee_uses (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   userId INTEGER NOT NULL DEFAULT 1,
@@ -283,6 +305,17 @@ CREATE TABLE IF NOT EXISTS coffee_uses (
   usedAt TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS coffee_uses_user ON coffee_uses(userId, usedAt);
+
+-- Each "edit what's left", dated, for the bag's Usage history: grams = how much less it left (negative = more).
+-- Never coffee used: Insights, metrics and the assistant's stats read coffee_uses only. Goes with its bag.
+CREATE TABLE IF NOT EXISTS bag_corrections (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  userId INTEGER NOT NULL DEFAULT 1,
+  inventoryId INTEGER NOT NULL REFERENCES inventory_items(id) ON DELETE CASCADE,
+  grams REAL NOT NULL,
+  correctedAt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS bag_corrections_bag ON bag_corrections(inventoryId);
 
 -- "Use coffee" requests already applied, by the client's operation id, so a retry or a second tap
 -- doesn't take the grams twice. Old rows are pruned (a day is plenty for a retry).
@@ -349,10 +382,10 @@ CREATE TABLE IF NOT EXISTS discover_state (
 `;
 
 /** Tables the household can share (each row has an ownerId: who added it). */
-export const SHARED_TABLES = ["gear_items", "inventory_items", "water_recipes"] as const;
+export const SHARED_TABLES = ["gear_items", "inventory_items", "water_recipes", "coffee_filters"] as const;
 
 /** Tables whose rows belong to one person (userId; rows from before households are user 1's). */
-export const PERSONAL_TABLES = ["recipes", "brews", "board_editions", "picks", "tastings", "avoids", "refresh_candidates", "coffee_uses"] as const;
+export const PERSONAL_TABLES = ["recipes", "brews", "board_editions", "picks", "tastings", "avoids", "refresh_candidates", "coffee_uses", "bag_corrections"] as const;
 
 export function openDb(file = DB_PATH): DB {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -399,6 +432,7 @@ function migrate(db: DB) {
   // Water recipes: a recipe's default water and the water a brew used (name kept if the water is deleted).
   // Coffee used without a logged brew (set via "edit what's left"); remaining = size − brews − this.
   if (!has("inventory_items", "tastingNotes")) db.exec("ALTER TABLE inventory_items ADD COLUMN tastingNotes TEXT NOT NULL DEFAULT '[]'"); // JSON tags
+  if (!has("coffee_filters", "stockCount")) db.exec("ALTER TABLE coffee_filters ADD COLUMN stockCount INTEGER; ALTER TABLE coffee_filters ADD COLUMN stockFrom TEXT");
   if (!has("inventory_items", "unloggedG")) db.exec("ALTER TABLE inventory_items ADD COLUMN unloggedG REAL NOT NULL DEFAULT 0");
   if (!has("inventory_items", "frozenPeriods")) db.exec("ALTER TABLE inventory_items ADD COLUMN frozenPeriods TEXT NOT NULL DEFAULT '[]'");
   if (!has("inventory_items", "restWindow")) db.exec("ALTER TABLE inventory_items ADD COLUMN restWindow TEXT");
@@ -413,11 +447,30 @@ function migrate(db: DB) {
   for (const c of ["species", "variety", "producer"]) if (!has("picks", c)) db.exec(`ALTER TABLE picks ADD COLUMN ${c} TEXT`);
   for (const c of ["elevationLow", "elevationHigh"]) if (!has("picks", c)) db.exec(`ALTER TABLE picks ADD COLUMN ${c} REAL`);
   // …and a blend's components (JSON, like inventory_items.components).
+  // Coffee bought ready ground, and how coarse (src/shared/grindsize.ts). A brew keeps both as they were when it was made.
+  for (const t of ["inventory_items", "brews"]) {
+    if (!has(t, "preGround")) db.exec(`ALTER TABLE ${t} ADD COLUMN preGround INTEGER NOT NULL DEFAULT 0`);
+    if (!has(t, "grindSize")) db.exec(`ALTER TABLE ${t} ADD COLUMN grindSize TEXT`);
+  }
+  // A blade grinder's grind: a size and how long it ran, in place of a dial setting (src/shared/blade.ts). Brews have the size above.
+  if (!has("recipes", "grindSize")) db.exec("ALTER TABLE recipes ADD COLUMN grindSize TEXT");
+  // A recipe for coffee bought ground (its size above): 1, or 0 for whole beans; null = as its coffee is.
+  if (!has("recipes", "preGround")) db.exec("ALTER TABLE recipes ADD COLUMN preGround INTEGER");
+  for (const t of ["recipes", "brews"]) if (!has(t, "grindTimeSec")) db.exec(`ALTER TABLE ${t} ADD COLUMN grindTimeSec INTEGER`);
   if (!has("picks", "components")) db.exec("ALTER TABLE picks ADD COLUMN components TEXT");
+  // A pick's price is in the roaster's currency; every one from before was USD.
+  if (!has("picks", "priceCurrency")) { db.exec("ALTER TABLE picks ADD COLUMN priceCurrency TEXT"); db.exec("UPDATE picks SET priceCurrency='USD' WHERE priceAmount IS NOT NULL"); db.exec("UPDATE refresh_candidates SET data=json_set(data,'$.priceCurrency','USD') WHERE json_valid(data) AND json_extract(data,'$.priceAmount') IS NOT NULL"); }
   if (!has("picks", "decaffeination")) db.exec("ALTER TABLE picks ADD COLUMN decaffeination TEXT");
   if (!has("water_recipes", "concentrate")) db.exec("ALTER TABLE water_recipes ADD COLUMN concentrate INTEGER NOT NULL DEFAULT 0");
   // The roast a recipe was written for (a roast level label, like bags) — Brew setup's roast grind nudge.
   if (!has("recipes", "roastLevel")) db.exec("ALTER TABLE recipes ADD COLUMN roastLevel TEXT");
+  // Brewers that take brew profiles (gear.profiles: "aiden" = Fellow Aiden), and a recipe's Aiden profile + brew.link (JSON).
+  if (!has("gear_items", "profiles")) db.exec("ALTER TABLE gear_items ADD COLUMN profiles TEXT");
+  // Brewers that brew by themselves once started (1 / 0; NULL = not known yet, filled by fillGearAutomatic).
+  if (!has("gear_items", "automatic")) db.exec("ALTER TABLE gear_items ADD COLUMN automatic INTEGER");
+  // The filter shapes a brewer takes (JSON; NULL = follow the library, filled by fillGearFilterFits; [] = none said).
+  if (!has("gear_items", "filterFits")) db.exec("ALTER TABLE gear_items ADD COLUMN filterFits TEXT");
+  if (!has("recipes", "aidenProfile")) db.exec("ALTER TABLE recipes ADD COLUMN aidenProfile TEXT");
   // Target time: when the brew should finish, in seconds; a brew keeps the target it was brewed to.
   for (const t of ["recipes", "brews"]) if (!has(t, "targetSec")) db.exec(`ALTER TABLE ${t} ADD COLUMN targetSec INTEGER`);
   // Households: personal rows carry their owner; older rows are user 1's (the admin).
@@ -458,12 +511,16 @@ function migrate(db: DB) {
   if (!has("brews", "processTags")) db.exec("ALTER TABLE brews ADD COLUMN processTags TEXT NOT NULL DEFAULT '[]'");
   if (!has("brews", "caffeineCoffee")) db.exec("ALTER TABLE brews ADD COLUMN caffeineCoffee TEXT");
   if (!has("brews", "photos")) db.exec("ALTER TABLE brews ADD COLUMN photos TEXT NOT NULL DEFAULT '[]'");
+  // The settings a Fellow Aiden ran for a brew (JSON AidenProfile, nothing about the machine or account), for brewing it again as it was.
+  if (!has("brews", "aidenProgram")) db.exec("ALTER TABLE brews ADD COLUMN aidenProgram TEXT");
   if (!has("brews", "timeline")) db.exec("ALTER TABLE brews ADD COLUMN timeline TEXT");
   if (!has("brew_drinkers", "tasteTags")) db.exec("ALTER TABLE brew_drinkers ADD COLUMN tasteTags TEXT NOT NULL DEFAULT '[]'");
   // Taste sliders (catalog/brew-vocab.json "sliders"): { acidity: 3, … }, 1–5, each drinker's own like tasteTags.
   if (!has("brews", "sliders")) db.exec("ALTER TABLE brews ADD COLUMN sliders TEXT NOT NULL DEFAULT '{}'");
   // 0 = the brewer made it for others and didn't drink it (no rating of theirs; their share of the coffee is 0).
   if (!has("brews", "brewerDrank")) db.exec("ALTER TABLE brews ADD COLUMN brewerDrank INTEGER NOT NULL DEFAULT 1");
+  // How much of the brew this person drank, in ml (NULL = all of it, or an even share). Only their caffeine counts it.
+  for (const t of ["brews", "brew_drinkers"]) if (!has(t, "drankMl")) db.exec(`ALTER TABLE ${t} ADD COLUMN drankMl REAL`);
   if (!has("brew_drinkers", "sliders")) db.exec("ALTER TABLE brew_drinkers ADD COLUMN sliders TEXT NOT NULL DEFAULT '{}'");
   // The coffee's advertised notes are saved with the brew. NULL marks a brew logged before this feature.
   // Whether the brew that applied a suggestion confirmed its technique ("I tried this technique").
@@ -476,6 +533,8 @@ function migrate(db: DB) {
   for (const t of ["recipes", "brews"]) {
     if (!has(t, "waterId")) db.exec(`ALTER TABLE ${t} ADD COLUMN waterId INTEGER REFERENCES water_recipes(id) ON DELETE SET NULL`);
     if (!has(t, "waterName")) db.exec(`ALTER TABLE ${t} ADD COLUMN waterName TEXT`);
+    // Coffee filters, JSON [{id, name, n, place}]: NULL = not recorded, [] = brewed without one.
+    if (!has(t, "filters")) db.exec(`ALTER TABLE ${t} ADD COLUMN filters TEXT`);
   }
 }
 
@@ -501,7 +560,7 @@ function migrateHousehold(db: DB) {
 }
 
 /** Settings that are the household's (one value for the install), not each person's. */
-export const HOUSEHOLD_SETTING_KEYS = ["updateCheck", "metrics", "backupKeep", "backupPhotos", "sharing", "sessions"];
+export const HOUSEHOLD_SETTING_KEYS = ["updateCheck", "metrics", "backupKeep", "backupPhotos", "sharing", "sessions", "currency"];
 
 export const nowIso = () => new Date().toISOString();
 

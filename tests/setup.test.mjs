@@ -12,6 +12,8 @@ process.env.SEED_DIR = emptySeed; // a public install ships no personal seed dat
 
 const { createApp } = await import("../dist/server/app.js");
 const { openDb } = await import("../dist/server/db.js");
+const { catalogGear } = await import("../dist/server/catalog.js");
+const { readItemsFile } = await import("../dist/shared/items.js");
 
 async function start(file) {
   const { app } = createApp(openDb(path.join(tmp, file)));
@@ -280,6 +282,50 @@ test("an existing install with data is never shown first-run setup", async () =>
   server.closeAllConnections(); server.close();
 });
 
+test("a dial in thirds saved as 5.1 becomes 5⅓, once, everywhere it's kept", async () => {
+  const db = openDb(path.join(tmp, "thirds.db")), t = new Date().toISOString();
+  const near = (a, b, m) => assert.ok(Math.abs(Number(a) - b) < 1e-9, `${m ?? ""} ${a} is ${b}`);
+  const ode = catalogGear("ode-gen2").grindRanges;
+  const add = (id, catalogId, version, r) => db.prepare("INSERT INTO gear_items (id, name, type, units, catalogId, catalogVersion, grindRanges, createdAt, updatedAt) VALUES (?, ?, 'grinder', '', ?, ?, ?, ?, ?)").run(id, id, catalogId, version, JSON.stringify(r), t, t);
+  add("mine", "ode-gen2", 5, { ...ode, notation: "thirds" }); // as the library had it
+  add("own", null, null, { step: 0.333333, notation: "thirds", contactDial: 1.2, scale: "numbers (5.1 = 5⅓, 5.2 = 5⅔)", methods: { pourover: { low: 4, high: 6 } } });
+  add("tenths", null, null, { step: 0.1, notation: "decimal", methods: {} });
+  const brew = db.prepare("INSERT INTO brews (recipeName, grinderId, grindSetting, doseG, waterG, brewedAt) VALUES ('B', ?, ?, 20, 320, ?)");
+  const ids = [["mine", 5.1], ["mine", 5.2], ["mine", 6], ["mine", 5.5], ["own", 4.1], ["tenths", 5.1]].map(([g, n]) => brew.run(g, n, t).lastInsertRowid);
+  const rid = db.prepare("INSERT INTO recipes (name, doseG, waterG, steps, grinderId, grindSetting, coffeejson, createdAt, updatedAt) VALUES ('R', 15, 250, '[]', 'mine', 5.2, ?, ?, ?)").run(JSON.stringify({ raw: {}, base: { grinder: "mine", grindSetting: 5.2 } }), t, t).lastInsertRowid;
+  db.prepare("INSERT INTO brew_suggestions (brewId, userId, basis, advice, createdAt) VALUES (?, 1, 'rules', ?, ?)").run(ids[0], JSON.stringify({ changes: [{ kind: "grind", grinderId: "mine", from: 5.1, to: 5.2 }] }), t);
+  db.close();
+  for (let start = 1; start <= 2; start++) {
+    const { db: d } = createApp(openDb(path.join(tmp, "thirds.db")));
+    const got = ids.map((id) => d.prepare("SELECT grindSetting g FROM brews WHERE id=?").get(id).g);
+    [16 / 3, 17 / 3, 6, 5.5, 13 / 3, 5.1].forEach((n, i) => near(got[i], n, `start ${start}, brew ${i}`));
+    const r = d.prepare("SELECT grindSetting, coffeejson FROM recipes WHERE id=?").get(rid);
+    near(r.grindSetting, 17 / 3); near(JSON.parse(r.coffeejson).base.grindSetting, 17 / 3);
+    const c = JSON.parse(d.prepare("SELECT advice FROM brew_suggestions").get().advice).changes[0];
+    near(c.from, 16 / 3); near(c.to, 17 / 3);
+    const ranges = (id) => JSON.parse(d.prepare("SELECT grindRanges FROM gear_items WHERE id=?").get(id).grindRanges);
+    for (const id of ["mine", "own", "tenths"]) assert.ok(!("notation" in ranges(id)), id);
+    near(ranges("own").step, 1 / 3); near(ranges("own").contactDial, 5 / 3); assert.equal(ranges("own").scale, "numbers");
+    d.close();
+  }
+  // An items file from before says so itself.
+  const old = { format: "brewlab-items", version: 1, gear: [{ id: "g", name: "G", type: "grinder", grindRanges: { step: 1 / 3, notation: "thirds", methods: {} } }], recipes: [{ id: 1, name: "R", grinderId: "g", grindSetting: 5.1 }, { id: 2, name: "S", grinderId: "h", grindSetting: 5.1 }] };
+  const { file } = readItemsFile(JSON.stringify(old));
+  near(file.recipes[0].grindSetting, 16 / 3); assert.equal(file.recipes[1].grindSetting, 5.1); assert.ok(!("notation" in file.gear[0].grindRanges));
+});
+
+test("a stepless dial: the library's word for it is filled in, and yours is kept", async () => {
+  const db = openDb(path.join(tmp, "stepless.db")), t = new Date().toISOString(), lib = catalogGear("niche-zero");
+  const { stepless, ...was } = lib.grindRanges;
+  assert.equal(stepless, true);
+  const add = (id, r) => db.prepare("INSERT INTO gear_items (id, name, type, units, catalogId, catalogVersion, grindRanges, createdAt, updatedAt) VALUES (?, ?, 'grinder', '', 'niche-zero', ?, ?, ?, ?)").run(id, id, lib.version - 1, JSON.stringify(r), t, t);
+  add("same", was); add("edited", { ...was, methods: { ...was.methods, pourover: { low: 30, high: 41 } } }); add("off", { ...was, stepless: false });
+  db.close();
+  const { db: d } = createApp(openDb(path.join(tmp, "stepless.db")));
+  assert.deepEqual(["same", "edited", "off"].map((id) => JSON.parse(d.prepare("SELECT grindRanges FROM gear_items WHERE id=?").get(id).grindRanges).stepless), [true, true, false]);
+  d.close();
+});
+
 test("grind settings are numbers: older text is converted at startup; the API takes and returns numbers", async () => {
   const file = path.join(tmp, "oldgrind.db");
   const db = openDb(file);
@@ -297,7 +343,7 @@ test("grind settings are numbers: older text is converted at startup; the API ta
 
   const { server, call } = await start("oldgrind.db");
   const brews = (await call("GET", "/api/brews")).body;
-  assert.deepEqual(brews.map((b) => b.grindSetting).sort(), [4.75, 5.1, 72, null].sort());
+  assert.deepEqual(brews.map((b) => b.grindSetting).sort(), [4.75, 16 / 3, 72, null].sort());
   const r = await call("POST", "/api/brews", { recipeName: "New", doseG: 20, waterG: 320, grindSetting: 88.5 });
   assert.equal(r.status, 200); assert.equal(r.body.grindSetting, 88.5);
   const legacy = await call("POST", "/api/brews", { recipeName: "Old client", doseG: 20, waterG: 320, grindSetting: "70 clicks" });
@@ -311,7 +357,7 @@ test("every library entry can be rebuilt as custom gear with the same fields (no
   const { server, call } = await start("replicate.db");
   try {
     const { loadCatalog } = await import("../dist/server/catalog.js");
-    const FIELDS = ["name", "brand", "type", "category", "details", "units", "burrs", "variants", "defaultMethod", "coffeejsonId", "grindRanges", "rangeInfo"];
+    const FIELDS = ["name", "brand", "type", "category", "details", "units", "burrs", "variants", "defaultMethod", "automatic", "profiles", "filterFits", "coffeejsonId", "grindRanges", "rangeInfo"];
     const norm = (v) => Array.isArray(v) ? (v.length ? v.map(norm) : undefined)
       : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, norm(v[k])]).filter(([, x]) => x !== undefined))
       : v === null || v === "" ? undefined : v;

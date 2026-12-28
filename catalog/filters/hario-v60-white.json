@@ -1,0 +1,42 @@
+{
+  "id": "hario-v60-white",
+  "version": 1,
+  "name": "Hario V60 White",
+  "brand": "Hario",
+  "material": "paper",
+  "color": "white",
+  "details": "Some packs have a side tab and some don't. If you have both, add each as its own filter and name them apart.",
+  "sizes": [
+    {
+      "label": "01",
+      "fits": [
+        "cone-01"
+      ],
+      "packs": [
+        40,
+        100
+      ]
+    },
+    {
+      "label": "02",
+      "fits": [
+        "cone-02"
+      ],
+      "packs": [
+        40,
+        100
+      ]
+    },
+    {
+      "label": "03",
+      "fits": [
+        "cone-03"
+      ],
+      "packs": [
+        40,
+        100
+      ]
+    }
+  ],
+  "source": "https://www.hario-europe.com/products/v60-filter-paper-02-100"
+}

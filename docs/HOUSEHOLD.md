@@ -26,8 +26,8 @@ export, backups and restore are the admin's.
   days). An admin can also rename someone, change their email, make them an admin, set a new
   password (which signs them out everywhere), email them a reset link or the invite again, or
   remove them. Removing someone deletes their recipes, brew log, ratings, Discover board and
-  settings. Coffee they logged from a shared bag stays used, and the gear, bags and water they added
-  become yours.
+  settings. Coffee they logged from a shared bag stays used, and the gear, filters, bags and water
+  they added become yours.
 - **Account:** your picture (cropped to a square and shrunk in the browser), name, email and
   password, the devices you're signed in on (sign one out, or all the others), linking to single
   sign-on, and API tokens for scripts (see below).
@@ -63,7 +63,7 @@ Members see the rule on their Household tab.
 
 | | Choices | Default |
 |---|---|---|
-| Gear | Shared / Each their own | Shared |
+| Gear, with coffee filters | Shared / Each their own | Shared |
 | Stash | Shared / Each their own | Shared |
 | Water | Shared / Each their own | Shared |
 | Recipes | Private / Recipe by recipe / All | Recipe by recipe |

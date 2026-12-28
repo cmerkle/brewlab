@@ -49,10 +49,11 @@ docker compose up -d
 Open `http://<server-ip>:7642`. The first visit opens a short setup:
 
 1. **Welcome:** set up your gear, explore with demo data (all fictional), or restore a Brewlab export.
-2. **Brewers** and **grinders:** choose from the built-in library, or add your own. For a grinder that isn't listed, type the setting you use for a V60 and Brewlab proposes a pour-over range, so conversions work straight away.
-3. **Preferences:** grams or ounces, °C or °F, default ratio.
-4. **Starter recipes** that fit your gear, with grind settings already in your grinder's units.
-5. **Discover:** on or off, a few optional taste tags, and an optional AI provider.
+2. **Brewers**, then **Grinders:** choose from the built-in library, or add your own. For a grinder that isn't listed, type the setting you use for a V60 and Brewlab proposes a pour-over range, so conversions work straight away.
+3. **Filters** that fit your brewers. This step is left out when none of them takes any.
+4. **Preferences:** grams or ounces, °C or °F, default ratio.
+5. **Starter recipes** that fit your gear, with grind settings already in your grinder's units.
+6. **Discover:** on or off, a few optional taste tags, and an optional AI provider.
 
 Every step can be skipped and redone from **Settings → Data → Run setup again**.
 
@@ -103,13 +104,22 @@ Missing gear, or have a source for a grind range? Add it to your own Brewlab, th
 
 ## CoffeeJSON coffees and recipes
 
-[CoffeeJSON](https://coffeejson.org) is an open format for coffees and brew recipes that roasters, apps and sites use. Brewlab opens a link, a QR code (scanned live with the camera, or from a photo) or a `.json`/`.coffeejson` file from the + menu on Recipes or the Stash → *Import from CoffeeJSON…*.
+[CoffeeJSON](https://coffeejson.org) is an open format for coffees and brew recipes that roasters, apps and sites use. Brewlab opens a link, a QR code (scanned live with the camera, or from a photo) or a `.json`/`.coffeejson` file from the + menu on Recipes or the Stash → *Import CoffeeJSON…*.
 
 - **Recipes** open unsaved in the recipe editor, matched to your gear. You get the recipe's own setting when you have the same grinder, Brewlab's conversion when it knows the recipe's grinder (labelled as Brewlab's), and an empty setting (with the size the recipe gives, like "medium-fine") when it can't tell.
 - **Coffees** (a roaster's bag) go to your Stash through the bag editor, and their recipes open linked to the bag.
 - **Sharing:** a recipe's or a bag's ⋯ menu has *Share as CoffeeJSON…* for a link or a file. A bag shares the coffee only (never your bag size, price, dates, ratings or notes), with its recipes if you like. What you opened from CoffeeJSON goes on as it came, with your changes.
 
 Brewlab decodes the CoffeeJSON payload embedded in a link on your server. Details in [docs/COFFEEJSON.md](docs/COFFEEJSON.md).
+
+## Coffee filters
+
+**Gear → Filters** keeps the papers, cloths, metal filters and puck screens you brew with. Add them from a library, each with its product page, or enter your own.
+
+- **On recipes and brews:** pick a filter, a stack of up to three, or *No filter*. Brew setup starts with the recipe's, else the one you last used on that brewer.
+- **How many are left:** turn on *Count what's left* in a filter's editor and enter how many you have. Each brew takes off what it used, and Brewlab says when you're running low.
+- **What a filter changes:** Insights → Brewing compares brew times with each filter for the same recipe, and how long the last pour took to run through when you used the timer. A filter is compared with another only when the recipe, grinder, grind and dose were alike. Brewlab never uses a maker's speed claim and never changes your grind for a filter.
+- **Past brews:** *Set on past brews…* in a filter's ⋯ menu fills it in for brews that don't say theirs.
 
 ## Water recipes
 
@@ -124,7 +134,11 @@ Brewlab decodes the CoffeeJSON payload embedded in a link on your server. Detail
 
 **What should I brew?** at the top of the Stash picks a bag and a recipe for it: open bags before unopened ones, at their peak before past it, with the recipe you rated best with that coffee (else one linked to it, your best with that roast, or the one you use most). It also says when your coffee is running low at your pace. Turn it off or change the limits in Settings → Brewing.
 
-In the **Stash**, each card shows the coffee, its freshness and how much is left. **Brew** opens a recipe picker, with recipes linked to the bag first and the ones you use most with it next. Back from Brew setup returns to the picker and keeps your search, even after a reload. The card’s ⋯ menu has **Mark finished** and **Use coffee…** when applicable.
+Coffee bought ground? Set the bag to **Pre-ground** and pick its grind size: brewing it leaves out the grinder, and Brewlab says when the size doesn't suit the brewer.
+
+A blade grinder? Add it as one (Gear → Add gear): it has no dial, so recipes and brews use a grind size and a grind time.
+
+In the **Stash**, each card shows the coffee, its freshness and how much is left. **Brew** opens a recipe picker, with recipes linked to the bag first and the ones you use most with it next. Back from Brew setup returns to the picker and keeps your search, even after a reload. The card’s ⋯ menu has **Mark finished** and **Use coffee…** when applicable, and **Usage history** to change or remove coffee you took without logging a brew.
 
 Tap a bag in the Stash or Archive to open its coffee page:
 - everything recorded about it (roaster, origin, process, decaffeination, roast, variety, producer, elevation, dates, price, what's left);
@@ -154,20 +168,20 @@ Insights has five tabs: **Overview**, **Coffee**, **Setup**, **Taste** and **Bre
 When the household shares Insights, the person picker scopes the brew charts. **Brews made** and the Setup tab use the brewer and the full dose. **Coffee used** in an individual view uses that drinker's share plus their **Use coffee** entries. **Household** counts each brew once and combines the drinkers' ratings and scale answers. Bag spending and the stash table follow stash sharing.
 
 - **Coffee** includes days off roast and elevation against ratings or answered scales for the selected period.
-- **Taste and Brewing** share their own filters (coffee, roaster, origin, process, roast, variety, recipe, brewer, grinder, method, water) and a switch between counting each cup or each coffee once (averages only).
+- **Taste and Brewing** share their own filters (coffee, roaster, origin, process, roast, variety, recipe, brewer, grinder, coffee filter, method, water) and a switch between counting each cup or each coffee once (averages only).
   - **Taste:** *What stands out* (a few plain sentences about differences big enough and on enough cups and coffees, worked out without AI, with the sample counts and rules under ⓘ), your taste profile (4.5★+ cups against the rest, or top against bottom quarter, with the difference on each scale), the average rating at each stop of each scale, how your answers spread, scales by group (or each group against all cups), one scale across groups, two groups compared, a 5 × 5 grid of two scales, scales over time, and which scales go together.
   - **Brewing:** *What stands out* summarizes patterns in grind, temperature, ratio, dose and brew time. The charts plot these settings against the rating or a scale and show their correlations. View one grinder and method at a time or all of them, and optionally compare each cup against its coffee’s average.
   - Tap any mark for the cups behind it; each opens its brew. Unanswered scales are left out and counted, never treated as the middle. Correlations are shown from 25 cups and are about what goes together, not what causes what.
 
 Every chart has a *Table* view, and hovering or tabbing to a bar shows its numbers. The assistant can look up estimated caffeine for an individual brew, for today, or for a date range in your log.
 
-**Daily caffeine intake** in Insights → Overview estimates caffeine from the selected person’s logged brews. It follows **Day / Week / Month**. Week and month bars show estimated caffeine per day so you can compare them with the daily limit. Averages include days without a logged cup. Brew details show the drinker’s estimated share of each brew. A brew is split evenly among the people checked in **Who drank this?**. Set a personal reference line in **Settings → Brewing → Daily caffeine limit**. The default is 400 mg, the FDA’s general reference for most adults. [FDA caffeine guidance](https://www.fda.gov/consumers/consumer-updates/spilling-beans-how-much-caffeine-too-much)
+**Daily caffeine intake** in Insights → Overview estimates caffeine from the selected person’s logged brews. It follows **Day / Week / Month**. Week and month bars show estimated caffeine per day so you can compare them with the daily limit. Averages include days without a logged cup. Brew details show the drinker’s estimated share of each brew. A brew is split evenly among the people checked in **Who drank this?**. For a large brew (600 g of water or more, adjustable) or one several people drank, **How much did you drink?** counts only the part you had. Whoever made it can enter it for everyone, and each person can change their own. Set a personal reference line in **Settings → Brewing → Daily caffeine limit**. The default is 400 mg, the FDA’s general reference for most adults. [FDA caffeine guidance](https://www.fda.gov/consumers/consumer-updates/spilling-beans-how-much-caffeine-too-much)
 
 Brewlab estimates caffeine from dose and representative dry-coffee values for Arabica and Robusta. Set **Decaffeination** separately from **Process** on the bag or its blend components. For example, a coffee can be Natural and decaffeinated with sugarcane EA. Each estimate uses the linked bag’s current details. A brew keeps those details for caffeine estimates if the bag is deleted. It also recognizes older decaf and half-caf descriptions, uses any blend shares, assumes Arabica when species is unknown, and adjusts espresso estimates for yield. Daily caffeine totals in Insights, the assistant, and Prometheus use the server’s configured `TZ`. The chart covers logged coffee only, and actual caffeine varies by coffee and preparation. [IARC Coffee monograph](https://www.ncbi.nlm.nih.gov/books/NBK507020/) · [Review of caffeine in brewed coffee](https://pmc.ncbi.nlm.nih.gov/articles/PMC8228209/)
 
 ## Search and filters (Brew Log, Stash and Archive)
 
-The search box matches every word anywhere in a brew: recipe, coffee and its bag (roaster, origin, process, roast level, tasting notes), brewer, grinder, grind setting, water, notes, dose ("18g") or date ("november"). The **filter button** in the search box opens filters for coffee, roaster, origin, roast level, process, recipe, brew method, brewer, grinder, water, rating and a date range. Pick several values in one group to see any of them; groups combine. Each value shows how many brews it would leave, given the rest. What's on appears as chips under the search box; × removes one.
+The search box matches every word anywhere in a brew: recipe, coffee and its bag (roaster, origin, process, roast level, tasting notes), brewer, grinder, grind setting, water, notes, dose ("18g") or date ("november"). The **filter button** in the search box opens filters for coffee, roaster, origin, roast level, process, recipe, brew method, brewer, grinder, coffee filter, water, rating and a date range. Pick several values in one group to see any of them; groups combine. Each value shows how many brews it would leave, given the rest. What's on appears as chips under the search box; × removes one.
 
 The **Stash** and its **Archive** have the same filter button (each tab keeps its own filters): status, rest window (resting / in its peak window / past its peak, from *Rest and peak window* in Settings), roaster, origin, roast level, process, tasting-note tags, rating, and date ranges for roasted, bought, opened and finished. A group with only one value is left out, since it couldn't narrow anything.
 
@@ -175,7 +189,7 @@ The **Stash** and its **Archive** have the same filter button (each tab keeps it
 
 With an AI provider connected, **Recommend a brew…** in a Stash bag's ⋯ menu suggests a full recipe using the brewers and grinders you select. Brew it straight away or save it to Recipes. The request sends the bag details, public roaster link, your notes, and the bag’s brews in your log to the provider. The link is context only; the recommendation does not browse the page. Treat the result as a starting point and check it before brewing. Frozen storage pauses the estimated age sent with the request.
 
-**Brewlab assistant** is the chat button next to your profile, shown while an AI provider is connected. It can answer questions about your coffee and prepare drafts of brew logs, recipes, gear, and Stash bags, filling in what it knows. It can also change things you already have (a recipe's dose, a brew's rating, a bag's price, a water's minerals, a grinder's details): the reply lists each change as before → after, and you either tap **Apply** to save exactly those changes or open the item's editor to review and adjust them first. It can offer one-tap bag actions too: use 20 g, set what's left (back to full, say), mark it opened or unopened, freeze or thaw it, mark it finished, or put a finished bag back in the Stash. Nothing changes until you tap: a new draft is saved only when you choose Save in its editor, a change only when you tap Apply or Save, and an action only when you tap its button; check AI details before saving. *Ask the assistant* in a bag's ⋯ menu, an expanded recipe, a brew's details or Brew setup opens it about that item. A recipe draft can go straight to the timer, and gear the library knows can be added from the library with its cited grind ranges. The assistant sends your configured AI provider the last 20 messages and a short summary: your gear, the bags in your Stash, your recipe names, your 5 latest brews and your Brew setup settings, plus the item you asked about and which page you're on. It looks up anything else it needs, such as finished bags, older brews, full recipes, Insights, Discover, water recipes, the gear library and grind conversions. It can only look up what you can see in Brewlab, its lookups can't change anything, and each reply lists what it looked at. With an OpenAI-compatible provider whose model can't call tools, it instead gets a few lookups up front when your question is about them: up to 10 finished bags, your 15 latest brews and 20 recipes. With a provider that has web search (not OpenAI-compatible), it can look up what your records don't cover, such as a coffee on its roaster's site, and lists the pages it used; turn that off under the assistant's Web search setting. Opening the assistant continues your last conversation; New conversation starts over. The conversation is kept only on that device (never on the server) for 7 days by default, is cleared when you sign out, and can be set to 1 or 30 days or not kept at all. Turn it on or off for your account in Settings → AI & Discover.
+**Brewlab assistant** is the chat button next to your profile, shown while an AI provider is connected. It can answer questions about your coffee and prepare drafts of brew logs, recipes, gear, coffee filters, and Stash bags, filling in what it knows. It can also change things you already have (a recipe's dose, a brew's rating, a bag's price, a water's minerals, a grinder's details): the reply lists each change as before → after, and you either tap **Apply** to save exactly those changes or open the item's editor to review and adjust them first. It can offer one-tap bag actions too: use 20 g, set what's left (back to full, say), mark it opened or unopened, freeze or thaw it, mark it finished, or put a finished bag back in the Stash. Nothing changes until you tap: a new draft is saved only when you choose Save in its editor, a change only when you tap Apply or Save, and an action only when you tap its button; check AI details before saving. *Ask the assistant* in a bag's ⋯ menu, an expanded recipe, a brew's details or Brew setup opens it about that item. A recipe draft can go straight to the timer, and gear the library knows can be added from the library with its cited grind ranges. The assistant sends your configured AI provider the last 20 messages and a short summary: your gear and coffee filters, the bags in your Stash, your recipe names, your 5 latest brews and your Brew setup settings, plus the item you asked about and which page you're on. It looks up anything else it needs, such as finished bags, older brews, full recipes, Insights, Discover, water recipes, the gear library and grind conversions. It can only look up what you can see in Brewlab, its lookups can't change anything, and each reply lists what it looked at. With an OpenAI-compatible provider whose model can't call tools, it instead gets a few lookups up front when your question is about them: up to 10 finished bags, your 15 latest brews and 20 recipes. With a provider that has web search (not OpenAI-compatible), it can look up what your records don't cover, such as a coffee on its roaster's site, and lists the pages it used; turn that off under the assistant's Web search setting. Opening the assistant continues your last conversation; New conversation starts over. The conversation is kept only on that device (never on the server) for 7 days by default, is cleared when you sign out, and can be set to 1 or 30 days or not kept at all. Turn it on or off for your account in Settings → AI & Discover.
 
 ## For next time (brew improvement suggestions)
 
@@ -183,7 +197,7 @@ When you log a brew, mark **How it brewed** on the scales, then add **Tasting no
 
 When a linked Stash bag lists the roaster’s tasting notes, each drinker can score them from **1 (not detected)** to **5 (dominant)**. Skip any note you didn’t assess. The brew keeps the note names with its ratings. **Insights → Taste → Roaster notes tasted** averages the scores you entered, with one result per cup or household brew. The combined scale also appears throughout Taste and as an **Outcome** on the Coffee and Brewing tabs. Charts that use five stops group each score at its nearest stop.
 
-Turn on **Brew improvement suggestions** in Settings → AI & Discover (off by default) and, after a brew, Brewlab suggests one trial at a time, such as a change to grind, temperature, ratio, or pouring technique. By default it only speaks up when something's off (rated below 4★, or a tag that points to a problem); you can ask on any brew's Details page too.
+Turn on **Brew improvement suggestions** in Settings → Brewing → Brew suggestions (off by default) and, after a brew, Brewlab suggests one trial at a time, such as a change to grind, temperature, ratio, or pouring technique. By default it only speaks up when something's off (rated below 4★, or a tag that points to a problem); you can ask on any brew's Details page too.
 
 You can return to a logged brew after tasting it, add your rating, tags and notes, and save without leaving the Details & rating or Edit brew screen. Request a suggestion there after saving; if you make more changes, save them first so the suggestion uses the latest details.
 
@@ -192,6 +206,16 @@ You can return to a logged brew after tasting it, add your rating, tags and note
 - If two comparable brews of the same coffee differ in one setting and your scale answers fall on opposite sides of the target, Brewlab tries a value between them when the equipment allows it. It checks recorded pours and uses the plan where a pour record is missing.
 
 **Re-brew** starts with the logged grind and pours. **Apply** starts with the previous brew's setup and enters the trial change. For a technique trial, confirm you tried it when saving the brew. If comparable brews get a higher rating from the same taster or tasters, Brewlab offers to save the tested setup and roast as the recipe or a new copy. You can also see the result in Brew Details after adding a rating later.
+
+## Drip coffee makers
+
+A brewer set to **Brews by itself** in Gear (drip coffee makers are) has no pour timer. **Ready to brew** shows what to do at the machine: how much to grind, how much water to fill, start, and anything else the recipe says, like stirring the carafe. *Start timing* is optional and goes in the log.
+
+## Fellow Aiden recipes and brew.links
+
+With a **Fellow Aiden** in your gear, a recipe for it is its brew profile: Edit recipe offers only what the Aiden can do (the water on its dial, its ratios, the bloom, pulses and temperatures). **Save and send to Aiden** puts it on your Aiden and gives you its brew.link, to share or open in Fellow's app; change the recipe and send it again to update the same one. **Brew** offers to send it, moves the water to an amount the Aiden can be set to, and shows what to do at the machine instead of the timer. Going the other way, **Import a brew.link** (on the Aiden's recipes, or Settings → Brewing → Fellow Aiden) turns someone's link into a recipe. With an AI provider, the Brewlab assistant can write recipes for your Aiden, or change them, for you to review.
+
+Fellow only makes brew.links for profiles saved on an Aiden, so this asks for your Fellow account once (Settings → Brewing → Fellow Aiden). It uses Fellow's own app service, which isn't public or documented and can change at any time; *Copy settings as text* always works. Details: [docs/AIDEN.md](docs/AIDEN.md).
 
 ## Prometheus metrics (Grafana)
 
@@ -211,12 +235,13 @@ All metrics start with `brewlab_`. Among them:
 | --- | --- |
 | `brews_total`, `coffee_used_grams_total`, `water_used_grams_total` | Every brew logged, and what went into them |
 | `brews_window{window}`, `coffee_used_window_grams{window}` | Today and the last 7 / 30 / 90 / 365 local days, so a dashboard works from the first scrape |
-| `brews_by_<dim>_total`, `coffee_used_by_<dim>_grams_total`, `brew_rating_average_by_<dim>` | Per `coffee`, `roaster`, `origin`, `roast_level`, `process`, `recipe`, `method`, `brewer`, `grinder`, `water` (`none` = not recorded) |
+| `brews_by_<dim>_total`, `coffee_used_by_<dim>_grams_total`, `brew_rating_average_by_<dim>` | Per `coffee`, `roaster`, `origin`, `roast_level`, `process`, `recipe`, `method`, `brewer`, `grinder`, `filter`, `water` (`none` = not recorded) |
 | `brews_by_rating_total{rating}`, `brew_rating_average`, `brew_ratio_average`, `brewing_streak_days` | Ratings, ratio, streak |
 | `last_brew_*` | Timestamp, dose, water, rating, temperature and duration of the latest brew |
-| `bags{status}`, `stash_remaining_grams`, `spent_total`, `spent_by_roaster_total`, `spent_this_year` | The Stash and spending (prices in your currency) |
+| `bags{status}`, `stash_remaining_grams`, `spent_total`, `spent_by_roaster_total`, `spent_this_year` | The Stash and spending (prices in your household's currency, named by `currency_info{currency}`) |
 | `bag_remaining_grams`, `bag_size_grams`, `bag_used_grams`, `bag_brews_total`, `bag_price`, `bag_rating`, `bag_days_off_roast`, `bag_days_open`, `bag_freshness{state}` | Each bag not finished yet, labelled with id, name, roaster, origin, roast level, process and status; `state` is resting / peak / past for its rest window |
-| `gear_items{type}`, `recipes{kind}`, `water_recipes`, `discover_*`, `tastings{verdict}`, `avoids`, `backups`, `last_backup_timestamp_seconds`, `database_bytes`, `info{version}` | Everything else |
+| `filter_left{id,name,brand}`, `filters_running_low` | The coffee filters you count |
+| `gear_items{type}`, `coffee_filters`, `recipes{kind}`, `water_recipes`, `discover_*`, `tastings{verdict}`, `avoids`, `backups`, `last_backup_timestamp_seconds`, `database_bytes`, `info{version}` | Everything else |
 
 With sign-in off, `/metrics` is open like the rest of the app: keep Brewlab on your LAN (see *Network exposure*). With sign-in on, Prometheus needs an admin's API token (Settings → Account → API tokens; choose **Never expires** so scraping doesn't stop) in `prometheus.yml`: `authorization: { credentials_file: /etc/prometheus/brewlab.token }` (or `credentials: <token>`) in the scrape job. Settings → Data → Prometheus metrics shows the job for your install. The metrics cover the whole household; a brew someone made for others carries the average of everyone's ratings of it. Caffeine metrics include local-day history, window totals and daily averages, and personal limits in milligrams. The `person_id` label uses numeric account IDs and `household` for the full-brew totals.
 
@@ -224,7 +249,7 @@ With sign-in off, `/metrics` is open like the rest of the app: keep Brewlab on y
 | --- | --- |
 | `brewlab_caffeine_estimated_by_day_milligrams` | Logged days in the last 400 local days, plus today |
 | `brewlab_caffeine_estimated_window_milligrams` | Estimated total by window, such as `window="today"` |
-| `brewlab_caffeine_daily_average_window_milligrams` | Average per calendar day in the window |
+| `brewlab_caffeine_daily_average_window_milligrams` | Average per calendar day in the window, from the first cup logged |
 | `brewlab_caffeine_daily_limit_milligrams` | Each account’s configured reference limit |
 
 History metrics carry their time in a label (`brews_by_month_total{month}`, `brews_by_day_total{day}` for the last 400 days, `brews_by_weekday_hour_total{weekday,hour}`, `spent_by_month_total`, `bags_bought_by_month_total`, `coffee_bought_by_month_grams_total`, `coffee_brewed_cost_by_month_total`), so charts show your whole history from the first scrape. Also: `brews_by_ratio_total`, per-method averages (dose, ratio, time, temperature), every bag you've had by roaster / origin / roast level / process with average bag ratings, `bags_by_tasting_note_total`, price per kg, cost per brew, and how long bags last.
@@ -233,7 +258,7 @@ History metrics carry their time in a label (`brews_by_month_total{month}`, `bre
 
 <p align="center"><img src="docs/screenshots/grafana.png" alt="The Brewlab Grafana dashboard: the wordmark, At a glance tiles, brews per day and per month" width="85%"></p>
 
-[`grafana/brewlab-dashboard.json`](grafana/brewlab-dashboard.json) is a ready-made dashboard: at a glance; brewing over time (daily for 400 days, monthly, rolling windows); the latest brew; when you brew (weekday × hour); ratings and ratios; gear (brews, coffee and ratings per brewer, grinder and method, plus method averages); recipes and water; your coffee by roaster, origin, roast level and process (what you brew, how you rate it, every bag you've had, tasting notes); the stash (a table of every open bag with its rest window, coffee left per bag over time); buying coffee (spend and bags per month, bought vs brewed, cost of what you brewed, spend by roaster); caffeine estimates and daily limits; Discover, backups and the instance. In Grafana: *Dashboards → New → Import*, upload the file and pick your Prometheus data source. Money is shown in US dollars; change the panels' unit if you buy in another currency. The file is generated: edit `scripts/grafana-dashboard.mjs` and run `node scripts/grafana-dashboard.mjs`.
+[`grafana/brewlab-dashboard.json`](grafana/brewlab-dashboard.json) is a ready-made dashboard: at a glance; brewing over time (daily for 400 days, monthly, rolling windows); the latest brew; when you brew (weekday × hour); ratings and ratios; gear (brews, coffee and ratings per brewer, grinder and method, plus method averages); recipes and water; coffee filters (brews, ratings and how many are left); your coffee by roaster, origin, roast level and process (what you brew, how you rate it, every bag you've had, tasting notes); the stash (a table of every open bag with its rest window, coffee left per bag over time); buying coffee (spend and bags per month, bought vs brewed, cost of what you brewed, spend by roaster); caffeine estimates and daily limits; Discover, backups and the instance. In Grafana: *Dashboards → New → Import*, upload the file and pick your Prometheus data source. Money is shown as plain amounts in your household's currency (`brewlab_currency_info`). The file is generated: edit `scripts/grafana-dashboard.mjs` and run `node scripts/grafana-dashboard.mjs`.
 
 ## Discover and AI providers
 
@@ -268,7 +293,7 @@ Set a provider in the app under **Settings → AI & Discover → AI provider**: 
 
 ## Data and backups
 
-Everything lives in the `brewlab-data` volume at `/data`: the database (`brewlab.db`), bag and brew photos (`uploads/`), nightly snapshots (`backups/`, newest 14 kept unless you change it) and `secrets.json` if you saved an AI key.
+Everything lives in the `brewlab-data` volume at `/data`: the database (`brewlab.db`), bag and brew photos (`uploads/`), nightly snapshots (`backups/`, newest 14 kept unless you change it) and `secrets.json` if you saved an AI key, email or sign-in settings, or a Fellow account (it is never part of an export or snapshot).
 
 Under **Settings → Data → Backups** you can *Back up now*, download or delete a snapshot, set how many to keep, or *Export all data (JSON)*. An export can be restored from the first-run setup of a fresh install. Tick *Include bag and brew photos* to include the image files in the JSON export. Nightly snapshots and standard JSON exports contain only the records. Turn on *Keep a copy of photos with the backups* to keep `backups/uploads/` up to date with each snapshot (only new and changed photos are copied; a deleted photo stays while an older kept snapshot may need it); to restore, put a snapshot back and copy that folder into `uploads/`. If your photos are too large for a JSON export, or you want a copy of the whole installation, copy the data volume:
 
@@ -276,7 +301,7 @@ Under **Settings → Data → Backups** you can *Back up now*, download or delet
 docker compose cp brewlab:/data ./brewlab-data-copy
 ```
 
-**Moving some items, not everything:** an item's ⋯ menu → *Export Brewlab JSON…* saves it (with the gear, water and coffee it uses) as a Brewlab JSON file, and the + on the Recipes, Stash, Gear and Water pages → *Import from Brewlab JSON…* adds such a file next to what's already there. *Settings → Data → Move items between Brewlabs* exports any or all of them at once. Items you already have are skipped, and links between items in the file are kept. The file keeps everything Brewlab knows about an item: grind category, grind ranges, water recipes and their concentrates. Personal bag details are only included when you tick them.
+**Moving some items, not everything:** an item's ⋯ menu → *Export Brewlab JSON…* saves it (with the gear, water and coffee it uses) as a Brewlab JSON file, and the + on the Recipes, Stash, Gear and Water pages → *Import Brewlab JSON…* adds such a file next to what's already there. *Settings → Data → Move items between Brewlabs* exports any or all of them at once. Items you already have are skipped, and links between items in the file are kept. The file keeps everything Brewlab knows about an item: grind category, grind ranges, water recipes and their concentrates. Personal bag details are only included when you tick them.
 
 To restore a snapshot: stop the app, copy it over `/data/brewlab.db` (delete any `brewlab.db-wal` / `-shm` beside it), make sure it's owned by the app user (uid 1000), and start again:
 
@@ -299,6 +324,7 @@ All optional, set as environment variables. Compose reads a `.env` file next to 
 | `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL`, `LLM_BASE_URL` | *(unset)* | AI provider via environment instead of the in-app form. `LLM_MODEL` is required except for Anthropic. |
 | `BACKUP_KEEP` | `14` | Snapshots to keep, unless set in Settings → Data → Backups. |
 | `DISABLE_CRON` | *(unset)* | `1` turns off the weekly refresh and nightly backup. |
+| `FELLOW_API_URL` | Fellow's service | Where Fellow Aiden profiles are sent (tests point it at a stand-in). |
 | `IMPORT_ALLOW_HOSTS` | *(unset)* | Hosts the link importer may fetch even though they're private addresses (normally refused). |
 | `LIBRARY_REPO` | `cmerkle/brewlab` | The GitHub repo (`owner/name`) used for "Suggest to the library", Settings → App → About's links and the optional update check. Set it if you run a fork. |
 | `SEED_DIR` | `/app/seed-data` | Optional starting data for a new install (see [`seed-data/README.md`](seed-data/README.md)). |
@@ -335,7 +361,7 @@ Before tagging a release, rehearse the update on an older install: `scripts/upgr
 
 ## Contributing and bug reports
 
-Gear and grind ranges are the most useful contributions, and they're plain JSON: see [CONTRIBUTING.md](CONTRIBUTING.md). Found a bug? **Settings → App → About → Report a bug** opens a GitHub issue with your version and device filled in. Security problems: see [SECURITY.md](SECURITY.md).
+Gear and grind ranges are the most useful contributions, and they're plain JSON: see [CONTRIBUTING.md](CONTRIBUTING.md). Found a bug? **Settings → App → About → Report a bug** opens a GitHub issue with your version and device filled in. Security problems: see [SECURITY.md](SECURITY.md). Ideas for later releases are in [ROADMAP.md](ROADMAP.md).
 
 ## License
 

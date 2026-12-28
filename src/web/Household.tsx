@@ -1,7 +1,7 @@
 // Settings → Household: sign-in, the people in the household, your devices and API tokens.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
-import { copyText, useData, useDemo, fmtDate, Field, type Sharing, CardHead } from "./ui";
+import { Switch, copyText, useData, useDemo, fmtDate, Field, type Sharing, CardHead } from "./ui";
 import { useMe, signOut, Avatar, SESSION_CHOICES, fmtSessionLength, type Person } from "./Auth";
 import { AvatarCrop } from "./AvatarCrop";
 
@@ -327,7 +327,7 @@ function EditPerson({ person, self, onDone, onRemove }: { person: Member; self: 
       </>)}
       <RolePicker value={f.role} onChange={(role) => setF({ ...f, role })} />
       {(person.authSource === "ldap" || person.links?.includes("ldap") || person.ldapOnly) && <>
-        <label className="toggle-row"><input type="checkbox" checked={f.ldapOnly} onChange={(e) => setF({ ...f, ldapOnly: e.target.checked })} /><span>Require LDAP sign-in for this person</span></label>
+        <label className="toggle-row"><Switch checked={f.ldapOnly} onChange={(v) => setF({ ...f, ldapOnly: v })} /><span>Require LDAP sign-in for this person</span></label>
         <p className="hint">Their Brewlab password and password-reset links cannot sign them in while this is on. Existing API tokens still work. A household admin can turn it off; keep a local-password admin for recovery.</p>
       </>}
       <div className="row wrap">
@@ -501,7 +501,7 @@ function SharingCard() {
   );
   return (
     <section className="card stack" data-testid="sharing-card">
-      <CardHead title="Sharing" info={<>Items stay with whoever added them, so you can switch an area back and forth without losing anything.</>} />
+      <CardHead title="Sharing" info={<>Items stay with whoever added them, so you can switch an area back and forth without losing anything. Gear includes coffee filters.</>} />
       {onOff("gear", "Gear", "gear")}
       {onOff("stash", "Stash", "the stash")}
       {onOff("water", "Water", "water recipes")}
@@ -558,11 +558,11 @@ function SignInWays() {
     <section className="stack tight" data-testid="sign-in-ways" aria-labelledby="sign-in-methods-title">
       <h3 id="sign-in-methods-title">Authentication methods</h3>
       <p className="hint">Choose which linked methods can sign in. Disabling a method keeps it linked and does not sign out existing sessions.</p>
-      <label className="toggle-row"><input type="checkbox" checked={methods.local} disabled={pending || !me.account?.hasPassword || me.account?.ldapOnly} onChange={(e) => toggle("local", e.target.checked)} /><span>Brewlab password{me.account?.ldapOnly ? " (LDAP required)" : !me.account?.hasPassword ? " (set a password first)" : ""}</span></label>
-      <div className="row wrap"><label className="toggle-row grow"><input type="checkbox" checked={methods.oidc} disabled={pending || !links.includes("oidc") || me.account?.ldapOnly} onChange={(e) => toggle("oidc", e.target.checked)} /><span>{oidc ?? "Single sign-on"} (OIDC){me.account?.ldapOnly && links.includes("oidc") ? " (LDAP required)" : ""}</span></label>
+      <label className="toggle-row"><Switch checked={methods.local} disabled={pending || !me.account?.hasPassword || me.account?.ldapOnly} onChange={(v) => toggle("local", v)} /><span>Brewlab password{me.account?.ldapOnly ? " (LDAP required)" : !me.account?.hasPassword ? " (set a password first)" : ""}</span></label>
+      <div className="row wrap"><label className="toggle-row grow"><Switch checked={methods.oidc} disabled={pending || !links.includes("oidc") || me.account?.ldapOnly} onChange={(v) => toggle("oidc", v)} /><span>{oidc ?? "Single sign-on"} (OIDC){me.account?.ldapOnly && links.includes("oidc") ? " (LDAP required)" : ""}</span></label>
         {links.includes("oidc") ? <button type="button" className="small-btn" onClick={() => unlink("oidc")}>Unlink OIDC</button> : oidc && <button type="button" className="small-btn" data-testid="oidc-link" onClick={() => act(async () => { location.href = (await api.post<{ url: string }>("/api/auth/oidc/link", {})).url; })}>Link OIDC</button>}
       </div>
-      <div className="row wrap"><label className="toggle-row grow"><input type="checkbox" checked={methods.ldap} disabled={pending || !links.includes("ldap") || me.account?.ldapOnly} onChange={(e) => toggle("ldap", e.target.checked)} /><span>Directory (LDAP){me.account?.ldapOnly ? " (required by admin)" : ""}</span></label>
+      <div className="row wrap"><label className="toggle-row grow"><Switch checked={methods.ldap} disabled={pending || !links.includes("ldap") || me.account?.ldapOnly} onChange={(v) => toggle("ldap", v)} /><span>Directory (LDAP){me.account?.ldapOnly ? " (required by admin)" : ""}</span></label>
         {links.includes("ldap") && <button type="button" className="small-btn" onClick={() => unlink("ldap")}>Unlink LDAP</button>}
       </div>
       {!links.includes("ldap") && me.sso?.ldap && <p className="hint">Sign in with your directory credentials to link LDAP when automatic linking is enabled.</p>}
@@ -637,7 +637,7 @@ function OidcForm({ v, onSaved }: { v: SsoView; onSaved: (v: SsoView) => void })
           <p className="hint">Logout URI (in authentik, with the back-channel logout method): when you sign out of authentik, or it ends a session, Brewlab signs you out too.</p>
           {copy("Logout URI", `${base}/api/auth/oidc/backchannel-logout`, "oidc-logout-uri")}
           <label className="check" htmlFor="oidc-logout-provider">
-            <input id="oidc-logout-provider" type="checkbox" checked={logoutProvider} onChange={(e) => setLogoutProvider(e.target.checked)} />
+            <Switch id="oidc-logout-provider" checked={logoutProvider} onChange={(v) => setLogoutProvider(v)} />
             <span>Signing out of Brewlab also signs out of {f.label || "the provider"}</span>
           </label>
           {logoutProvider && (
@@ -655,7 +655,7 @@ function OidcForm({ v, onSaved }: { v: SsoView; onSaved: (v: SsoView) => void })
           {field("adminGroup", "Admin group", groupHint)}
           {field("allowedGroup", "Allowed group", allowHint)}
           {field("recoveryUrl", "Password recovery link", "Optional. Shown on the sign-in screen for people who use this provider.", "url")}
-          <label className="toggle-row"><input type="checkbox" checked={linkExisting} onChange={(e) => setLinkExisting(e.target.checked)} /><span>Link existing accounts with the same username or verified email</span></label>
+          <label className="toggle-row"><Switch checked={linkExisting} onChange={(v) => setLinkExisting(v)} /><span>Link existing accounts with the same username or verified email</span></label>
           <p className="hint">Only enable this if you trust the provider to control usernames and verify email addresses. Matching accounts keep their Brewlab role and data.</p>
           <div className="row wrap">
             <button className="primary" type="submit">Save</button>
@@ -712,10 +712,10 @@ function LdapForm({ v, onSaved }: { v: SsoView; onSaved: (v: SsoView) => void })
           {field("allowedGroup", "Allowed group", allowHint)}
           {field("recoveryUrl", "Password recovery link", "Optional. Shown on the sign-in screen for people who use this directory.", "url")}
           <Field label="Sign-in timeout (seconds)" htmlFor="ldap-bind-timeout" info="Time to approve a directory MFA request. Default 120 seconds; 10–300."><input id="ldap-bind-timeout" type="number" min={10} max={300} step={1} required value={bindTimeout} onChange={(e) => setBindTimeout(e.target.value)} /></Field>
-          <label className="toggle-row"><input type="checkbox" checked={linkExisting} onChange={(e) => setLinkExisting(e.target.checked)} /><span>Link existing accounts with the same directory username</span></label>
+          <label className="toggle-row"><Switch checked={linkExisting} onChange={(v) => setLinkExisting(v)} /><span>Link existing accounts with the same directory username</span></label>
           <p className="hint">Only enable this if you trust the directory to control usernames. Matching accounts keep their Brewlab role and data.</p>
-          <label className="toggle-row"><input type="checkbox" checked={f.tlsInsecure} onChange={(e) => setF({ ...f, tlsInsecure: e.target.checked })} /><span>Accept a self-signed certificate (LDAPS or StartTLS)</span></label>
-          <label className="toggle-row"><input type="checkbox" checked={allowInsecure} onChange={(e) => setAllowInsecure(e.target.checked)} /><span>Allow unencrypted LDAP binds</span></label>
+          <label className="toggle-row"><Switch checked={f.tlsInsecure} onChange={(v) => setF({ ...f, tlsInsecure: v })} /><span>Accept a self-signed certificate (LDAPS or StartTLS)</span></label>
+          <label className="toggle-row"><Switch checked={allowInsecure} onChange={(v) => setAllowInsecure(v)} /><span>Allow unencrypted LDAP binds</span></label>
           <p className="hint">LDAP connections use StartTLS by default. Unencrypted binds expose passwords to the network; use only on a trusted, protected connection.</p>
           <div className="row wrap">
             <button className="primary" type="submit">Save</button>
@@ -753,7 +753,7 @@ function PictureEditor() {
       <Avatar person={user} size={64} />
       <div className="row wrap">
         <button onClick={() => input.current?.click()}>{user.avatar ? "Change picture" : "Add a picture"}</button>
-        {user.avatar && <button className="link small" onClick={() => act(async () => { await api.del("/api/auth/me/avatar"); await reload(); }, "Picture removed")}>Remove</button>}
+        {user.avatar && <button className="link danger small" onClick={() => act(async () => { await api.del("/api/auth/me/avatar"); await reload(); }, "Picture removed")}>Remove</button>}
       </div>
       <input ref={input} type="file" accept="image/*" hidden data-testid="picture-input" onChange={(e) => { const f = e.target.files?.[0]; if (f) setCropping(f); e.target.value = ""; }} />
       {cropping && <AvatarCrop file={cropping} onCancel={() => setCropping(null)} onSave={upload} />}

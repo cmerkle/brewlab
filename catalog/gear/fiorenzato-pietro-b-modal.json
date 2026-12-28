@@ -1,6 +1,6 @@
 {
   "id": "fiorenzato-pietro-b-modal",
-  "version": 1,
+  "version": 2,
   "name": "Fiorenzato Pietro (B-Modal burrs)",
   "brand": "Fiorenzato",
   "type": "grinder",
@@ -13,6 +13,7 @@
     "min": 0,
     "max": 10,
     "step": 0.1,
+    "stepless": true,
     "methods": {
       "turkish": {
         "low": 0,

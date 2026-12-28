@@ -1,5 +1,153 @@
 # Changelog
 
+## 0.26.0
+
+### Fellow Aiden and drip coffee makers
+
+- **Recipes for a Fellow Aiden.** With an Aiden in your gear, a recipe for it is its brew profile. Edit recipe offers only what the Aiden can do: the single-serve or batch basket, the water amounts on its dial for that basket, ratios from 1:14 to 1:20 in half steps, coffee within the basket's limit, the bloom, equal pulses, and one temperature or one for each pour. *Save and send to Aiden* saves it and puts it on your Aiden, with a brew.link to share. Recipes from elsewhere are fitted when you open them, and every change is listed. See docs/AIDEN.md.
+- Brewing on an Aiden: Brew setup sends the recipe if it isn't on your Aiden, and a screen with what to do at the machine (grind, basket, filter, shower head, water) takes the timer's place. The log records the temperature and pours the Aiden used.
+- A temperature or number of pulses changed for one brew is sent for that brew only; next time, Brew setup offers to put the recipe's own back. For next time suggests changes the Aiden can make.
+- Brew setup for an Aiden is set like the machine: basket, water and ratio from what it offers, with the coffee filled in. Type over the coffee if you weigh out another amount: the Aiden keeps its settings, and the log has what you used. Another ratio is sent for that brew. Settings → Brewing → Fellow Aiden has precise ml or cups, and each basket's amounts.
+- **Drip coffee makers have their own brew screen.** Brewing on one shows what to do at the machine (grind, fill, start, and anything the recipe adds) instead of the pour timer, with an optional time that counts up. Back returns to Brew setup. It's the *Brews by itself* setting on a brewer: on for drip coffee makers, including ones you already have, and yours to change.
+- Edit brew and Log a brew for an Aiden are set like the machine too: basket, water and ratio from what it offers, and the profile it ran (temperature, bloom, pulses) in place of pour steps. The brew's page shows that profile. Editing a logged brew never changes the recipe or your Aiden.
+- Re-brew and the coffee page's *Brew it this way* repeat what an Aiden really ran for that cup: its ratio, basket, temperature and pulses, whatever the recipe says now. Comparing cups shows when the pulses differ.
+- An export leaves out which Aiden your recipes are on, so a restored recipe is sent again before you brew it.
+- *Import a brew.link* turns a link into a recipe, for the basket and water you choose.
+- Connect your Fellow account in Settings → Brewing → Fellow Aiden. It's kept in the private secrets file, never in the database, exports or backups. This uses Fellow's unofficial app service. Without an account, the settings are listed to enter by hand.
+- The Brewlab assistant and Recommend a brew know the Aiden's amounts and limits. The assistant sets up a brew on it the way Brew setup does
+  (basket, water, ratio, coffee, pulses), and can say in a gear draft that a brewer brews by itself.
+- The coffee page's *Next cup* gives advice an Aiden or a drip machine can follow, and Log a brew records the basket the water goes in.
+- The recipe library has two recipes for the Aiden.
+- Gear editor: brewers have a *Brew profiles* field (None / Fellow Aiden); the library's Fellow Aiden has it set.
+
+### Coffee filters
+
+- **Coffee filters.** Gear → Filters keeps the papers, cloths, metal filters and puck screens you brew with. Add them from a library of 45, with papers and puck screens for 40 to 58 mm espresso baskets and cloths for siphons (Hario, CAFEC,
+  Kalita, Origami, Chemex, AeroPress, Melitta, Fellow, Sibarist and more, each with its product page), which starts with what fits your brewers, or add
+  your own. Filters follow the household's Gear sharing and are in exports and restores.
+- **Recipes and brews say which filter.** Pick one, a stack of up to three, or No filter in the recipe editor, Brew setup and the log. Brew setup starts with the
+  recipe's, else the one you used last on that brewer. For espresso, AeroPress and the OXO Rapid Brewer they're a stack, drawn with the coffee in it: drag a filter above or below the coffee, or tap it to switch sides.
+- The coffee page compares cups made with the same filter, and says when the filter changed between two cups. Advice never puts another paper's effect down to the grind.
+- Recipes and the Brew Log can be filtered by coffee filter, and it travels in Brewlab JSON and CoffeeJSON files.
+- **Know how many filters are left.** Turn on *Count what's left* in a filter's editor and enter how many you have: every brew takes off as many as it used, and editing or deleting a brew keeps the number right.
+  Its card and Brew setup say when you're running low (10 or fewer, in Settings → Brewing → Gear care).
+- **Set a filter on past brews.** Pick the brewer, grind category and dates, see how many brews match, and undo it if it was wrong. Brews that already have a filter aren't changed.
+- **See what a filter does to your brews.** Insights → Brewing has *Filters and brew time*: the usual time with each filter, for the same recipe, and how long the last pour took to run through when you used
+  the timer. Setup charts the filters you brew with, *What you rate highest* and Taste can group by filter, and *What stands out* names a filter only when the recipe, grind and dose were alike.
+- Brew setup says how long your own brews took with another filter than the recipe's, once you have three timed brews with each.
+- **A filter can be the change to try.** When a brew stalls or drains slowly and a coarser grind didn't fix it, For next time can suggest one of your other filters, if it fits the brewer and ran faster in your own brews.
+  Save to recipe keeps it. Brewlab never goes by a maker's speed claim and never changes the grind for a filter by itself.
+- Dialing in and Brewing chart *Last pour to finish* against how cups turned out, and grind charts say when the cups used different filters.
+- **The assistant and Recommend a brew know your filters.** Ask which paper runs faster in your own brews, have it log a brew with a filter, or draft a filter to add. Recommend a brew only suggests one of yours that fits the brewer.
+- Prometheus metrics and the Grafana dashboard show brews and ratings by coffee filter, and how many are left. The demo's V60 brews use two papers.
+- First-run setup has a Filters step when your brewers take filters from the library, and adding a brewer in Gear offers the filters that fit it.
+- Gear editor: a brewer has *Filters it takes*, the shapes that go in it. Brewers from the library get theirs automatically.
+
+### Currency
+
+- **Your own currency.** Settings → Brewing → Units and defaults (and first-run setup) has a Currency for the household. Every price and cost
+  is shown in it: the Stash, coffee pages, Insights, Discover and the assistant. Changing it doesn't convert prices you've already saved, and
+  Brewlab asks first.
+- A price in another currency is converted when a coffee is added from a link, a photo's lookup, the assistant, Discover or a Brewlab JSON file. The form shows
+  the original price and the rate. Rates are the European Central Bank's daily ones, read only when a price needs converting. Without a rate the
+  price is left for you to fill in.
+- A price printed on a bag's photo is read too.
+- Restoring a Brewlab export brings back the household's currency and what it shares. Before, a restored household went back to sharing gear, stash and water.
+- Product links: a price written with a decimal comma ("24,50") is read right, and a price never takes the currency of another price on the page.
+- Grafana: money panels show plain amounts instead of US dollars, and `brewlab_currency_info` names the currency.
+
+### Pre-ground coffee and blade grinders
+
+- **Pre-ground coffee.** A bag can be whole beans or pre-ground, with an optional grind size from extra fine to extra coarse. Brewing a pre-ground
+  bag leaves out the grinder and grind setting, and warns when the size doesn't suit the brewer (fine coffee in a pour-over, say). The recipe
+  keeps its own setting for other coffees. The brew records that it was pre-ground, and how coarsely.
+- No bag from your Stash? Recipes, Brew setup, Save to Brew Log and Log a brew then have a Whole bean / Pre-ground switch of their own. A recipe can be saved for pre-ground coffee.
+- For pre-ground coffee, the recipe picker lists recipes that suit its size first, What should I brew? leaves out the ones that don't, and For next time,
+  Next cup and Recommend a brew don't suggest changing the grind. Filters, Insights, the assistant, links and photos of bags, Brewlab JSON
+  and CoffeeJSON know about it too.
+- **Blade grinders.** A new kind of grinder, for one without a dial. Recipes and brews on it have a *Grind size* and, if you time it, a *Grind time*
+  in place of a grind setting. Brew setup shows how long you ran it last time. Moving a recipe to or from a blade grinder suggests the usual size or
+  shows the other grinder's range; it never makes up a setting or a time.
+- For a blade grinder, For next time says to grind a little longer or shorter, Dialing in and Insights chart the grind time, and the Grind guide lists the
+  size to look for per brew method. First-run setup, filters, the assistant, Recommend a brew, Brewlab JSON and CoffeeJSON know about it too.
+- A recipe card's grinder follows the recipe when you change its grinder in Edit, instead of staying on the old one until the page reloads.
+
+### How much you drank
+
+- **How much did you drink?** Saving a large brew asks for the amount you had, in ml or oz, so a whole pot doesn't all count as your caffeine. Leave it empty
+  if you drank it all, or shared it evenly. When several people drank it, whoever made it can enter how much each had (*Split evenly* fills it in), and each can change
+  their own in the brew's details. The coffee used and its cost don't change.
+  It's asked from 600 g of water, and for any brew several people drank; Settings → Brewing → Daily caffeine limit changes that or turns it off.
+
+### Look and feel, and everything else
+
+- The grind setting has − and + buttons that move one click or mark of your grinder, and a number you type goes to the nearest one it has. For a
+  grinder without clicks, switch on *Stepless* in its editor (already on for the ones in the library) and what you type is kept.
+- *Dial notation* is gone. An Ode's settings between the numbers are now shown as what they are, 5⅓ and 5⅔, instead of 5.1 and 5.2. Your recipes and
+  brews are converted when you update.
+- Opening a recipe or a piece of gear closes the one that was open.
+- Fixed: editing a favorite recipe no longer takes it out of your favorites.
+- **Gear is in tabs: Grinders, Brewers and Filters.** The page opens on the tab you used last, and + adds the kind you're looking at. Its library lists only that kind, and the editor no longer asks whether it's a grinder or a brewer. With gear care on, a dot marks the tab with something due.
+- After saving a brew started from a Stash card, you're back on the Stash instead of on *Choose a recipe*.
+- First-run setup: the main button's text is readable again.
+- Messages like "Recipe saved" show one at a time, go when you move on, and no longer cover setup's Next button.
+- *Rating & notes* starts with the stars; what you brewed is below them.
+- A coffee's page has *Brew*, which picks a recipe and opens Brew setup, and *Next cup* always has *Brew it this way*.
+- Settings: brew improvement suggestions moved from AI & Discover to Brewing → Brew suggestions, as they work without AI.
+- The rating stars are one stop for a keyboard, and the arrow keys change them.
+- A brew saved offline and sent again no longer undoes what someone who drank it entered meanwhile. Use coffee refuses amounts that round to 0 g.
+- A shared pot no longer counts as one cup of yours on the coffee page, the Stash table and What should I brew?: cost per cup and cups left go by your share, as
+  Insights' cost per cup does.
+- Average daily caffeine starts at the first cup you logged, so a new person's isn't thinned out over days before they used Brewlab.
+- Insights: with *Household* chosen, Overview shows the average daily caffeine per person.
+- Gear cards are short: tap one for its details. Settings → Brewing is a list of pages, bag photos in the Stash are larger, and Dialing in has fewer boxes.
+- On/off settings are switches everywhere, and what's selected stands out more in the light theme.
+- × buttons, Remove links (red), pickers, card titles and card buttons look the same everywhere, and gear is *deleted* like everything else you save.
+- Brew setup, Save to Brew Log, Log a brew, Edit brew and the recipe editor ask for the same things in the same order, under the same names: coffee and water recipe,
+  grinder and grind, amounts, temperature and time, then the drink.
+- The brew timer has one Back button. It goes to Brew setup, and asks first once the timer runs.
+- A bag's ⋯ menu is in three parts, the + on Water also has *Make your own…*, and Insights → Coffee says once when a period has no coffee.
+- Tables in Insights keep their headings whole on a phone and scroll sideways.
+- A brew's page shows its scale answers once, without the radar chart of the same answers.
+- Gear and water editors ask before closing with unsaved changes, and Back from one opened from the library no longer leaves the page.
+- The brew page doesn't draw a freshness bar for a coffee without a roast date.
+- Easier to tap: small links, ⓘ buttons and small switches have a larger touch area. Settings rows keep their control on the right, and the
+  caffeine limit saves itself like the other numbers.
+- Discover says *Add to Stash*, the Grind guide writes a range as "20–35 clicks", and a saved message makes way for a form's error.
+- Costs have a price tag icon instead of a dollar sign. The log writes a grind as "Ode Gen 2 at 5".
+- **A lighter, more even look.** Pickers and search boxes have fully rounded ends, cards share the same spacing, and icons are drawn in one style. Stash cards are shorter: the status sits
+  beside the name, with the roaster, origin, process and roast on one line.
+- **Usage history** in a bag's ⋯ menu lists the coffee you took with *Use coffee*. Change an amount or its date, or remove an entry, and what's left in the
+  bag follows. Corrections of what's left are listed too from now on, and
+  so is what others in the household took. Grams from before dates were kept show as one line, so it adds up to the coffee page's number.
+- The coffee page's Freshness card is down to the bar and two short lines. The peak window, how long an open bag has left and your best cup are behind its ⓘ.
+- The tabs in Insights, Settings and Discover stay on one row and scroll sideways in a narrow browser window too, instead of wrapping. The mouse wheel scrolls them.
+- Back goes where it says: a brew opened from an Insights list returns to that list, the browser's Back steps through first-run setup, and Forward no longer lands on an empty page.
+- A recipe you're editing survives a page reload (a phone folding), a finished brew asks before it's discarded, and the same brew open in two windows can't replace what the first one saved.
+- With sign-in on, an open app picks up changes to what the household shares, at once when sharing is switched off.
+- Brewing a logged cup again fits its pours to the water that was logged.
+- The bag form starts with the coffee; filling it in from a photo or link is one line that opens. The Brew Log's filters start with the date. The water library is a list like the gear library.
+- *View brew* on the "Brew saved" message opens the brew you just saved.
+- Back from Settings goes to More, not through the tabs you looked at.
+- An open recipe shows its numbers once, with the grind for the grinder you picked. Long names show whole in the editors.
+- Switching grinder in Edit brew, Log a brew or the grind converter converts the setting or clears it, instead of keeping the other grinder's number. Steps like 1/8 show exactly.
+- Grinder editor: the dial's step and limits come before the grind ranges.
+- Sharing and opening CoffeeJSON take less reading, *Reset preferences* is at the bottom of Your taste, and the grind converter offers to add a grinder when you have none.
+- Insights: bars with a share are drawn against the whole, the caffeine limit's label is off the bars, and Compare two pairs its pickers.
+- Empty stars and scale stops are easier to see, long recipe names wrap, and an empty Stash or Brew Log says how to start.
+- An empty bag has a *Mark finished* button, and finishing one is a single button: saying how it was is optional. On a coffee's page, Edit is in the ⋯ menu, as on the Stash cards.
+- For an Aiden, the basket is right under the brewer in the recipe editor, Brew setup and Log a brew.
+- Insights shows one place to start until you've logged a brew.
+- The ratio's ⓘ explanation opens across the full width under the coffee and water boxes instead of pushing them away. In every form, an ⓘ explanation opens under its row, so the value stays beside its label. On/Off switches line up with their labels.
+- Copy buttons work over plain http on your network (browsers only offer the clipboard there to https pages): the brew.link and settings copies, Status → Copy, API tokens and Suggest to the library.
+- With a screen reader, the brew timer says when you reach the target time and when you're past it, instead of every second after it.
+- After the page reloaded with a dialog open (a phone folding, say), the browser's Back did nothing the first time. It now goes back at once.
+- Gear editor: a brewer's sizes and baskets, and a grinder's versions, each have their own box, with × to remove and a button to add another, instead of one box with commas. A Fellow Aiden says it brews by itself with its own screen.
+- Insights → Setup: *Drinks* counts filter coffee, cold brew, moka and Turkish coffee next to the espresso drinks, once you've made two kinds. An espresso with no drink set counts as an Espresso, here and in the filters.
+- Discover → Your taste: on a wide screen, Preferred, Rather avoid and Do not include are rows, so a long list of tags takes far less room.
+- Insights: long names in a donut's list wrap instead of being cut off.
+- Donuts sit in the middle of their cards, and Gear and Recipes cards side by side are the same height.
+
 ## 0.25.1
 
 - CoffeeJSON: a step that stirs, waits or presses while the water goes to a target is named for what it is ("Stir", with its target)

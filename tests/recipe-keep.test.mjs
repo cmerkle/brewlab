@@ -38,6 +38,18 @@ test("startup keeps look-alike recipes and their brews, every time", () => {
   }
 });
 
+test("editing a recipe keeps its star", async () => {
+  const { app, db } = createApp(openDb(path.join(tmp, "star.db")));
+  const id = addRecipe(db, { name: "Starred", favorite: 1 });
+  const server = await new Promise((r) => { const s = app.listen(0, "127.0.0.1", () => r(s)); });
+  const put = async (body) => { const r = await fetch(`http://127.0.0.1:${server.address().port}/api/recipes/${id}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "Starred", doseG: 16, waterG: 250, steps: [], ...body }) }); assert.equal(r.status, 200, await r.clone().text()); return (await r.json()).favorite; };
+  try {
+    assert.equal(await put({}), true, "not sent: kept");
+    assert.equal(await put({ favorite: false }), false, "sent: as asked");
+    assert.equal(await put({ doseG: 17 }), false);
+  } finally { server.close(); db.close(); }
+});
+
 test("restore keeps look-alike recipes too", async () => {
   const { db: src } = createApp(openDb(file));
   const ex = exportAll(src);

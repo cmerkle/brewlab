@@ -1,6 +1,8 @@
 import { varietiesOf, type Component } from "./composition.js";
 
 export const DEFAULT_CAFFEINE_LIMIT_MG = 400;
+/** From this much water (g) a brew asks how much of it you drank (`settings.largeBrewG`). */
+export const DEFAULT_LARGE_BREW_G = 600;
 
 type Beans = Pick<Component, "name" | "species" | "processMethod" | "decaffeination"> & { variety?: string | null };
 export type CaffeineCoffee = Beans & { decaf?: boolean; components?: Component[] | null };
@@ -16,6 +18,8 @@ export interface CaffeineModel {
   varieties?: { label: string; words: string[]; mgPerGram: number; source: string }[];
   unknownMgPerGram: number;
   decafMgPerGram: number;
+  /** Grams of water each gram of grounds keeps (left out: none). */
+  keptWaterPerGram?: number;
   extraction: { other: number; espresso: { baseRatio: number; base: number; perRatio: number; min: number; max: number } };
 }
 
@@ -76,5 +80,25 @@ export function estimateCaffeineMg(brew: CaffeineBrew, bag: CaffeineCoffee | und
   return dose * caffeinePerGram(brew, bag, model) * extracted;
 }
 
-export const caffeineShareMg = (brew: { caffeineMg?: number | null; share?: number }): number =>
-  (brew.caffeineMg ?? 0) * (brew.share ?? 1);
+/** The coffee in the cup or pot, in ml: the water less what the grounds keep (espresso's recorded water is already its yield). */
+export function beverageMl(brew: CaffeineBrew, model: CaffeineModel | undefined): number | null {
+  if (brew.waterG == null || !(brew.waterG > 0)) return null;
+  if (brew.method === "espresso") return brew.waterG;
+  return Math.max(brew.waterG / 2, brew.waterG - (brew.doseG ?? 0) * (model?.keptWaterPerGram ?? 0));
+}
+
+/**
+ * How much of a brew each of its drinkers had (0–1, in the order given), from the ml they said and what the brew came to. The others
+ * share evenly, but never more than what's left. Answers adding up to more than the brew are scaled down to it. This is only what was
+ * drunk (caffeine): the coffee used and what it cost stay whole, whoever drank it.
+ */
+export function drankShares(ml: readonly (number | null | undefined)[], totalMl: number | null): number[] {
+  const parts = ml.map((x) => (x == null || !totalMl ? null : x / totalMl));
+  const said = parts.reduce<number>((a, p) => a + (p ?? 0), 0), open = parts.filter((p) => p == null).length;
+  const each = open ? Math.min(1 / parts.length, Math.max(0, 1 - said) / open) : 0;
+  return parts.map((p) => (p == null ? each : p / Math.max(1, said)));
+}
+
+/** `drankShare`: how much of it you drank, when that isn't simply your share of the coffee. */
+export const caffeineShareMg = (brew: { caffeineMg?: number | null; share?: number; drankShare?: number }): number =>
+  (brew.caffeineMg ?? 0) * (brew.drankShare ?? brew.share ?? 1);

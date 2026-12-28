@@ -2,7 +2,7 @@
 // intervals and the Settings card.
 import { useEffect, useRef, useState } from "react";
 import { api, type Gear } from "../api";
-import { CardHead, ErrorBox, Field, FullScreen, Info, NumInput, fmtDate, useData } from "../ui";
+import { Switch, CardHead, ErrorBox, Field, FullScreen, Info, NumInput, fmtDate, useData } from "../ui";
 import { RangeBar } from "../cards";
 import { dayKey } from "../../shared/insights";
 import { httpUrl } from "../../shared/url";
@@ -14,7 +14,7 @@ export interface CareState { tasks: CareTask[]; items: CareItem[] }
 export const useCareDue = () => useData().care.items.filter((i) => i.due).length;
 
 /** A gear card's care: one line per task, each with its own Done once it's due, then Undo for as long as the page stays open. */
-export function GearCareLines({ gear }: { gear: Gear }) {
+export function GearCareLines({ gear, dueOnly = false }: { gear: Gear; dueOnly?: boolean }) {
   const { care, settings, setCare, act } = useData();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -34,8 +34,9 @@ export function GearCareLines({ gear }: { gear: Gear }) {
     }, ok);
     setBusy(false);
   };
-  const items = care.items.filter((i) => i.gearId === gear.id);
-  if (!settings.gearCare.enabled || !items.length) return null;
+  const all = care.items.filter((i) => i.gearId === gear.id);
+  const items = dueOnly ? all.filter((i) => i.due || (doneIds[i.task] != null && i.history[0]?.id === doneIds[i.task])) : all;
+  if (!settings.gearCare.enabled || (!items.length && !open)) return null;
   return (
     <>
       <div className="care-lines" ref={box} data-testid={`care-${gear.id}`}>
@@ -90,7 +91,7 @@ function CareDialog({ gear, onClose }: { gear: Gear; onClose: () => void }) {
                   // Two on one day are told apart by their time.
                   const when = i.history.some((x) => x.id !== h.id && fmtDate(x.doneAt) === fmtDate(h.doneAt)) ? `${fmtDate(h.doneAt)}, ${new Date(h.doneAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}` : fmtDate(h.doneAt);
                   return <li key={h.id} className="row"><span className="grow">Done {when}</span>
-                  <button type="button" className="link small" disabled={busy} aria-label={`Remove: ${i.label}, ${when}`} onClick={() => run(() => api.del<CareState>(`/api/care/${h.id}`), "Removed")}>Remove</button></li>;
+                  <button type="button" className="link danger small" disabled={busy} aria-label={`Remove: ${i.label}, ${when}`} onClick={() => run(() => api.del<CareState>(`/api/care/${h.id}`), "Removed")}>Remove</button></li>;
                 })}
               </ul>}
             </section>
@@ -181,7 +182,7 @@ export function CareFields({ type, category, value, onChange }: Kind & { value: 
           {t ? <div className="care-added inline-info"><strong>{t.label}</strong><TaskInfo task={t} /></div>
             : <Field label="Reminder" htmlFor={`ge-care-${id}-label`}><input id={`ge-care-${id}-label`} value={v.label ?? ""} maxLength={60} placeholder="Replace the gasket" onChange={(e) => set(id, { label: e.target.value })} /></Field>}
           <IntervalFields id={`ge-care-${id}`} unit={unit} value={v} onChange={(p) => set(id, { mode: "own", ...p })} />
-          <button type="button" className="link small care-remove" aria-label={`Remove reminder: ${t?.label ?? (v.label || "New reminder")}`} onClick={() => remove(id)}>Remove</button>
+          <button type="button" className="link danger small care-remove" aria-label={`Remove reminder: ${t?.label ?? (v.label || "New reminder")}`} onClick={() => remove(id)}>Remove</button>
         </div>
       ))}
       <div className="group">
@@ -222,10 +223,8 @@ export function GearCareSettingsCard() {
   };
   return (
     <section className="card stack" data-testid="gear-care-settings">
-      <CardHead title="Gear care" info={<>Maintenance reminders on the Gear tab, with a dot on the tab when something's due (Settings → Notifications can also send them to your phone or email): one interval for all your grinders and one for all your brewing machines (espresso machines and drip coffee makers, not drippers). Due after so many grams or brews, or so many days, whichever comes first; empty both to switch one off. Every brew logged on the gear counts, whoever made it. Counting starts when you switch this on. The starting numbers are rules of thumb, so check your gear's manual. In its editor, any piece of gear can have its own interval and more reminders, like a backflush and a descale.</>}>
-        <div className="seg big" role="group" aria-label="Gear care reminders">
-          {[true, false].map((v) => <button key={String(v)} className={g.enabled === v ? "on" : ""} aria-pressed={g.enabled === v} onClick={() => act(() => saveSettings({ gearCare: { ...g, enabled: v } }))}>{v ? "On" : "Off"}</button>)}
-        </div>
+      <CardHead title="Reminders" info={<>Maintenance reminders on the Gear tab, with a dot on the tab when something's due (Settings → Notifications can also send them to your phone or email): one interval for all your grinders and one for all your brewing machines (espresso machines and drip coffee makers, not drippers). Due after so many grams or brews, or so many days, whichever comes first; empty both to switch one off. Every brew logged on the gear counts, whoever made it. Counting starts when you switch this on. The starting numbers are rules of thumb, so check your gear's manual. In its editor, any piece of gear can have its own interval and more reminders, like a backflush and a descale.</>}>
+        <Switch aria-label="Gear care reminders" checked={g.enabled} onChange={(v) => act(() => saveSettings({ gearCare: { ...g, enabled: v } }))} />
       </CardHead>
       {g.enabled && <>
         {tasks.map((t) => {

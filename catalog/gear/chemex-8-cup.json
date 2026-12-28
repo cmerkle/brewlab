@@ -1,11 +1,16 @@
 {
   "id": "chemex-8-cup",
-  "version": 1,
+  "version": 2,
   "name": "Chemex 8-cup",
   "brand": "Chemex",
   "type": "brewer",
   "coffeejsonId": "chemex",
   "category": "other",
   "details": "Large glass pour-over brewer with thick bonded filters.",
-  "defaultMethod": "pourover"
+  "defaultMethod": "pourover",
+  "filterFits": [
+    {
+      "fit": "chemex-6"
+    }
+  ]
 }

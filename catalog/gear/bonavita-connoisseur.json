@@ -7,5 +7,6 @@
   "coffeejsonId": "bonavita-connoisseur",
   "category": "batch-brewer",
   "details": "8-cup drip coffee maker.",
-  "defaultMethod": "batch"
+  "defaultMethod": "batch",
+  "automatic": true
 }

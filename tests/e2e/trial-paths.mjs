@@ -7,6 +7,9 @@
 // - Settings → Data → Backups keeps a copy of photos when ticked.
 // Uses a fresh demo install (it adds brews):  BASE=http://localhost:3110 node trial-paths.mjs  (BROWSER=webkit for WebKit)
 import { chromium, webkit, devices } from "playwright";
+// The grind field shows an Ode's thirds as fractions ("7⅓").
+const grindOf = async (p, id = "#sd-grind") => { const t = await p.locator(id).inputValue(), f = { "⅓": 1 / 3, "⅔": 2 / 3 }[t.at(-1)]; return t === "" ? NaN : f ? Number(t.slice(0, -1)) + f : Number(t); };
+const grindUntil = async (p, ok) => { for (let i = 0; i < 80; i++) { if (ok(await grindOf(p))) return true; await p.waitForTimeout(100); } return false; };
 
 const BASE = process.env.BASE ?? "http://localhost:3103";
 const browser = await (process.env.BROWSER === "webkit" ? webkit : chromium).launch();
@@ -60,8 +63,8 @@ try {
   await banner.waitFor();
   check(/Go back to what you had/.test(await banner.innerText()), "Brew setup offers to go back");
   await p.getByTestId("next-time-apply").click();
-  await p.waitForFunction((g) => Number(document.querySelector("#sd-grind")?.value) === g, recipe.grindSetting).catch(() => {});
-  check(Number(await p.locator("#sd-grind").inputValue()) === recipe.grindSetting, `Apply sets the grind back to ${recipe.grindSetting}`);
+  await grindUntil(p, (n) => Math.abs(n - recipe.grindSetting) < 1e-9);
+  check(Math.abs(await grindOf(p) - recipe.grindSetting) < 1e-9, `Apply sets the grind back to ${recipe.grindSetting}`);
   await closeSetup();
 
   // 2. A trial brewed with another coffee: Brew setup says which and switches to it.

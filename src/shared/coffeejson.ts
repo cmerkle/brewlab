@@ -14,9 +14,12 @@
 // - Unknown units, roast levels and enums count as absent; unknown members ride along: an opened recipe or coffee
 //   keeps the element it came from, and sharing it again sends that element with only what was changed replaced.
 // - Shares carry no personal state: no bag size, price, purchase/opened dates, ratings or notes of your own.
+import { filtersWords, MAX_KEPT, tidyFilters, type FiltersUsed, type UsedFilter } from "./coffeefilter.js";
 import { versionMatch } from "./variants.js";
 import { componentsProblem, tidyComponents, varietiesOf, type Component } from "./composition.js";
 import { DECAFFEINATION_METHODS, separateDecaffeination, type Decaffeination } from "./decaffeination.js";
+import { GRIND_SIZE_LABELS, isGrindSize, type GrindSize } from "./grindsize.js";
+import { isBlade } from "./blade.js";
 import { M_PER_FT, MAX_ELEVATION_M, tidyElevation } from "./elevation.js";
 import { pruneToSchema, realDate } from "./jsonschema.js";
 import { METHODS, METHOD_LABELS, convertSetting, fmtGrind, rangeFor, toGrindNumber, type GrinderLike, type Method } from "./grind.js";
@@ -220,13 +223,17 @@ export interface RecipeBase {
   targetSec?: number | null;
   /** The drink and milk (milkKey); absent in bases kept before milk drinks (= none). */
   milk?: string;
+  /** A blade grinder's size and time; absent in bases kept before there were any (= none). */
+  grindSize?: string | null; grindTimeSec?: number | null;
+  /** The filters (filterBase); absent when none is recorded, and in bases kept before filters. */
+  filter?: string;
   /** Source steps read into the notes instead of into the timer. */
   prepSteps?: number[];
 }
 export function recipeBase(r: {
   name?: string | null; method?: string | null; doseG?: number | null; waterG?: number | null; tempC?: number | null; brewerId?: string | null; brewerName?: string | null;
-  grinderId?: string | null; grinderName?: string | null; grindSetting?: number | null; steps?: Step[] | null; notes?: string | null; targetSec?: number | null;
-  drink?: string | null; milkG?: number | null; milkType?: string | null;
+  grinderId?: string | null; grinderName?: string | null; grindSetting?: number | null; grindSize?: string | null; grindTimeSec?: number | null; steps?: Step[] | null; notes?: string | null; targetSec?: number | null;
+  drink?: string | null; milkG?: number | null; milkType?: string | null; filters?: FiltersUsed;
 }): RecipeBase {
   return {
     name: (r.name ?? "").trim(), method: r.method ?? null, doseG: r.doseG ?? null, waterG: r.waterG ?? null, tempC: r.tempC ?? null,
@@ -234,8 +241,12 @@ export function recipeBase(r: {
     grindSetting: r.grindSetting ?? null,
     steps: JSON.stringify((r.steps ?? []).map((s) => [s.label.trim(), s.detail?.trim() || null, s.targetWaterG ?? null, s.atSec ?? null, ...(s.coffeejsonIndex == null ? [] : [s.coffeejsonIndex])])),
     notes: (r.notes ?? "").trim(), targetSec: r.targetSec ?? null, milk: milkKey(r),
+    ...(r.grindSize ? { grindSize: r.grindSize } : {}), ...(r.grindTimeSec != null ? { grindTimeSec: r.grindTimeSec } : {}),
+    ...(r.filters?.length ? { filter: filterBase(r.filters) } : {}),
   };
 }
+/** What a recipe's filters are compared by: names, counts and places, never ids. */
+const filterBase = (l: FiltersUsed) => JSON.stringify((l ?? []).map((f) => [f.name, f.n, f.place === "top" ? "top" : null]));
 /** A RecipeBase milk value back as fields. */
 const milkOf = (key: string) => { const [drink, milkG, milkType] = JSON.parse(key) as [string | null, number | null, string | null]; return { drink, milkG, milkType }; };
 /** The drink and milk as a RecipeBase value ("" when none, which a base kept before milk drinks also reads as). */
@@ -254,6 +265,10 @@ export interface ImportedRecipe {
     targetSec: number | null;
     /** A `milk` addition: its mass and, when its note names a milk Brewlab knows, the milk. */
     milkG?: number | null; milkType?: string | null; drink?: string | null;
+    /** The filter the recipe names: yours by that exact name, else its name only. */
+    filters?: FiltersUsed;
+    /** On your blade grinder: the recipe's size, and its time when it was written for one. */
+    grindSize?: GrindSize | null; grindTimeSec?: number | null;
   };
   /** The sender's grind in words ("Comandante C40, 22 clicks"), if any. */
   statedGrind: string | null;
@@ -272,6 +287,8 @@ export interface ImportedRecipe {
 
 export interface BagDraft {
   name: string; roaster: string | null; origin: string | null; processMethod: string | null; roastLevel: string | null; roastDate: string | null;
+  /** Sold ground (`form`). */
+  preGround?: boolean;
   decaffeination?: Decaffeination | null;
   tastingNotes: string[]; url: string | null; notes: string | null; restWindow: { rest: number; peakEnd: number } | null;
   variety: string | null; producer: string | null; elevationLow: number | null; elevationHigh: number | null; species: string | null;
@@ -281,12 +298,12 @@ export interface BagDraft {
 /** The fields a bag share compares to tell what was changed after opening. */
 export interface BagBase { name: string; roaster: string; origin: string; processMethod: string; roastLevel: string; roastDate: string; url: string; tastingNotes: string; decaffeination?: Decaffeination | null;
   /** Added with blends (2026-12-16): a base kept before then lacks them, and a missing key compares as "". */
-  species?: string; variety?: string; producer?: string; elevation?: string; components?: string; restWindow?: string }
+  species?: string; variety?: string; producer?: string; elevation?: string; components?: string; restWindow?: string; ground?: string }
 /** Metres as a BagBase value ("1800-2000"; "" when none), so a bag saved unchanged compares equal. */
 const elevKey = (b: { elevationLow?: number | null; elevationHigh?: number | null }) => (b.elevationLow == null ? "" : `${Math.round(b.elevationLow)}-${b.elevationHigh == null ? "" : Math.round(b.elevationHigh)}`);
 const restKey = (window: BagDraft["restWindow"] | undefined) => window ? `${window.rest}-${window.peakEnd}` : "";
 export function bagBase(b: { name?: string | null; roaster?: string | null; origin?: string | null; processMethod?: string | null; roastLevel?: string | null; roastDate?: string | null; url?: string | null; tastingNotes?: string[] | null; decaffeination?: Decaffeination | null;
-  species?: string | null; variety?: string | null; producer?: string | null; elevationLow?: number | null; elevationHigh?: number | null; components?: Component[] | null; restWindow?: BagDraft["restWindow"] }): BagBase {
+  species?: string | null; variety?: string | null; producer?: string | null; elevationLow?: number | null; elevationHigh?: number | null; components?: Component[] | null; restWindow?: BagDraft["restWindow"]; preGround?: boolean | null }): BagBase {
   const s = (x: string | null | undefined) => (x ?? "").trim();
   // Tidied the way a saved bag is (links through httpUrl, tags trimmed, lowercased and de-duplicated: cleanTags in
   // src/server/bags.ts), so a bag saved unchanged compares equal to what it opened as.
@@ -297,7 +314,7 @@ export function bagBase(b: { name?: string | null; roaster?: string | null; orig
   const flat = (x: string | null | undefined) => (blend ? "" : s(x));
   return { name: s(b.name), roaster: s(b.roaster), origin: flat(b.origin), processMethod: flat(b.processMethod), roastLevel: s(b.roastLevel), roastDate: s(b.roastDate), url: httpUrl(b.url) ?? s(b.url), tastingNotes: JSON.stringify(tags),
     ...(b.decaffeination ? { decaffeination: b.decaffeination } : {}),
-    species: flat(b.species), variety: flat(b.variety), producer: flat(b.producer), elevation: blend ? "" : elevKey(b), components: blend ? JSON.stringify(parts) : "", restWindow: restKey(b.restWindow) };
+    species: flat(b.species), variety: flat(b.variety), producer: flat(b.producer), elevation: blend ? "" : elevKey(b), components: blend ? JSON.stringify(parts) : "", restWindow: restKey(b.restWindow), ground: b.preGround ? "1" : "" };
 }
 
 /** What came in, kept with a saved recipe or bag, unless it's too big to keep (it's then written fresh when shared). */
@@ -338,6 +355,8 @@ export interface ReadContext {
   /** The person's own today (their device's local day), to tell a future roast date; else the latest day anywhere (UTC+14). */
   today?: string | null;
   vocab?: CjVocab;
+  /** The person's coffee filters, to link one named exactly the same. */
+  filters?: { id: number; name: string }[];
   /** The milks Brewlab knows (catalog/brew-vocab.json milkTypes), to read a milk addition's note. */
   milkTypes?: string[];
   drinks?: string[];
@@ -476,7 +495,12 @@ function readRecipe(r: Obj, ctx: ReadContext): ImportedRecipe {
   if (size || microns) notes.push(`Grind size in the recipe: ${[size, microns ? `about ${microns} µm` : null].filter(Boolean).join(", ")}.`);
   const grind = grindOptions(ctx, grinderRef, setting, method, warnings);
   const pick = grind.find((o) => o.how === "same") ?? grind.find((o) => o.setting != null) ?? null;
-  if (!pick && (setting || size || microns)) warnings.push(`Grind: no setting was filled in${setting ? " (Brewlab couldn't work one out for your grinders)" : ""}. Choose one in the editor${size ? ` (the recipe says ${size})` : ""}.`);
+  // A blade grinder has no dial to convert to, but it can go by the recipe's size. Its setting, when the sender had one too, is a time.
+  const blades = ctx.gear.filter((x) => x.type === "grinder" && isBlade(x));
+  const time = /^(\d{1,3}) ?(?:s|secs?|seconds?)$/i.exec(setting ?? ""), bladeTime = time && Number(time[1]) >= 1 && Number(time[1]) <= 600 ? Number(time[1]) : null;
+  const blade = pick ? null : blades.find((x) => bladeTime != null && x.name.toLowerCase() === grinderRef?.label.toLowerCase()) ?? (isGrindSize(g.size) ? blades[0] ?? null : null);
+  const bladeGrind = blade ? { grindSize: isGrindSize(g.size) ? g.size : null, grindTimeSec: blade.name.toLowerCase() === grinderRef?.label.toLowerCase() ? bladeTime : null } : null;
+  if (!pick && !blade && (setting || size || microns)) warnings.push(`Grind: no setting was filled in${setting ? " (Brewlab couldn't work one out for your grinders)" : ""}. Choose one in the editor${size ? ` (the recipe says ${size})` : ""}.`);
 
   // Steps, in order. A step pours when it has a time and a water target, whatever its kind. Prep before anything is
   // timed or poured goes to the notes (Brewlab's timer starts at the first step).
@@ -549,6 +573,9 @@ function readRecipe(r: Obj, ctx: ReadContext): ImportedRecipe {
     drink = (ctx.drinks ?? []).find((d) => d.toLowerCase() === said[1].trim().toLowerCase()) ?? said[1].trim().slice(0, 60);
     more = withoutDrinkLine(more) || null;
   }
+  // More than one filter, or where one sits, is a "Filters: …" paragraph Brewlab wrote: back into the field, so it follows the filters when shared again.
+  const listed = more && isObj(r.filter) ? readFiltersNote(more, text(r.filter.label, 100)) : null;
+  if (listed) more = withoutBlock(more!, listed.block) || null;
   if (more) notes.unshift(more);
   if (desc) notes.unshift(desc);
   const basket = gearRef(r.basket, ctx);
@@ -556,7 +583,14 @@ function readRecipe(r: Obj, ctx: ReadContext): ImportedRecipe {
     basket ? `basket: ${basket.label}` : null].filter(Boolean);
   if (shot.length) notes.push(`Shot: ${shot.join(", ")}.`);
   if (windowSaid) notes.push(`Brew time in the recipe: ${windowSaid}.`);
-  if (isObj(r.filter)) {
+  let filters: FiltersUsed = null;
+  if (isObj(r.filter) && text(r.filter.label, 100)) {
+    const label = text(r.filter.label, 100)!;
+    filters = tidyFilters((listed?.filters ?? [{ id: null, name: label, n: 1, place: null }]).map((f) => {
+      const own = ctx.filters?.find((x) => x.name.trim().toLowerCase() === f.name.toLowerCase());
+      return { ...f, id: own?.id ?? null, name: own?.name ?? f.name };
+    }));
+  } else if (isObj(r.filter)) {
     const f = r.filter;
     const what = [text(f.label, 100), typeof f.material === "string" ? `${f.material} filter` : null].filter(Boolean).join(", ");
     if (what) notes.push(`Filter: ${what}.`);
@@ -598,9 +632,9 @@ function readRecipe(r: Obj, ctx: ReadContext): ImportedRecipe {
 
   const draft: ImportedRecipe["draft"] = {
     name, method, brewerId: brewer?.id ?? null, brewerName: brewer?.name ?? brewerRef?.label ?? null, doseG, waterG, tempC,
-    grinderId: pick?.grinderId ?? null, grinderName: pick?.name ?? null, grindSetting: pick?.setting ?? null, steps,
+    grinderId: pick?.grinderId ?? blade?.id ?? null, grinderName: pick?.name ?? blade?.name ?? null, grindSetting: pick?.setting ?? null, ...(bladeGrind ?? {}), steps,
     notes: notes.join("\n\n").slice(0, 5000) || null, coffee: null, inventoryId: null, targetSec: finish,
-    ...(milkG != null || milkType || drink ? { milkG, milkType, drink } : {}),
+    ...(milkG != null || milkType || drink ? { milkG, milkType, drink } : {}), ...(filters ? { filters } : {}),
   };
   return { draft, statedGrind, grind, warnings, recommended: r.recommended === true, bean: null, carried: keep(r, { ...recipeBase(draft), prepSteps }) };
 }
@@ -626,7 +660,7 @@ const variantMatch = (stated: string | null, g: GearRef) => versionMatch(stated 
 
 /** A setting for each of the person's grinders, from the sender's grinder and setting. */
 function grindOptions(ctx: ReadContext, ref: { id: string | null; label: string; variant: string | null } | null, setting: string | null, method: Method | null, warnings: string[]): GrindOption[] {
-  const mine = ctx.gear.filter((g) => g.type === "grinder");
+  const mine = ctx.gear.filter((g) => g.type === "grinder" && !isBlade(g));
   const cjId = ref?.id ?? null, variant = ref?.variant ?? null, shown = text(variant, 40);
   // The same grinder: its id, unless both sides name a variant and they differ (an Ode Gen 2 setting means nothing on a Gen 1).
   const byId = cjId ? mine.filter((g) => g.coffeejsonId && canon(g.coffeejsonId, ctx) === cjId) : [];
@@ -796,7 +830,7 @@ function readBean(b: Obj, ctx: ReadContext): ImportedBean {
     const said = lo != null && hi != null ? `${lo}–${hi} days after roasting` : lo != null ? `from ${lo} days after roasting` : hi != null ? `within ${hi} days of roasting` : null;
     if (said) lines.push(`Rest: the roaster says brew it ${said}.`);
   }
-  if (own(FORM_WORDS, b.form) && b.form !== "bean") lines.push(`Form: ${own(FORM_WORDS, b.form)}.`);
+  if (own(FORM_WORDS, b.form) && b.form !== "bean" && b.form !== "ground") lines.push(`Form: ${own(FORM_WORDS, b.form)}.`);
   if (own(EXTRACTION_WORDS, b.preferred_extraction)) lines.push(`Roasted for ${own(EXTRACTION_WORDS, b.preferred_extraction)} (the roaster's intent; any brew works).`);
   const certs = texts(b.certifications, 60);
   if (certs.length) lines.push(`Certifications the roaster states (not checked): ${certs.map((c) => c.replace(/_/g, " ")).join(", ")}.`);
@@ -815,6 +849,7 @@ function readBean(b: Obj, ctx: ReadContext): ImportedBean {
   const draft: BagDraft = {
     name, roaster, origin, processMethod, roastLevel, roastDate, tastingNotes: roasterNotes, url: webUrl(b.url), restWindow, ...own1, components,
     ...(typeof b.decaf === "boolean" ? { decaffeination: b.decaf ? "decaf" : "none" } : {}),
+    ...(b.form === "ground" ? { preGround: true } : {}),
     notes: lines.length ? `From a CoffeeJSON file:\n${lines.join("\n")}`.slice(0, 5000) : null,
   };
   return { draft, warnings, existing: null, carried: keep(b, bagBase(draft)) };
@@ -827,6 +862,10 @@ export interface RecipeOut {
   steps: Step[]; notes: string | null; brewerId?: string | null; brewerName?: string | null; grinderId?: string | null; grinderName?: string | null;
   targetSec?: number | null;
   drink?: string | null; milkG?: number | null; milkType?: string | null;
+  /** The filters; the first goes out as the format's `filter`, `material` from your gear (unknown = other). */
+  filters?: (UsedFilter & { material?: string | null })[] | null;
+  /** On a blade grinder: how coarse (the format's `grind.size`) and how long (its `setting`, in words). */
+  grindSize?: string | null; grindTimeSec?: number | null;
 }
 export interface WriteContext {
   /** CoffeeJSON's gear registry, as for reading. */
@@ -881,12 +920,14 @@ function authorRecipe(r: RecipeOut, gear: GearIn, ctx: WriteContext): Obj {
   });
   const grinder = gearObj(gear.grinder, gear.grinderName, ctx);
   const brewer = gearObj(gear.brewer, gear.brewerName, ctx);
-  const setting = r.grindSetting != null ? fmtGrind(r.grindSetting, gear.grinder) : null;
+  const setting = r.grindSetting != null ? fmtGrind(r.grindSetting, gear.grinder) : r.grindTimeSec != null ? `${r.grindTimeSec} s` : null;
+  const grindSize = r.grindSetting == null && isGrindSize(r.grindSize) ? r.grindSize : null;
   const french = gear.brewer?.category === "french-press";
   // The drink's paragraph once (a copy already in the notes isn't repeated); a note of the person's own stays as written.
   const dn = drinkNote(r);
   const own = r.notes?.replace(OPENED_LINE, "").trim() ?? "";
-  const notes = [dn ? own.split("\n\n").filter((p) => p.trim() !== dn).join("\n\n").trim() : own, dn].filter(Boolean).join("\n\n");
+  const fn = filtersNote(r.filters);
+  const notes = [own.split("\n\n").filter((p) => p.trim() !== dn && p.trim() !== fn).join("\n\n").trim(), dn, fn].filter(Boolean).join("\n\n");
   return {
     title: r.name,
     ...(method ? { method: french && method === "immersion" ? "french_press" : TO_METHOD[method] } : {}),
@@ -895,13 +936,34 @@ function authorRecipe(r: RecipeOut, gear: GearIn, ctx: WriteContext): Obj {
     coffee: { value: r.doseG, unit: "gram" },
     ...(espresso ? { yield: { value: r.waterG, unit: "gram" } } : { water: { value: r.waterG, unit: "gram" } }),
     ...(r.tempC != null ? { water_temp: { value: r.tempC, unit: "celsius" } } : {}),
-    ...(grinder || setting ? { grind: { ...(grinder ? { grinder } : {}), ...(setting ? { setting } : {}) } } : {}),
+    ...(grinder || setting || grindSize ? { grind: { ...(grinder ? { grinder } : {}), ...(setting ? { setting } : {}), ...(grindSize ? { size: grindSize } : {}) } } : {}),
     ...(steps.length ? { steps } : {}),
     ...(r.targetSec != null ? { finish_s: r.targetSec } : lastFinish ? { finish_s: r.steps.at(-1)!.atSec } : {}),
     ...(milkAddition(r) ? { additions: [milkAddition(r)] } : {}),
+    ...(r.filters?.length ? { filter: { material: r.filters[0].material ?? "other", label: r.filters[0].name } } : {}),
     ...(notes ? { notes } : {}),
   };
 }
+/** More than one filter, or where one sits: a paragraph of the notes, as the format has a single `filter`. */
+const filtersNote = (l: readonly UsedFilter[] | null | undefined) => {
+  if (!l?.length || filtersWords(l) === l[0].name) return null;
+  // A name with the list's own punctuation in it goes in quotes.
+  return `Filters: ${filtersWords(l.map((f) => (/, |\((?:top|bottom)\)$|^\d × /.test(f.name) ? { ...f, name: `“${f.name}”` } : f)))}.`;
+};
+/** That paragraph read back, only when it says exactly what Brewlab would write for these filters and starts with the element's own. */
+function readFiltersNote(notes: string, label: string | null): { block: string; filters: UsedFilter[] } | null {
+  for (const block of notes.split("\n\n").map((p) => p.trim())) {
+    const said = /^Filters: ([^\n]+)\.$/.exec(block)?.[1];
+    if (!said) continue;
+    const filters = said.split(/, (?=(?:[^“”]|“[^“”]*”)*$)/).map((part): UsedFilter => {
+      const m = /^(?:([2-9]) × )?(.+?)(?: \((bottom|top)\))?$/.exec(part)!;
+      return { id: null, name: /^“.*”$/.test(m[2]) ? m[2].slice(1, -1) : m[2], n: Number(m[1] ?? 1), place: (m[3] as UsedFilter["place"]) ?? null };
+    });
+    if (filters.length <= MAX_KEPT && filters[0].name === label && filtersNote(filters) === block) return { block, filters };
+  }
+  return null;
+}
+const filterOf = (key: string | undefined): UsedFilter[] => (key ? (JSON.parse(key) as [string, number, UsedFilter["place"]][]).map(([name, n, place]) => ({ id: null, name, n, place })) : []);
 /** Paragraphs reading writes from an element's structured members (see readRecipe). */
 const GENERATED_BLOCK = /^(?:(?:Iced\. )?Add: .+\.|Shot: .+\.|Brew time in the recipe: .+\.|Filter: .+\.|Recipe by .+\.|Based on \S+)$/s;
 /** A drink without milk, which no addition carries: its own paragraph of the notes (the format has no drink). */
@@ -1092,10 +1154,11 @@ export function recipeElement(r: RecipeOut, gear: GearIn, ctx: WriteContext, car
   else if (now.doseG !== was.doseG) overlay(out, fresh, out.water != null || out.yield != null ? ["ratio"] : ["basis", "water", "yield", "ratio"]);
   if (now.tempC !== was.tempC) overlay(out, fresh, ["water_temp"]);
   if (now.brewer !== was.brewer) overlay(out, fresh, ["brewer"]);
-  if (now.grinder !== was.grinder || now.grindSetting !== was.grindSetting) {
-    // Brewlab owns the grinder and setting; the sender's size and microns stay.
+  const sizeChanged = (now.grindSize ?? null) !== (was.grindSize ?? null);
+  if (now.grinder !== was.grinder || now.grindSetting !== was.grindSetting || sizeChanged || (now.grindTimeSec ?? null) !== (was.grindTimeSec ?? null)) {
+    // Brewlab owns the grinder and setting; the sender's microns stay, and their size unless a blade grinder's was changed.
     const g: Obj = isObj(out.grind) ? { ...out.grind } : {};
-    overlay(g, isObj(fresh.grind) ? fresh.grind : {}, ["grinder", "setting"]);
+    overlay(g, isObj(fresh.grind) ? fresh.grind : {}, ["grinder", "setting", ...(sizeChanged ? ["size"] : [])]);
     if (Object.keys(g).length) out.grind = g; else delete out.grind;
   }
   const stepsChanged = now.steps !== was.steps, notesChanged = now.notes !== was.notes;
@@ -1134,6 +1197,13 @@ export function recipeElement(r: RecipeOut, gear: GearIn, ctx: WriteContext, car
       if (kept) out.notes = kept; else delete out.notes;
     }
   }
+  if ((now.filter ?? "") !== (was.filter ?? "")) {
+    overlay(out, fresh, ["filter"]);
+    if (!notesChanged) {
+      const kept = [withoutBlock(typeof out.notes === "string" ? out.notes : "", filtersNote(filterOf(was.filter))), filtersNote(r.filters)].filter(Boolean).join("\n\n");
+      if (kept) out.notes = kept; else delete out.notes;
+    }
+  }
   if (notesChanged) {
     // The editor includes a copy of the prep steps. Keep the structured steps and omit their unchanged copy.
     // So are the other paragraphs reading wrote from structured members the element still carries (additions, the shot,
@@ -1161,6 +1231,8 @@ export function toCoffeeJson(r: RecipeOut, gear: GearIn, generator: { name: stri
 
 export interface BagOut {
   name: string; roaster: string | null; origin: string | null; processMethod: string | null; roastLevel: string | null; roastDate: string | null;
+  preGround?: boolean;
+  grindSize?: string | null;
   decaffeination?: Decaffeination | null;
   url: string | null; tastingNotes: string[];
   variety?: string | null; producer?: string | null; elevationLow?: number | null; elevationHigh?: number | null; species?: string | null; components?: Component[] | null;
@@ -1245,6 +1317,8 @@ export function beanElement(b: BagOut, vocab: CjVocab, opts: { roasterNotes: boo
     if (cj) fresh.roast_level = cj; else left.push(["roastLevel", `the roast "${b.roastLevel.trim()}" (not one of CoffeeJSON's roast levels)`]);
   }
   if (b.roastDate && DATE.test(b.roastDate)) fresh.roast_date = b.roastDate;
+  if (b.preGround) fresh.form = "ground";
+  if (b.preGround && isGrindSize(b.grindSize)) left.push(["ground", `how coarsely it's ground (${GRIND_SIZE_LABELS[b.grindSize].toLowerCase()}; CoffeeJSON gives a coffee no grind size)`]);
   if (b.restWindow) fresh.rest_days = { min: b.restWindow.rest, max: b.restWindow.peakEnd };
   if (b.tastingNotes.length && opts.roasterNotes) fresh.roaster_notes = b.tastingNotes;
   else if (b.tastingNotes.length) left.push(["tastingNotes", "the tasting notes (you said they aren't the roaster's)"]);
@@ -1310,6 +1384,7 @@ export function beanElement(b: BagOut, vocab: CjVocab, opts: { roasterNotes: boo
   if (changed("decaffeination") || changed("components") || (changed("processMethod") && !b.decaffeination)) overlay(out, fresh, ["decaf"]);
   if (changed("roastLevel")) overlay(out, fresh, ["roast_level", "roast_agtron"]);
   if (changed("roastDate")) overlay(out, fresh, ["roast_date"]);
+  if (changed("ground")) overlay(out, fresh, ["form"]);
   if (now.restWindow !== (was.restWindow ?? restKey(readRestWindow(out.rest_days)))) {
     if (isObj(out.rest_days) && isObj(fresh.rest_days)) overlay(out.rest_days, fresh.rest_days, ["min", "max"]);
     else overlay(out, fresh, ["rest_days"]);
@@ -1322,7 +1397,7 @@ export function beanElement(b: BagOut, vocab: CjVocab, opts: { roasterNotes: boo
     if (!Object.keys(out.localizations).length) delete out.localizations;
   }
   conformBean(out);
-  return { bean: out, leftOut: [...left.filter(([k]) => changed(k) || k === "tastingNotes" || (k === "processMethod" && lostProcess)).map(([, l]) => l), ...componentProcesses.values()] };
+  return { bean: out, leftOut: [...left.filter(([k]) => changed(k) || k === "ground" || k === "tastingNotes" || (k === "processMethod" && lostProcess)).map(([, l]) => l), ...componentProcesses.values()] };
 }
 
 /** A bag (and recipes for it) as a CoffeeJSON document: the one coffee, its recipes linked by being in the same file. */

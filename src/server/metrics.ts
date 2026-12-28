@@ -16,12 +16,14 @@ import { listBackups } from "./backup.js";
 import { loadVocab, loadBrewVocab } from "./catalog.js";
 import { llmConfig } from "./llm.js";
 import { decorateBrews, inventoryRow } from "./routes-brew.js";
+import { filterRow } from "./routes-filters.js";
 import { VERSION } from "./about.js";
 import { BREW_FACETS, withBags, type FilterBag, type FilterBrew } from "../shared/brewfilter.js";
 import { restState } from "../shared/stash.js";
 import { bagStats, effectiveWindow } from "../shared/coffee.js";
 import { stepWord } from "../shared/suggest.js";
 import { brewDate } from "../shared/insights.js";
+import { caffeineShareMg } from "../shared/caffeine.js";
 
 type Labels = Record<string, string | number | null | undefined>;
 interface Family { name: string; help: string; type: "gauge" | "counter"; samples: { labels: Labels; value: number }[] }
@@ -70,7 +72,8 @@ export function collect(db: DB, now = new Date()): Family[] {
   }
   const bagRows = (db.prepare("SELECT * FROM inventory_items").all() as any[]).map((r) => inventoryRow(db, r));
   const bagMap = new Map<number, FilterBag>(bagRows.map((b) => [b.id, b]));
-  const items = withBags(brews, bagMap);
+  const brewerMethod = new Map((db.prepare("SELECT id, defaultMethod FROM gear_items").all() as { id: string; defaultMethod: string | null }[]).map((g) => [g.id, g.defaultMethod]));
+  const items = withBags(brews, bagMap, (b) => b.method ?? brewerMethod.get((b as { brewerId?: string | null }).brewerId ?? "") ?? null);
   const grams = (list: FilterBrew[]) => list.reduce((a, b) => a + (b.doseG ?? 0), 0);
   const rated = brews.filter((b) => b.rating != null);
 
@@ -102,13 +105,16 @@ export function collect(db: DB, now = new Date()): Family[] {
     const date = brewDate(b.brewedAt);
     if (b.caffeineMg == null || !Number.isFinite(date.getTime()) || localDay(date) > today) continue;
     const day = localDay(date);
-    addCaffeine("household", day, b.caffeineMg);
-    const drinkers = (b.drinkers as { id: number; drank?: boolean }[]).filter((d) => d.drank !== false);
-    for (const drinker of drinkers) addCaffeine(String(drinker.id), day, b.caffeineMg / drinkers.length);
+    addCaffeine("household", day, caffeineShareMg(b));
+    const drinkers = (b.drinkers as { id: number; drank?: boolean; drankShare: number }[]).filter((d) => d.drank !== false);
+    for (const drinker of drinkers) addCaffeine(String(drinker.id), day, b.caffeineMg * drinker.drankShare);
   }
   const oldestCaffeineDay = localDay(since(400));
   const dailyCaffeine: Family["samples"] = [], caffeineWindows: Family["samples"] = [], caffeineAverages: Family["samples"] = [];
   for (const [person_id, intake] of caffeine) {
+    // Averages start at the first cup ever logged, as in Insights.
+    const began = [...intake].filter(([, mg]) => mg > 0).map(([day]) => day).sort()[0];
+    const loggedDays = began ? Math.round((Date.parse(today) - Date.parse(began)) / 86_400_000) + 1 : Infinity;
     // Include today's point even before the first cup.
     if (!intake.has(today)) intake.set(today, 0);
     for (const [day, value] of [...intake].sort(([a], [b]) => a.localeCompare(b))) {
@@ -118,12 +124,12 @@ export function collect(db: DB, now = new Date()): Family[] {
       const first = localDay(since(days));
       const value = [...intake].reduce((sum, [day, mg]) => sum + (day >= first ? mg : 0), 0);
       caffeineWindows.push({ labels: { person_id, window }, value });
-      caffeineAverages.push({ labels: { person_id, window }, value: value / days });
+      caffeineAverages.push({ labels: { person_id, window }, value: value / Math.max(1, Math.min(days, loggedDays)) });
     }
   }
   add("caffeine_estimated_by_day_milligrams", "Estimated caffeine on logged days in the last 400 local days, by account ID or household.", "gauge", dailyCaffeine);
-  add("caffeine_estimated_window_milligrams", "Estimated caffeine from logged coffee in the selected local-day window, split evenly among drinkers.", "gauge", caffeineWindows);
-  add("caffeine_daily_average_window_milligrams", "Estimated caffeine per calendar day in the selected window, including days without a cup.", "gauge", caffeineAverages);
+  add("caffeine_estimated_window_milligrams", "Estimated caffeine from logged coffee in the selected local-day window, by how much each person drank (an even share unless they said).", "gauge", caffeineWindows);
+  add("caffeine_daily_average_window_milligrams", "Estimated caffeine per calendar day in the selected window, including days without a cup, from the first cup logged.", "gauge", caffeineAverages);
   add("caffeine_daily_limit_milligrams", "Configured personal daily caffeine limit by account ID.", "gauge", [...caffeine.keys()]
     .filter((id) => id !== "household").map((person_id) => ({ labels: { person_id }, value: (person_id === "1" ? settings : getSettings(db, Number(person_id))).dailyCaffeineLimitMg })));
 
@@ -263,7 +269,8 @@ export function collect(db: DB, now = new Date()): Family[] {
   add("bags", "Bags by status.", "gauge", ["unopened", "open", "finished"].map((s) => ({ labels: { status: s }, value: bagRows.filter((b) => status(b) === s).length })));
   const active = bagRows.filter((b) => status(b) !== "finished");
   one("stash_remaining_grams", "Coffee left in open and unopened bags (bags with a size).", active.reduce((a, b) => a + Math.max(0, b.remainingG ?? 0), 0));
-  one("spent_total", "Money spent on bags (sum of prices, in your currency).", bagRows.reduce((a, b) => a + (b.price ?? 0), 0), "counter");
+  add("currency_info", "The household's currency, which every price and cost here is in (always 1).", "gauge", [{ labels: { currency: householdSettings(db).currency }, value: 1 }]);
+  one("spent_total", "Money spent on bags (sum of prices, in the household's currency: brewlab_currency_info).", bagRows.reduce((a, b) => a + (b.price ?? 0), 0), "counter");
   const spentBy = new Map<string, number>();
   for (const b of bagRows) if (b.price != null) spentBy.set(b.roaster || NONE, (spentBy.get(b.roaster || NONE) ?? 0) + b.price);
   add("spent_by_roaster_total", "Money spent on bags by roaster.", "counter", [...spentBy].map(([r, v]) => ({ labels: { roaster: r }, value: v })));
@@ -323,7 +330,7 @@ export function collect(db: DB, now = new Date()): Family[] {
   per("bag_size_grams", "A bag's size.", (b) => b.amountG);
   per("bag_used_grams", "Coffee brewed from a bag (logged brews).", (b) => b.usedG);
   per("bag_brews_total", "Brews from a bag.", (b) => brews.filter((x) => x.inventoryId === b.id).length);
-  per("bag_price", "A bag's price (your currency).", (b) => b.price);
+  per("bag_price", "A bag's price (the household's currency).", (b) => b.price);
   per("bag_rating", "A bag's own rating (1–5).", (b) => b.rating);
   per("bag_days_off_roast", "Days since a bag's roast date.", (b) => (b.roastDate ? daysBetween(b.roastDate, today) : null));
   per("bag_days_open", "Days since a bag was opened.", (b) => (b.openedDate ? daysBetween(b.openedDate, today) : null));
@@ -332,7 +339,7 @@ export function collect(db: DB, now = new Date()): Family[] {
   const statsOf = (b: any) => bagStats(b, brewsOf(b.id).map((x: any) => ({ doseG: x.doseG ?? 0, brewedAt: x.brewedAt, recipeName: x.recipeName ?? null })), uses.filter((u) => u.inventoryId === b.id));
   per("bag_used_without_brew_grams", "Coffee used from a bag without logging a brew (Use coffee).", (b) => uses.filter((u) => u.inventoryId === b.id).reduce((a, u) => a + u.grams, 0));
   per("bag_cups_left", "About how many cups are left in a bag, at its usual (median) dose.", (b) => statsOf(b).cupsLeft);
-  per("bag_cost_per_cup", "Cost of a cup from a bag at its usual dose (your currency).", (b) => statsOf(b).costPerCup);
+  per("bag_cost_per_cup", "Cost of a cup from a bag at its usual dose (the household's currency).", (b) => statsOf(b).costPerCup);
   const ratedOf = (id: number) => brewsOf(id).filter((x) => x.rating != null);
   per("bag_brews_rated_total", "Rated brews from a bag.", (b) => ratedOf(b.id).length);
   per("bag_brew_rating_average", "Average rating of a bag's brews.", (b) => { const r = ratedOf(b.id); return r.length ? r.reduce((a, x) => a + x.rating!, 0) / r.length : null; });
@@ -350,6 +357,10 @@ export function collect(db: DB, now = new Date()): Family[] {
   /* ---------------- gear, recipes, water ---------------- */
   const count = (sql: string) => (db.prepare(sql).get() as { n: number }).n;
   add("gear_items", "Gear by type.", "gauge", ["grinder", "brewer", "other"].map((t) => ({ labels: { type: t }, value: count(`SELECT COUNT(*) n FROM gear_items WHERE type='${t}'`) })));
+  one("coffee_filters", "Coffee filters in Gear (how many kinds, not how many are left).", count("SELECT COUNT(*) n FROM coffee_filters"));
+  const papers = (db.prepare("SELECT * FROM coffee_filters ORDER BY name COLLATE NOCASE, id").all() as any[]).map((f) => filterRow(db, f)).filter((f) => f.left != null);
+  add("filter_left", "How many of a coffee filter are left, for the ones being counted (Count what's left).", "gauge", papers.map((f) => ({ labels: { id: f.id, name: f.name, brand: f.brand }, value: f.left })));
+  one("filters_running_low", "Counted coffee filters at or below the low mark in Settings.", papers.filter((f) => f.left <= settings.filterLow).length);
   add("recipes", "Recipes: your own and starter ones.", "gauge", [
     { labels: { kind: "own" }, value: count("SELECT COUNT(*) n FROM recipes WHERE starter=0") },
     { labels: { kind: "starter" }, value: count("SELECT COUNT(*) n FROM recipes WHERE starter=1") },

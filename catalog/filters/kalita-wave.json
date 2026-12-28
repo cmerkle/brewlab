@@ -1,0 +1,26 @@
+{
+  "id": "kalita-wave",
+  "version": 1,
+  "name": "Kalita Wave",
+  "brand": "Kalita",
+  "material": "paper",
+  "sizes": [
+    {
+      "label": "155",
+      "fits": [
+        "wave-155"
+      ],
+      "packs": [
+        50
+      ]
+    },
+    {
+      "label": "185",
+      "fits": [
+        "wave-185"
+      ],
+      "source": "https://www.kalita.co.jp/products/waveseries/3764"
+    }
+  ],
+  "source": "https://www.kalita.co.jp/products/dutch/3760"
+}

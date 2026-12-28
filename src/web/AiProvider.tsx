@@ -2,7 +2,7 @@
 // The key is write-only: the server only ever says whether one is saved.
 import { useEffect, useState } from "react";
 import { api } from "./api";
-import { useData, Field } from "./ui";
+import { Switch, useData, Field } from "./ui";
 
 interface AiView {
   source: "environment" | "app" | "own" | "none";
@@ -106,7 +106,7 @@ export function AiProvider({ scope = "household", onChange }: { scope?: "househo
             </Field>
           )}
           <div className="row-actions">
-            {ai.saved && <button className="link" onClick={remove}>Remove</button>}
+            {ai.saved && <button className="link danger" onClick={remove}>Remove</button>}
             <button className="primary" onClick={save}>Save</button>
           </div>
         </>
@@ -132,8 +132,8 @@ export function AiSettings({ admin, signin }: { admin: boolean; signin: boolean 
         <AiProvider onChange={load} />
         {signin && (
           <label className="toggle-row" data-testid="ai-share">
-            <input type="checkbox" checked={settings.sharing.ai}
-              onChange={(e) => { const on = e.target.checked; act(() => saveSettings({ sharing: { ...settings.sharing, ai: on } }), on ? "The household can use this key" : "Only you use this key"); }} />
+            <Switch checked={settings.sharing.ai}
+              onChange={(on) => act(() => saveSettings({ sharing: { ...settings.sharing, ai: on } }), on ? "The household can use this key" : "Only you use this key")} />
             <span>Let the household use this key (people without their own)</span>
           </label>
         )}

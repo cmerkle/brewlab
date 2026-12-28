@@ -1238,7 +1238,7 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "currencyUSD",
+          "unit": "none",
           "decimals": 0,
           "color": {
             "mode": "fixed",
@@ -1307,7 +1307,7 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "currencyUSD",
+          "unit": "none",
           "decimals": 2,
           "color": {
             "mode": "fixed",
@@ -5697,7 +5697,7 @@
     {
       "type": "row",
       "id": 81,
-      "title": "Milk drinks",
+      "title": "Coffee filters",
       "collapsed": false,
       "gridPos": {
         "x": 0,
@@ -5710,6 +5710,237 @@
     {
       "type": "bargauge",
       "id": 82,
+      "title": "Brews by coffee filter",
+      "description": "A brew with two filters counts under each. Brews that don't say theirs are left out.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 175,
+        "w": 8,
+        "h": 9
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sort_desc(brewlab_brews_by_filter_total{job=~\"$job\", filter!=\"none\"})",
+          "refId": "A",
+          "legendFormat": "{{filter}}",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": {
+            "mode": "continuous-YlRd"
+          },
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#cf7f3e",
+                "value": null
+              }
+            ]
+          },
+          "custom": {},
+          "mappings": []
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "valueMode": "color",
+        "showUnfilled": true,
+        "sizing": "manual",
+        "minVizHeight": 16,
+        "maxVizHeight": 22,
+        "namePlacement": "left",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "legend": {
+          "showLegend": false
+        }
+      },
+      "transformations": []
+    },
+    {
+      "type": "bargauge",
+      "id": 83,
+      "title": "Average rating by coffee filter",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 175,
+        "w": 8,
+        "h": 9
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sort_desc(brewlab_brew_rating_average_by_filter{job=~\"$job\", filter!=\"none\"})",
+          "refId": "A",
+          "legendFormat": "{{filter}}",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 2,
+          "color": {
+            "mode": "continuous-YlRd"
+          },
+          "min": 0,
+          "max": 5,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#cf7f3e",
+                "value": null
+              }
+            ]
+          },
+          "custom": {},
+          "mappings": []
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "valueMode": "color",
+        "showUnfilled": true,
+        "sizing": "manual",
+        "minVizHeight": 16,
+        "maxVizHeight": 22,
+        "namePlacement": "left",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "legend": {
+          "showLegend": false
+        }
+      },
+      "transformations": []
+    },
+    {
+      "type": "bargauge",
+      "id": 84,
+      "title": "Filters left",
+      "description": "The filters you count (Count what's left in the filter's editor).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 175,
+        "w": 8,
+        "h": 9
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sort_desc(brewlab_filter_left{job=~\"$job\"})",
+          "refId": "A",
+          "legendFormat": "{{name}}",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": {
+            "mode": "continuous-YlRd"
+          },
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#cf7f3e",
+                "value": null
+              }
+            ]
+          },
+          "custom": {},
+          "mappings": []
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "valueMode": "color",
+        "showUnfilled": true,
+        "sizing": "manual",
+        "minVizHeight": 16,
+        "maxVizHeight": 22,
+        "namePlacement": "left",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "legend": {
+          "showLegend": false
+        }
+      },
+      "transformations": []
+    },
+    {
+      "type": "row",
+      "id": 85,
+      "title": "Milk drinks",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 184,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "type": "bargauge",
+      "id": 86,
       "title": "Brews by drink",
       "description": "",
       "datasource": {
@@ -5718,7 +5949,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 175,
+        "y": 185,
         "w": 6,
         "h": 9
       },
@@ -5781,7 +6012,7 @@
     },
     {
       "type": "bargauge",
-      "id": 83,
+      "id": 87,
       "title": "Average rating by drink",
       "description": "",
       "datasource": {
@@ -5790,7 +6021,7 @@
       },
       "gridPos": {
         "x": 6,
-        "y": 175,
+        "y": 185,
         "w": 6,
         "h": 9
       },
@@ -5855,7 +6086,7 @@
     },
     {
       "type": "bargauge",
-      "id": 84,
+      "id": 88,
       "title": "Brews by milk",
       "description": "",
       "datasource": {
@@ -5864,7 +6095,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 175,
+        "y": 185,
         "w": 6,
         "h": 9
       },
@@ -5927,7 +6158,7 @@
     },
     {
       "type": "bargauge",
-      "id": 85,
+      "id": 89,
       "title": "Average rating by milk",
       "description": "",
       "datasource": {
@@ -5936,7 +6167,7 @@
       },
       "gridPos": {
         "x": 18,
-        "y": 175,
+        "y": 185,
         "w": 6,
         "h": 9
       },
@@ -6001,12 +6232,12 @@
     },
     {
       "type": "row",
-      "id": 86,
+      "id": 90,
       "title": "Your coffee: what you brew and how you rate it",
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 184,
+        "y": 194,
         "w": 24,
         "h": 1
       },
@@ -6014,7 +6245,7 @@
     },
     {
       "type": "bargauge",
-      "id": 87,
+      "id": 91,
       "title": "Brews by roaster",
       "description": "",
       "datasource": {
@@ -6023,7 +6254,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 185,
+        "y": 195,
         "w": 8,
         "h": 9
       },
@@ -6086,7 +6317,7 @@
     },
     {
       "type": "bargauge",
-      "id": 88,
+      "id": 92,
       "title": "Brews by origin",
       "description": "A blend counts under each of its components' origin.",
       "datasource": {
@@ -6095,7 +6326,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 185,
+        "y": 195,
         "w": 8,
         "h": 9
       },
@@ -6158,7 +6389,7 @@
     },
     {
       "type": "bargauge",
-      "id": 89,
+      "id": 93,
       "title": "Brews by roast level",
       "description": "",
       "datasource": {
@@ -6167,7 +6398,7 @@
       },
       "gridPos": {
         "x": 16,
-        "y": 185,
+        "y": 195,
         "w": 8,
         "h": 9
       },
@@ -6230,7 +6461,7 @@
     },
     {
       "type": "bargauge",
-      "id": 90,
+      "id": 94,
       "title": "Brews by process",
       "description": "A blend counts under each of its components' process.",
       "datasource": {
@@ -6239,7 +6470,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 194,
+        "y": 204,
         "w": 8,
         "h": 9
       },
@@ -6302,7 +6533,7 @@
     },
     {
       "type": "bargauge",
-      "id": 91,
+      "id": 95,
       "title": "Brews by variety",
       "description": "A blend counts under each of its components' variety.",
       "datasource": {
@@ -6311,7 +6542,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 194,
+        "y": 204,
         "w": 8,
         "h": 9
       },
@@ -6374,7 +6605,7 @@
     },
     {
       "type": "bargauge",
-      "id": 92,
+      "id": 96,
       "title": "Brews by species",
       "description": "A blend counts under each of its components' species.",
       "datasource": {
@@ -6383,7 +6614,7 @@
       },
       "gridPos": {
         "x": 16,
-        "y": 194,
+        "y": 204,
         "w": 8,
         "h": 9
       },
@@ -6446,7 +6677,7 @@
     },
     {
       "type": "bargauge",
-      "id": 93,
+      "id": 97,
       "title": "Brews by blend or single origin",
       "description": "",
       "datasource": {
@@ -6455,7 +6686,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 203,
+        "y": 213,
         "w": 12,
         "h": 9
       },
@@ -6518,7 +6749,7 @@
     },
     {
       "type": "bargauge",
-      "id": 94,
+      "id": 98,
       "title": "Brews by elevation",
       "description": "A blend counts under each of its components' elevation bands (metres).",
       "datasource": {
@@ -6527,7 +6758,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 203,
+        "y": 213,
         "w": 12,
         "h": 9
       },
@@ -6590,7 +6821,7 @@
     },
     {
       "type": "bargauge",
-      "id": 95,
+      "id": 99,
       "title": "Coffee used by roaster",
       "description": "",
       "datasource": {
@@ -6599,7 +6830,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 212,
+        "y": 222,
         "w": 8,
         "h": 9
       },
@@ -6662,7 +6893,7 @@
     },
     {
       "type": "bargauge",
-      "id": 96,
+      "id": 100,
       "title": "Coffee used by origin",
       "description": "",
       "datasource": {
@@ -6671,7 +6902,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 212,
+        "y": 222,
         "w": 8,
         "h": 9
       },
@@ -6734,7 +6965,7 @@
     },
     {
       "type": "bargauge",
-      "id": 97,
+      "id": 101,
       "title": "Coffee used by roast level",
       "description": "",
       "datasource": {
@@ -6743,7 +6974,7 @@
       },
       "gridPos": {
         "x": 16,
-        "y": 212,
+        "y": 222,
         "w": 8,
         "h": 9
       },
@@ -6806,7 +7037,7 @@
     },
     {
       "type": "bargauge",
-      "id": 98,
+      "id": 102,
       "title": "Coffee used by process",
       "description": "",
       "datasource": {
@@ -6815,7 +7046,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 221,
+        "y": 231,
         "w": 8,
         "h": 9
       },
@@ -6878,7 +7109,7 @@
     },
     {
       "type": "bargauge",
-      "id": 99,
+      "id": 103,
       "title": "Coffee used by variety",
       "description": "",
       "datasource": {
@@ -6887,7 +7118,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 221,
+        "y": 231,
         "w": 8,
         "h": 9
       },
@@ -6950,7 +7181,7 @@
     },
     {
       "type": "bargauge",
-      "id": 100,
+      "id": 104,
       "title": "Coffee used by species",
       "description": "",
       "datasource": {
@@ -6959,7 +7190,7 @@
       },
       "gridPos": {
         "x": 16,
-        "y": 221,
+        "y": 231,
         "w": 8,
         "h": 9
       },
@@ -7022,7 +7253,7 @@
     },
     {
       "type": "bargauge",
-      "id": 101,
+      "id": 105,
       "title": "Coffee used by blend or single origin",
       "description": "",
       "datasource": {
@@ -7031,7 +7262,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 230,
+        "y": 240,
         "w": 12,
         "h": 9
       },
@@ -7094,7 +7325,7 @@
     },
     {
       "type": "bargauge",
-      "id": 102,
+      "id": 106,
       "title": "Coffee used by elevation",
       "description": "",
       "datasource": {
@@ -7103,7 +7334,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 230,
+        "y": 240,
         "w": 12,
         "h": 9
       },
@@ -7166,7 +7397,7 @@
     },
     {
       "type": "bargauge",
-      "id": 103,
+      "id": 107,
       "title": "Average brew rating by roaster",
       "description": "",
       "datasource": {
@@ -7175,7 +7406,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 239,
+        "y": 249,
         "w": 8,
         "h": 9
       },
@@ -7240,7 +7471,7 @@
     },
     {
       "type": "bargauge",
-      "id": 104,
+      "id": 108,
       "title": "Average brew rating by origin",
       "description": "",
       "datasource": {
@@ -7249,7 +7480,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 239,
+        "y": 249,
         "w": 8,
         "h": 9
       },
@@ -7314,7 +7545,7 @@
     },
     {
       "type": "bargauge",
-      "id": 105,
+      "id": 109,
       "title": "Average brew rating by roast level",
       "description": "",
       "datasource": {
@@ -7323,7 +7554,7 @@
       },
       "gridPos": {
         "x": 16,
-        "y": 239,
+        "y": 249,
         "w": 8,
         "h": 9
       },
@@ -7388,7 +7619,7 @@
     },
     {
       "type": "bargauge",
-      "id": 106,
+      "id": 110,
       "title": "Average brew rating by process",
       "description": "",
       "datasource": {
@@ -7397,7 +7628,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 248,
+        "y": 258,
         "w": 8,
         "h": 9
       },
@@ -7462,7 +7693,7 @@
     },
     {
       "type": "bargauge",
-      "id": 107,
+      "id": 111,
       "title": "Average brew rating by variety",
       "description": "",
       "datasource": {
@@ -7471,7 +7702,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 248,
+        "y": 258,
         "w": 8,
         "h": 9
       },
@@ -7536,7 +7767,7 @@
     },
     {
       "type": "bargauge",
-      "id": 108,
+      "id": 112,
       "title": "Average brew rating by species",
       "description": "",
       "datasource": {
@@ -7545,7 +7776,7 @@
       },
       "gridPos": {
         "x": 16,
-        "y": 248,
+        "y": 258,
         "w": 8,
         "h": 9
       },
@@ -7610,7 +7841,7 @@
     },
     {
       "type": "bargauge",
-      "id": 109,
+      "id": 113,
       "title": "Average brew rating by blend or single origin",
       "description": "",
       "datasource": {
@@ -7619,7 +7850,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 257,
+        "y": 267,
         "w": 12,
         "h": 9
       },
@@ -7684,7 +7915,7 @@
     },
     {
       "type": "bargauge",
-      "id": 110,
+      "id": 114,
       "title": "Average brew rating by elevation",
       "description": "",
       "datasource": {
@@ -7693,7 +7924,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 257,
+        "y": 267,
         "w": 12,
         "h": 9
       },
@@ -7758,7 +7989,7 @@
     },
     {
       "type": "bargauge",
-      "id": 111,
+      "id": 115,
       "title": "Most-brewed coffees",
       "description": "",
       "datasource": {
@@ -7767,7 +7998,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 266,
+        "y": 276,
         "w": 12,
         "h": 12
       },
@@ -7830,7 +8061,7 @@
     },
     {
       "type": "bargauge",
-      "id": 112,
+      "id": 116,
       "title": "Best-rated coffees (brews)",
       "description": "",
       "datasource": {
@@ -7839,7 +8070,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 266,
+        "y": 276,
         "w": 12,
         "h": 12
       },
@@ -7904,12 +8135,12 @@
     },
     {
       "type": "row",
-      "id": 113,
+      "id": 117,
       "title": "Your coffee: every bag you've had",
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 278,
+        "y": 288,
         "w": 24,
         "h": 1
       },
@@ -7917,7 +8148,7 @@
     },
     {
       "type": "piechart",
-      "id": 114,
+      "id": 118,
       "title": "Bags by roaster",
       "description": "",
       "datasource": {
@@ -7926,7 +8157,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 279,
+        "y": 289,
         "w": 8,
         "h": 9
       },
@@ -7991,7 +8222,7 @@
     },
     {
       "type": "piechart",
-      "id": 115,
+      "id": 119,
       "title": "Bags by origin",
       "description": "",
       "datasource": {
@@ -8000,7 +8231,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 279,
+        "y": 289,
         "w": 8,
         "h": 9
       },
@@ -8065,7 +8296,7 @@
     },
     {
       "type": "piechart",
-      "id": 116,
+      "id": 120,
       "title": "Bags by roast level",
       "description": "",
       "datasource": {
@@ -8074,7 +8305,7 @@
       },
       "gridPos": {
         "x": 16,
-        "y": 279,
+        "y": 289,
         "w": 8,
         "h": 9
       },
@@ -8139,7 +8370,7 @@
     },
     {
       "type": "piechart",
-      "id": 117,
+      "id": 121,
       "title": "Bags by process",
       "description": "",
       "datasource": {
@@ -8148,7 +8379,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 288,
+        "y": 298,
         "w": 8,
         "h": 9
       },
@@ -8213,7 +8444,7 @@
     },
     {
       "type": "piechart",
-      "id": 118,
+      "id": 122,
       "title": "Bags by variety",
       "description": "",
       "datasource": {
@@ -8222,7 +8453,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 288,
+        "y": 298,
         "w": 8,
         "h": 9
       },
@@ -8287,7 +8518,7 @@
     },
     {
       "type": "piechart",
-      "id": 119,
+      "id": 123,
       "title": "Bags by species",
       "description": "",
       "datasource": {
@@ -8296,7 +8527,7 @@
       },
       "gridPos": {
         "x": 16,
-        "y": 288,
+        "y": 298,
         "w": 8,
         "h": 9
       },
@@ -8361,7 +8592,7 @@
     },
     {
       "type": "piechart",
-      "id": 120,
+      "id": 124,
       "title": "Bags by blend or single origin",
       "description": "",
       "datasource": {
@@ -8370,7 +8601,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 297,
+        "y": 307,
         "w": 12,
         "h": 9
       },
@@ -8435,7 +8666,7 @@
     },
     {
       "type": "piechart",
-      "id": 121,
+      "id": 125,
       "title": "Bags by elevation",
       "description": "",
       "datasource": {
@@ -8444,7 +8675,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 297,
+        "y": 307,
         "w": 12,
         "h": 9
       },
@@ -8509,7 +8740,7 @@
     },
     {
       "type": "bargauge",
-      "id": 122,
+      "id": 126,
       "title": "Average bag rating by roaster",
       "description": "",
       "datasource": {
@@ -8518,7 +8749,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 306,
+        "y": 316,
         "w": 8,
         "h": 9
       },
@@ -8583,7 +8814,7 @@
     },
     {
       "type": "bargauge",
-      "id": 123,
+      "id": 127,
       "title": "Average bag rating by origin",
       "description": "",
       "datasource": {
@@ -8592,7 +8823,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 306,
+        "y": 316,
         "w": 8,
         "h": 9
       },
@@ -8657,7 +8888,7 @@
     },
     {
       "type": "bargauge",
-      "id": 124,
+      "id": 128,
       "title": "Average bag rating by roast level",
       "description": "",
       "datasource": {
@@ -8666,7 +8897,7 @@
       },
       "gridPos": {
         "x": 16,
-        "y": 306,
+        "y": 316,
         "w": 8,
         "h": 9
       },
@@ -8731,7 +8962,7 @@
     },
     {
       "type": "bargauge",
-      "id": 125,
+      "id": 129,
       "title": "Average bag rating by process",
       "description": "",
       "datasource": {
@@ -8740,7 +8971,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 315,
+        "y": 325,
         "w": 8,
         "h": 9
       },
@@ -8805,7 +9036,7 @@
     },
     {
       "type": "bargauge",
-      "id": 126,
+      "id": 130,
       "title": "Average bag rating by variety",
       "description": "",
       "datasource": {
@@ -8814,7 +9045,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 315,
+        "y": 325,
         "w": 8,
         "h": 9
       },
@@ -8879,7 +9110,7 @@
     },
     {
       "type": "bargauge",
-      "id": 127,
+      "id": 131,
       "title": "Average bag rating by species",
       "description": "",
       "datasource": {
@@ -8888,7 +9119,7 @@
       },
       "gridPos": {
         "x": 16,
-        "y": 315,
+        "y": 325,
         "w": 8,
         "h": 9
       },
@@ -8953,7 +9184,7 @@
     },
     {
       "type": "bargauge",
-      "id": 128,
+      "id": 132,
       "title": "Average bag rating by blend or single origin",
       "description": "",
       "datasource": {
@@ -8962,7 +9193,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 324,
+        "y": 334,
         "w": 12,
         "h": 9
       },
@@ -9027,7 +9258,7 @@
     },
     {
       "type": "bargauge",
-      "id": 129,
+      "id": 133,
       "title": "Average bag rating by elevation",
       "description": "",
       "datasource": {
@@ -9036,7 +9267,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 324,
+        "y": 334,
         "w": 12,
         "h": 9
       },
@@ -9101,7 +9332,7 @@
     },
     {
       "type": "bargauge",
-      "id": 130,
+      "id": 134,
       "title": "Tasting notes on your bags",
       "description": "How many bags carried each tasting-note tag.",
       "datasource": {
@@ -9110,7 +9341,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 333,
+        "y": 343,
         "w": 24,
         "h": 12
       },
@@ -9173,12 +9404,12 @@
     },
     {
       "type": "row",
-      "id": 131,
+      "id": 135,
       "title": "Stash",
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 345,
+        "y": 355,
         "w": 24,
         "h": 1
       },
@@ -9186,7 +9417,7 @@
     },
     {
       "type": "stat",
-      "id": 132,
+      "id": 136,
       "title": "Open bags",
       "description": "",
       "datasource": {
@@ -9195,7 +9426,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 346,
+        "y": 356,
         "w": 4,
         "h": 4
       },
@@ -9254,7 +9485,7 @@
     },
     {
       "type": "stat",
-      "id": 133,
+      "id": 137,
       "title": "Unopened bags",
       "description": "",
       "datasource": {
@@ -9263,7 +9494,7 @@
       },
       "gridPos": {
         "x": 4,
-        "y": 346,
+        "y": 356,
         "w": 4,
         "h": 4
       },
@@ -9322,7 +9553,7 @@
     },
     {
       "type": "stat",
-      "id": 134,
+      "id": 138,
       "title": "Finished bags",
       "description": "",
       "datasource": {
@@ -9331,7 +9562,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 346,
+        "y": 356,
         "w": 4,
         "h": 4
       },
@@ -9390,7 +9621,7 @@
     },
     {
       "type": "stat",
-      "id": 135,
+      "id": 139,
       "title": "Opened → finished",
       "description": "Average, over finished bags.",
       "datasource": {
@@ -9399,7 +9630,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 346,
+        "y": 356,
         "w": 4,
         "h": 4
       },
@@ -9459,7 +9690,7 @@
     },
     {
       "type": "stat",
-      "id": 136,
+      "id": 140,
       "title": "Roasted → finished",
       "description": "",
       "datasource": {
@@ -9468,7 +9699,7 @@
       },
       "gridPos": {
         "x": 16,
-        "y": 346,
+        "y": 356,
         "w": 4,
         "h": 4
       },
@@ -9528,7 +9759,7 @@
     },
     {
       "type": "stat",
-      "id": 137,
+      "id": 141,
       "title": "Bought → finished",
       "description": "",
       "datasource": {
@@ -9537,7 +9768,7 @@
       },
       "gridPos": {
         "x": 20,
-        "y": 346,
+        "y": 356,
         "w": 4,
         "h": 4
       },
@@ -9597,7 +9828,7 @@
     },
     {
       "type": "table",
-      "id": 138,
+      "id": 142,
       "title": "Bags in your stash",
       "description": "",
       "datasource": {
@@ -9606,7 +9837,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 350,
+        "y": 360,
         "w": 24,
         "h": 11
       },
@@ -9833,7 +10064,7 @@
             "properties": [
               {
                 "id": "unit",
-                "value": "currencyUSD"
+                "value": "none"
               }
             ]
           },
@@ -9845,7 +10076,7 @@
             "properties": [
               {
                 "id": "unit",
-                "value": "currencyUSD"
+                "value": "none"
               },
               {
                 "id": "decimals",
@@ -10034,7 +10265,7 @@
     },
     {
       "type": "bargauge",
-      "id": 139,
+      "id": 143,
       "title": "Coffee left per bag",
       "description": "",
       "datasource": {
@@ -10043,7 +10274,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 361,
+        "y": 371,
         "w": 12,
         "h": 10
       },
@@ -10106,7 +10337,7 @@
     },
     {
       "type": "bargauge",
-      "id": 140,
+      "id": 144,
       "title": "Days off roast",
       "description": "",
       "datasource": {
@@ -10115,7 +10346,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 361,
+        "y": 371,
         "w": 12,
         "h": 10
       },
@@ -10178,7 +10409,7 @@
     },
     {
       "type": "bargauge",
-      "id": 141,
+      "id": 145,
       "title": "Cups left per bag",
       "description": "At each bag's usual (median) dose, like its coffee page.",
       "datasource": {
@@ -10187,7 +10418,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 371,
+        "y": 381,
         "w": 12,
         "h": 10
       },
@@ -10250,7 +10481,7 @@
     },
     {
       "type": "bargauge",
-      "id": 142,
+      "id": 146,
       "title": "Average cup rating per bag",
       "description": "The bag's rated brews; red → green like the coffee page.",
       "datasource": {
@@ -10259,7 +10490,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 371,
+        "y": 381,
         "w": 12,
         "h": 10
       },
@@ -10324,7 +10555,7 @@
     },
     {
       "type": "timeseries",
-      "id": 143,
+      "id": 147,
       "title": "Coffee left over time",
       "description": "",
       "datasource": {
@@ -10333,7 +10564,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 381,
+        "y": 391,
         "w": 12,
         "h": 8
       },
@@ -10399,7 +10630,7 @@
     },
     {
       "type": "timeseries",
-      "id": 144,
+      "id": 148,
       "title": "Coffee left per bag over time",
       "description": "",
       "datasource": {
@@ -10408,7 +10639,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 381,
+        "y": 391,
         "w": 12,
         "h": 8
       },
@@ -10476,12 +10707,12 @@
     },
     {
       "type": "row",
-      "id": 145,
+      "id": 149,
       "title": "Buying coffee",
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 389,
+        "y": 399,
         "w": 24,
         "h": 1
       },
@@ -10489,7 +10720,7 @@
     },
     {
       "type": "stat",
-      "id": 146,
+      "id": 150,
       "title": "Spent, all time",
       "description": "",
       "datasource": {
@@ -10498,7 +10729,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 390,
+        "y": 400,
         "w": 4,
         "h": 4
       },
@@ -10518,284 +10749,8 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "currencyUSD",
+          "unit": "none",
           "decimals": 0,
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "#cf7f3e"
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "#cf7f3e",
-                "value": null
-              }
-            ]
-          },
-          "custom": {},
-          "mappings": []
-        },
-        "overrides": []
-      },
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "colorMode": "value",
-        "graphMode": "none",
-        "textMode": "value",
-        "justifyMode": "center",
-        "orientation": "auto",
-        "wideLayout": true,
-        "showPercentChange": false
-      },
-      "transformations": []
-    },
-    {
-      "type": "stat",
-      "id": 147,
-      "title": "Spent this year",
-      "description": "",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource}"
-      },
-      "gridPos": {
-        "x": 4,
-        "y": 390,
-        "w": 4,
-        "h": 4
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource}"
-          },
-          "expr": "brewlab_spent_this_year{job=~\"$job\"}",
-          "refId": "A",
-          "legendFormat": "__auto",
-          "instant": true,
-          "range": false,
-          "format": "time_series"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "currencyUSD",
-          "decimals": 0,
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "#cf7f3e"
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "#cf7f3e",
-                "value": null
-              }
-            ]
-          },
-          "custom": {},
-          "mappings": []
-        },
-        "overrides": []
-      },
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "colorMode": "value",
-        "graphMode": "none",
-        "textMode": "value",
-        "justifyMode": "center",
-        "orientation": "auto",
-        "wideLayout": true,
-        "showPercentChange": false
-      },
-      "transformations": []
-    },
-    {
-      "type": "stat",
-      "id": 148,
-      "title": "Average price per kg",
-      "description": "",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource}"
-      },
-      "gridPos": {
-        "x": 8,
-        "y": 390,
-        "w": 4,
-        "h": 4
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource}"
-          },
-          "expr": "brewlab_coffee_price_per_kg_average{job=~\"$job\"}",
-          "refId": "A",
-          "legendFormat": "__auto",
-          "instant": true,
-          "range": false,
-          "format": "time_series"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "currencyUSD",
-          "decimals": 2,
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "#cf7f3e"
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "#cf7f3e",
-                "value": null
-              }
-            ]
-          },
-          "custom": {},
-          "mappings": []
-        },
-        "overrides": []
-      },
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "colorMode": "value",
-        "graphMode": "none",
-        "textMode": "value",
-        "justifyMode": "center",
-        "orientation": "auto",
-        "wideLayout": true,
-        "showPercentChange": false
-      },
-      "transformations": []
-    },
-    {
-      "type": "stat",
-      "id": 149,
-      "title": "Coffee brewed, at cost",
-      "description": "",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource}"
-      },
-      "gridPos": {
-        "x": 12,
-        "y": 390,
-        "w": 4,
-        "h": 4
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource}"
-          },
-          "expr": "brewlab_coffee_brewed_cost_total{job=~\"$job\"}",
-          "refId": "A",
-          "legendFormat": "__auto",
-          "instant": true,
-          "range": false,
-          "format": "time_series"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "currencyUSD",
-          "decimals": 0,
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "#cf7f3e"
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "#cf7f3e",
-                "value": null
-              }
-            ]
-          },
-          "custom": {},
-          "mappings": []
-        },
-        "overrides": []
-      },
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "colorMode": "value",
-        "graphMode": "none",
-        "textMode": "value",
-        "justifyMode": "center",
-        "orientation": "auto",
-        "wideLayout": true,
-        "showPercentChange": false
-      },
-      "transformations": []
-    },
-    {
-      "type": "stat",
-      "id": 150,
-      "title": "Average cost per brew",
-      "description": "",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource}"
-      },
-      "gridPos": {
-        "x": 16,
-        "y": 390,
-        "w": 4,
-        "h": 4
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource}"
-          },
-          "expr": "brewlab_brew_cost_average{job=~\"$job\"}",
-          "refId": "A",
-          "legendFormat": "__auto",
-          "instant": true,
-          "range": false,
-          "format": "time_series"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "currencyUSD",
-          "decimals": 2,
           "color": {
             "mode": "fixed",
             "fixedColor": "#cf7f3e"
@@ -10835,6 +10790,282 @@
     {
       "type": "stat",
       "id": 151,
+      "title": "Spent this year",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 4,
+        "y": 400,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "brewlab_spent_this_year{job=~\"$job\"}",
+          "refId": "A",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#cf7f3e"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#cf7f3e",
+                "value": null
+              }
+            ]
+          },
+          "custom": {},
+          "mappings": []
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "wideLayout": true,
+        "showPercentChange": false
+      },
+      "transformations": []
+    },
+    {
+      "type": "stat",
+      "id": 152,
+      "title": "Average price per kg",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 400,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "brewlab_coffee_price_per_kg_average{job=~\"$job\"}",
+          "refId": "A",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 2,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#cf7f3e"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#cf7f3e",
+                "value": null
+              }
+            ]
+          },
+          "custom": {},
+          "mappings": []
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "wideLayout": true,
+        "showPercentChange": false
+      },
+      "transformations": []
+    },
+    {
+      "type": "stat",
+      "id": 153,
+      "title": "Coffee brewed, at cost",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 400,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "brewlab_coffee_brewed_cost_total{job=~\"$job\"}",
+          "refId": "A",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#cf7f3e"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#cf7f3e",
+                "value": null
+              }
+            ]
+          },
+          "custom": {},
+          "mappings": []
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "wideLayout": true,
+        "showPercentChange": false
+      },
+      "transformations": []
+    },
+    {
+      "type": "stat",
+      "id": 154,
+      "title": "Average cost per brew",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 400,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "brewlab_brew_cost_average{job=~\"$job\"}",
+          "refId": "A",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 2,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#cf7f3e"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#cf7f3e",
+                "value": null
+              }
+            ]
+          },
+          "custom": {},
+          "mappings": []
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "wideLayout": true,
+        "showPercentChange": false
+      },
+      "transformations": []
+    },
+    {
+      "type": "stat",
+      "id": 155,
       "title": "Bags bought",
       "description": "Bags with a purchase date.",
       "datasource": {
@@ -10843,7 +11074,7 @@
       },
       "gridPos": {
         "x": 20,
-        "y": 390,
+        "y": 400,
         "w": 4,
         "h": 4
       },
@@ -10902,7 +11133,7 @@
     },
     {
       "type": "barchart",
-      "id": 152,
+      "id": 156,
       "title": "Spent per month",
       "description": "",
       "datasource": {
@@ -10911,7 +11142,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 394,
+        "y": 404,
         "w": 12,
         "h": 8
       },
@@ -10931,7 +11162,7 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "currencyUSD",
+          "unit": "none",
           "color": {
             "mode": "fixed",
             "fixedColor": "#cf7f3e"
@@ -10995,7 +11226,7 @@
     },
     {
       "type": "barchart",
-      "id": 153,
+      "id": 157,
       "title": "Bags bought per month",
       "description": "",
       "datasource": {
@@ -11004,7 +11235,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 394,
+        "y": 404,
         "w": 12,
         "h": 8
       },
@@ -11088,7 +11319,7 @@
     },
     {
       "type": "barchart",
-      "id": 154,
+      "id": 158,
       "title": "Coffee bought vs brewed per month",
       "description": "",
       "datasource": {
@@ -11097,7 +11328,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 402,
+        "y": 412,
         "w": 12,
         "h": 8
       },
@@ -11206,7 +11437,7 @@
     },
     {
       "type": "barchart",
-      "id": 155,
+      "id": 159,
       "title": "Cost of the coffee you brewed per month",
       "description": "",
       "datasource": {
@@ -11215,7 +11446,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 402,
+        "y": 412,
         "w": 12,
         "h": 8
       },
@@ -11235,7 +11466,7 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "currencyUSD",
+          "unit": "none",
           "color": {
             "mode": "fixed",
             "fixedColor": "#cf7f3e"
@@ -11299,7 +11530,7 @@
     },
     {
       "type": "piechart",
-      "id": 156,
+      "id": 160,
       "title": "Spent by roaster",
       "description": "",
       "datasource": {
@@ -11308,7 +11539,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 410,
+        "y": 420,
         "w": 12,
         "h": 9
       },
@@ -11328,7 +11559,7 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "currencyUSD",
+          "unit": "none",
           "color": {
             "mode": "palette-classic"
           },
@@ -11373,7 +11604,7 @@
     },
     {
       "type": "timeseries",
-      "id": 157,
+      "id": 161,
       "title": "Spending over time",
       "description": "",
       "datasource": {
@@ -11382,7 +11613,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 410,
+        "y": 420,
         "w": 12,
         "h": 8
       },
@@ -11414,7 +11645,7 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "currencyUSD",
+          "unit": "none",
           "color": {
             "mode": "palette-classic"
           },
@@ -11460,12 +11691,12 @@
     },
     {
       "type": "row",
-      "id": 158,
+      "id": 162,
       "title": "Discover, backups and the instance",
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 419,
+        "y": 429,
         "w": 24,
         "h": 1
       },
@@ -11473,7 +11704,7 @@
     },
     {
       "type": "stat",
-      "id": 159,
+      "id": 163,
       "title": "Board editions",
       "description": "",
       "datasource": {
@@ -11482,7 +11713,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 420,
+        "y": 430,
         "w": 4,
         "h": 4
       },
@@ -11541,7 +11772,7 @@
     },
     {
       "type": "stat",
-      "id": 160,
+      "id": 164,
       "title": "Last board refresh",
       "description": "",
       "datasource": {
@@ -11550,7 +11781,7 @@
       },
       "gridPos": {
         "x": 4,
-        "y": 420,
+        "y": 430,
         "w": 4,
         "h": 4
       },
@@ -11609,7 +11840,7 @@
     },
     {
       "type": "stat",
-      "id": 161,
+      "id": 165,
       "title": "Avoid list",
       "description": "",
       "datasource": {
@@ -11618,7 +11849,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 420,
+        "y": 430,
         "w": 4,
         "h": 4
       },
@@ -11677,7 +11908,7 @@
     },
     {
       "type": "stat",
-      "id": 162,
+      "id": 166,
       "title": "Last backup",
       "description": "Nightly at 03:00, plus any you make.",
       "datasource": {
@@ -11686,7 +11917,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 420,
+        "y": 430,
         "w": 4,
         "h": 4
       },
@@ -11745,7 +11976,7 @@
     },
     {
       "type": "stat",
-      "id": 163,
+      "id": 167,
       "title": "Backups on disk",
       "description": "",
       "datasource": {
@@ -11754,7 +11985,7 @@
       },
       "gridPos": {
         "x": 16,
-        "y": 420,
+        "y": 430,
         "w": 4,
         "h": 4
       },
@@ -11813,7 +12044,7 @@
     },
     {
       "type": "stat",
-      "id": 164,
+      "id": 168,
       "title": "Database size",
       "description": "",
       "datasource": {
@@ -11822,7 +12053,7 @@
       },
       "gridPos": {
         "x": 20,
-        "y": 420,
+        "y": 430,
         "w": 4,
         "h": 4
       },
@@ -11881,7 +12112,7 @@
     },
     {
       "type": "piechart",
-      "id": 165,
+      "id": 169,
       "title": "Board picks by status",
       "description": "",
       "datasource": {
@@ -11890,7 +12121,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 424,
+        "y": 434,
         "w": 8,
         "h": 8
       },
@@ -11955,7 +12186,7 @@
     },
     {
       "type": "piechart",
-      "id": 166,
+      "id": 170,
       "title": "Tastings by verdict",
       "description": "",
       "datasource": {
@@ -11964,7 +12195,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 424,
+        "y": 434,
         "w": 8,
         "h": 8
       },
@@ -12029,7 +12260,7 @@
     },
     {
       "type": "stat",
-      "id": 167,
+      "id": 171,
       "title": "Brewlab version",
       "description": "",
       "datasource": {
@@ -12038,7 +12269,7 @@
       },
       "gridPos": {
         "x": 16,
-        "y": 424,
+        "y": 434,
         "w": 4,
         "h": 8
       },
@@ -12097,7 +12328,7 @@
     },
     {
       "type": "stat",
-      "id": 168,
+      "id": 172,
       "title": "AI provider",
       "description": "",
       "datasource": {
@@ -12106,7 +12337,7 @@
       },
       "gridPos": {
         "x": 20,
-        "y": 424,
+        "y": 434,
         "w": 4,
         "h": 8
       },
@@ -12177,12 +12408,12 @@
     },
     {
       "type": "row",
-      "id": 169,
+      "id": 173,
       "title": "Caffeine",
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 432,
+        "y": 442,
         "w": 24,
         "h": 1
       },
@@ -12190,7 +12421,7 @@
     },
     {
       "type": "stat",
-      "id": 170,
+      "id": 174,
       "title": "Household caffeine today",
       "description": "Estimated caffeine in logged coffee since local midnight. A shared brew counts once.",
       "datasource": {
@@ -12199,7 +12430,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 433,
+        "y": 443,
         "w": 6,
         "h": 7
       },
@@ -12259,7 +12490,7 @@
     },
     {
       "type": "stat",
-      "id": 171,
+      "id": 175,
       "title": "Household daily average (7 days)",
       "description": "",
       "datasource": {
@@ -12268,7 +12499,7 @@
       },
       "gridPos": {
         "x": 6,
-        "y": 433,
+        "y": 443,
         "w": 6,
         "h": 7
       },
@@ -12328,7 +12559,7 @@
     },
     {
       "type": "table",
-      "id": 172,
+      "id": 176,
       "title": "Personal caffeine intake",
       "description": "Account IDs match Brewlab household members. Shared brews split evenly.",
       "datasource": {
@@ -12337,7 +12568,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 433,
+        "y": 443,
         "w": 12,
         "h": 7
       },
@@ -12452,7 +12683,7 @@
     },
     {
       "type": "barchart",
-      "id": 173,
+      "id": 177,
       "title": "Estimated household caffeine by day",
       "description": "",
       "datasource": {
@@ -12461,7 +12692,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 440,
+        "y": 450,
         "w": 24,
         "h": 8
       },

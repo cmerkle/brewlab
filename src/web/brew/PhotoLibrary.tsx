@@ -1,4 +1,5 @@
 import { drinkWords } from "../../shared/drinks";
+import { filtersWords } from "../../shared/coffeefilter";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Brew } from "../api";
 import { FullScreen, fmtRating } from "../ui";
@@ -106,7 +107,7 @@ export function PhotoLibrary({ brews, narrowed, whose, onOpenBrew }: { brews: Br
             <Photo src={shot.src} className="photo-large photo-viewer-img" alt={`${whatOf(shot.brew)}, ${longDay(shot.brewedAt)}`} />
             <div className="stack tight">
               <strong>{whatOf(shot.brew)}{shot.brew.rating != null ? ` · ${fmtRating(shot.brew.rating)}★` : ""}</strong>
-              <span className="muted small">{[drinkWords(shot.brew) || null, shot.brew.coffee && shot.brew.recipeName, shot.brew.brewerName,
+              <span className="muted small">{[drinkWords(shot.brew) || null, shot.brew.coffee && shot.brew.recipeName, shot.brew.brewerName, filtersWords(shot.brew.filters),
                 new Date(shot.brewedAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }), shot.of > 1 ? `photo ${shot.n} of ${shot.of}` : null].filter(Boolean).join(" · ")}</span>
               {shot.brew.notes && <p className="small">{shot.brew.notes}</p>}
             </div>

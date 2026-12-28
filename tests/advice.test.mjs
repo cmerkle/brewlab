@@ -17,7 +17,8 @@ for (const k of ["LLM_PROVIDER", "LLM_API_KEY", "LLM_MODEL", "LLM_BASE_URL"]) de
 const { createApp } = await import("../dist/server/app.js");
 const { openDb } = await import("../dist/server/db.js");
 const { loadBrewVocab } = await import("../dist/server/catalog.js");
-const { adviceTrialScale, adviseFromRules, leansOf, somethingOff } = await import("../dist/shared/suggest.js");
+const { DEFAULT_AIDEN_WATER } = await import("../dist/shared/aidenwater.js");
+const { adviceTrialScale, adviseFromRules, fitBracketToAiden, leansOf, somethingOff } = await import("../dist/shared/suggest.js");
 const spec = JSON.parse(fs.readFileSync(new URL("./fixtures/spec-grinders.json", import.meta.url), "utf8"));
 const zp6 = { id: "zp6", ...spec.zp6 };
 
@@ -511,4 +512,13 @@ test("Save to recipe applies the trial once, on the server, and refuses a stale 
   assert.deepEqual([saved.waterG, saved.steps[0].targetWaterG, saved.doseG, saved.tempC], [change.to, change.to, 20, 91]);
   assert.equal((await call("POST", `/api/brews/${trial.id}/follow-up/keep`, { edits })).status, 409, "a retry doesn't apply it twice");
   assert.equal((await call("GET", "/api/recipes")).body.find((r) => r.id === rec.id).waterG, change.to);
+});
+
+test("a change between two brews becomes a half-step ratio on an Aiden, and stays as it is elsewhere", () => {
+  const between = { basis: "rules", diagnosis: "weak", headline: "x", note: null, changes: [{ kind: "dose", from: 20, to: 20.7, text: "Split", why: "w" }] };
+  const base = { ratings: [], tasteTags: [], processTags: [], doseG: 20, waterG: 320, tempC: 94, grindSetting: null, method: "pourover", grinder: null };
+  assert.equal(fitBracketToAiden(between, base), between);
+  assert.equal(fitBracketToAiden(null, base), null);
+  const on = fitBracketToAiden(between, { ...base, programmed: true, aidenWater: DEFAULT_AIDEN_WATER });
+  assert.equal(on.changes[0].kind, "dose"); assert.equal(Math.round(320 / on.changes[0].to * 2) / 2, 15.5);
 });

@@ -1,6 +1,7 @@
 // CoffeeJSON (src/shared/coffeejson.ts, docs/COFFEEJSON.md): open what someone sent, share a recipe or a bag.
 // All of it only reads: opening returns drafts for the bag and recipe editors (nothing is saved until the person saves),
 // sharing returns the document and its link. Nothing here calls out, so the online demo can use them too.
+import type { UsedFilter } from "../shared/coffeefilter.js";
 import { versionMatch } from "../shared/variants.js";
 import { loadBrewVocab } from "./catalog.js";
 import express, { type Request, type Response } from "express";
@@ -110,7 +111,7 @@ export function coffeeJsonRouter(db: DB) {
     try {
       const registry = registryLookup();
       const today = realDate(req.body?.today) ? req.body.today : todayLocal(); // the device's local day, else the server's
-      const ctx: ReadContext = { gear: myGear(req), libraryGrinder: (id, variant) => libraryGrinder(registry(id)?.id ?? id, variant), registry, langs, vocab: cjVocab(), countryName, today,
+      const ctx: ReadContext = { gear: myGear(req), filters: visibleRows(db, uid, "filters", { cols: "id, name", order: "id" }) as { id: number; name: string }[], libraryGrinder: (id, variant) => libraryGrinder(registry(id)?.id ?? id, variant), registry, langs, vocab: cjVocab(), countryName, today,
         milkTypes: (loadBrewVocab().vocab.milkTypes ?? []).map((m) => m.label), drinks: (loadBrewVocab().vocab.drinks ?? []).map((d) => d.label), drinkMethods: loadBrewVocab().vocab.drinkMethods };
       const out = readCoffeeJson(decodeCoffeeJsonInput(input), ctx);
       // The Stash's own rule for the same coffee: name + roaster, among bags not finished.
@@ -130,11 +131,13 @@ export function coffeeJsonRouter(db: DB) {
     }
   });
 
+  const materialOf = (id: number) => (db.prepare("SELECT material FROM coffee_filters WHERE id=?").get(id) as { material: string } | undefined)?.material ?? null;
   const recipeOut = (rec: any) => ({
     name: rec.name, method: isMethod(rec.method) ? rec.method : null, doseG: rec.doseG, waterG: rec.waterG, tempC: rec.tempC ?? null,
-    grindSetting: rec.grindSetting ?? null, steps: rec.steps ?? [], notes: rec.notes ?? null,
+    grindSetting: rec.grindSetting ?? null, grindSize: rec.grindSize ?? null, grindTimeSec: rec.grindTimeSec ?? null, steps: rec.steps ?? [], notes: rec.notes ?? null,
     brewerId: rec.brewerId, brewerName: rec.brewerName, grinderId: rec.grinderId, grinderName: rec.grinderName, targetSec: rec.targetSec ?? null,
     drink: rec.drink ?? null, milkG: rec.milkG ?? null, milkType: rec.milkType ?? null,
+    filters: (rec.filters ?? null)?.map((f: UsedFilter) => ({ ...f, material: f.id != null ? materialOf(f.id) : null })) ?? null,
   });
   const gearFor = (gear: Grinder[], rec: any) => {
     // Gear you can't see goes by its name only.
@@ -155,7 +158,7 @@ export function coffeeJsonRouter(db: DB) {
     if (!checked) return shareError(res);
     const doc = nfc({ coffeejson: COFFEEJSON_VERSION, generator: generator(), recipes: [checked.el] });
     if (!validShare(schema, doc)) return shareError(res);
-    res.json({ document: doc, filename: coffeeJsonFileName(rec.name), link: coffeeJsonLink(doc), fromCoffeeJson: rec.fromCoffeeJson && !checked.rewritten, leftOut: checked.notes });
+    res.json({ document: doc, filename: coffeeJsonFileName(rec.name), link: coffeeJsonLink(doc), fromCoffeeJson: rec.fromCoffeeJson && !checked.rewritten, leftOut: [...checked.notes, ...(rec.preGround ? ["that it's for pre-ground coffee (CoffeeJSON has no place for it on a recipe)"] : [])] });
   });
 
   /**

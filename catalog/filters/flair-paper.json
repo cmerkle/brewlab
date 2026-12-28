@@ -1,0 +1,29 @@
+{
+  "id": "flair-paper",
+  "version": 1,
+  "name": "Flair Paper",
+  "brand": "Flair",
+  "material": "paper",
+  "details": "Goes in the bottom of the basket, under the coffee.",
+  "sizes": [
+    {
+      "label": "Flair 58",
+      "fits": [
+        "espresso-58"
+      ]
+    },
+    {
+      "label": "PRO 2",
+      "fits": [
+        "espresso-46"
+      ]
+    },
+    {
+      "label": "Classic & NEO Flex",
+      "fits": [
+        "espresso-40"
+      ]
+    }
+  ],
+  "source": "https://flairespresso.com/products/paper-portafilter-filters"
+}

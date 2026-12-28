@@ -70,12 +70,12 @@ try {
     await dialog.getByRole("button", { name: "Back", exact: true }).click();
     await dialog.waitFor({ state: "detached" });
   }
-  await p.goto("/#/more/settings/brewing");
+  await p.goto("/#/more/settings/brewing-caffeine");
   const limit = p.getByTestId("caffeine-limit-settings");
   await caffeineHelp(limit, true);
   await limit.getByLabel("Daily limit").fill("275");
-  await limit.getByRole("button", { name: "Save", exact: true }).click();
-  await waitText(p.getByText("Caffeine limit saved", { exact: true }), "Caffeine limit saved");
+  await limit.getByLabel("Daily limit").blur();
+  await p.waitForFunction(async () => { const s = await (await fetch("/api/settings")).json(); return (s.settings ?? s).dailyCaffeineLimitMg === 275; });
   await p.goto("/#/brew/insights");
   await p.getByRole("button", { name: period }).click();
   assert.equal(await made(p).textContent(), "0");
@@ -86,7 +86,7 @@ try {
   const halfMg = Math.round(brew.caffeineMg / 2);
   await waitText(p.getByTestId("caffeine-today"), `${halfMg} / 275\u00a0mg estimated`);
   const average = p.getByTestId("kpi-caffeine");
-  await waitText(average.locator(".num"), `${Math.round(brew.caffeineMg / 2 / 7)} mg`);
+  await waitText(average.locator(".num"), `${halfMg} mg`); // the first cup logged was today, so the average is over one day
   await waitText(average, `Today · ${halfMg} / 275\u00a0mg`); // the card says today's total against the limit too
   await caffeineHelp(average);
   await average.getByTestId("sparkline").waitFor();
@@ -107,7 +107,7 @@ try {
   await chart.getByRole("heading", { name: "Average daily caffeine by month" }).waitFor();
   await sameGrouping();
   assert.equal(await chart.getByRole("button", { name: /earlier days|later days/i }).count(), 0);
-  await waitText(average.locator(".num"), `${Math.round(brew.caffeineMg / 2 / 90)} mg`);
+  await waitText(average.locator(".num"), `${halfMg} mg`);
   await p.getByRole("button", { name: period }).click();
   await p.getByTestId("chart-caffeine").getByTestId("column-reference").waitFor();
   await p.getByTestId("chart-caffeine").getByRole("button", { name: new RegExp(`${halfMg} mg.*Open details`) }).click();
@@ -173,8 +173,10 @@ try {
   await details(p).getByRole("button", { name: /Twin Hills/ }).click();
   await p.getByTestId(`brew-page-${brew.id}`).waitFor();
   await p.goBack();
+  await dialog.getByRole("heading", { name: "Origins: Ethiopia" }).waitFor(); // Back returns to the list it was opened from
+  await p.goBack();
+  await dialog.waitFor({ state: "detached" });
   await origins.locator(".donut").waitFor();
-  assert.equal(await p.getByRole("dialog").count(), 0, "Back returns directly to Insights");
 
   await choose("Bars");
   await origins.getByRole("button", { name: originMark }).tap();
@@ -242,6 +244,7 @@ try {
   await who(a, "Household").click();
   await tab(a, "Overview");
   await waitText(a.getByTestId("chart-ratings"), "household brews");
+  await waitText(a.getByTestId("kpi-caffeine"), "Per person");
   assert.equal(await a.getByTestId("chart-caffeine").count(), 0, "there is no household-wide caffeine limit");
   await a.getByTestId("chart-ratings").getByRole("button", { name: /^4★:.*brew/ }).click();
   await details(a).getByRole("button", { name: /Twin Hills/ }).click();
@@ -281,6 +284,7 @@ try {
   const editBrew = await call(admin, "/brews", "POST", { inventoryId: editBag.id, doseG: 20, waterG: 320, method: "pourover" });
   await a.goto(`/#/brew/stash/bag-${editBag.id}`);
   await a.reload();
+  await a.getByRole("button", { name: /^More actions for/ }).first().click();
   await a.getByTestId("coffee-edit").click();
   const species = a.locator("#bf-species");
   const robusta = (await species.locator("option").allTextContents()).find((label) => /robusta/i.test(label));

@@ -1,11 +1,12 @@
 // Insights → Coffee: the bags in your stash as a table, with the columns you pick (a per-device pref) and sorting by
 // any column. Everything comes from the loaded bags and your brews — the same numbers as each
 // bag's coffee page (bagStats) and the Stash's freshness (effectiveWindow + restState).
+import { preGroundWords } from "../../shared/grindsize";
 import { elevationMid, fmtElevation, inUnit, type ElevationUnit } from "../../shared/elevation";
 import { blendOrSingle, blendWords } from "../../shared/composition";
 import { useMemo, useState, type ReactNode } from "react";
 import type { Bag, Brew } from "../api";
-import { fmtDate, useData, usePref, useVocab } from "../ui";
+import { Glyph, Switch, fmtDate, useData, usePref, useVocab, useMoney } from "../ui";
 import { bagStats, effectiveWindow } from "../../shared/coffee";
 import { freshnessAge, restState, REST_STATE_LABELS } from "../../shared/stash";
 import { groupText, textKey } from "../../shared/filters";
@@ -39,9 +40,10 @@ const active = (col: Col, f: ColFilter | undefined) => !!f && (col.num ? f.min !
 type Row = { bag: Bag; stats: ReturnType<typeof bagStats>; rest: string | null; restKey: number | null; age: number | null; frozen: boolean;
   fresh: { day: number; rest: number; peakEnd: number; text: string } | null;
   /** The person's elevation unit: the Elevation column sorts and filters in it. */
-  elevUnit: ElevationUnit };
+  elevUnit: ElevationUnit;
+  /** An amount in the household's currency. */
+  money: (n: number) => string };
 
-const money = (n: number) => `$${n.toFixed(2)}`;
 const text = (v: string | null | undefined) => ({ v: v?.trim() || null });
 
 /** Every column the table can show, in the order they appear. Coffee is always shown. */
@@ -52,6 +54,7 @@ export const STASH_COLUMNS: Col[] = [
   { id: "process", label: "Process", get: ({ bag }) => text(bag.processMethod) },
   { id: "variety", label: "Variety", get: ({ bag }) => text(bag.variety) },
   { id: "species", label: "Species", get: ({ bag }) => text(bag.species) },
+  { id: "ground", label: "Beans or ground", get: ({ bag }) => text(preGroundWords(bag) ?? "Whole bean") },
   // A blend: "Blend · Brazil 60% · Ethiopia 40%" on screen; sorts and filters as Blend / Single origin.
   // Elevation in the person's unit; a range sorts and filters by its middle.
   { id: "elevation", label: "Elevation", num: true, get: ({ bag, elevUnit }) => { const m = elevationMid(bag); return { v: m == null ? null : inUnit(m, elevUnit), show: fmtElevation(bag, elevUnit) }; } },
@@ -65,8 +68,8 @@ export const STASH_COLUMNS: Col[] = [
   { id: "opened", date: true, label: "Opened", get: ({ bag }) => ({ v: bag.openedDate, show: bag.openedDate ? fmtDate(bag.openedDate) : null }) },
   { id: "left", label: "Left (g)", num: true, get: ({ bag }) => ({ v: bag.remainingG, show: bag.remainingG == null ? null : <LeftBar left={bag.remainingG} size={bag.amountG} /> }) },
   { id: "size", label: "Size (g)", num: true, get: ({ bag }) => ({ v: bag.amountG }) },
-  { id: "price", label: "Price", num: true, get: ({ bag }) => ({ v: bag.price, show: bag.price != null ? money(bag.price) : null }) },
-  { id: "cupCost", label: "Cost per cup", num: true, get: ({ stats }) => ({ v: stats.costPerCup, show: stats.costPerCup != null ? money(stats.costPerCup) : null }) },
+  { id: "price", label: "Price", num: true, get: ({ bag, money }) => ({ v: bag.price, show: bag.price != null ? money(bag.price) : null }) },
+  { id: "cupCost", label: "Cost per cup", num: true, get: ({ stats, money }) => ({ v: stats.costPerCup, show: stats.costPerCup != null ? money(stats.costPerCup) : null }) },
   { id: "cupsLeft", label: "Cups left", num: true, get: ({ stats }) => ({ v: stats.cupsLeft }) },
   { id: "brews", label: "Brews", num: true, get: ({ stats }) => ({ v: stats.cups }) },
   { id: "lastBrewed", date: true, label: "Last brewed", get: ({ stats }) => ({ v: stats.lastBrewed, show: stats.lastBrewed ? fmtDate(stats.lastBrewed) : null }) },
@@ -91,6 +94,7 @@ export function StashTable({ bags, brews, shared }: { bags: Bag[]; brews: Brew[]
   const [picked, setPicked] = usePref<string[]>("insights.stashColumns", DEFAULT_STASH_COLUMNS);
   const [sort, setSort] = useState<{ id: string; dir: 1 | -1 } | null>(null);
   // Filters per column, remembered on this device; only the shown columns' filters apply.
+  const money = useMoney();
   const [filters, setFilters] = usePref<Record<string, ColFilter>>("insights.stashFilters", {});
   const [editing, setEditing] = useState<string | null>(null);
   // Finished bags (the Stash's Archive) too, remembered on this device.
@@ -110,8 +114,8 @@ export function StashTable({ bags, brews, shared }: { bags: Bag[]; brews: Brew[]
     // Along the bar: resting, then the peak window, then past peak; by day within each.
     const restKey = !done && st && fa.effective != null ? ["resting", "peak", "past"].indexOf(st) * 100000 + fa.effective : null;
     return { bag, stats, rest: !done && st ? REST_STATE_LABELS[st] : null, restKey, age: fa.effective == null ? null : Math.floor(fa.effective), frozen: !!fa.frozen && !done,
-      fresh: note && win ? { day: fa.effective!, rest: win.rest, peakEnd: win.peakEnd, text: note.text } : null, elevUnit: settings.elevationUnit ?? "m" };
-  }), [bags, brews, vocab, settings.restWindows, settings.freshness, settings.elevationUnit, today, archived]);
+      fresh: note && win ? { day: fa.effective!, rest: win.rest, peakEnd: win.peakEnd, text: note.text } : null, elevUnit: settings.elevationUnit ?? "m", money: money.fmt };
+  }), [bags, brews, vocab, settings.restWindows, settings.freshness, settings.elevationUnit, money, today, archived]);
 
   const applied = shown.filter((c) => active(c, filters[c.id]));
   const sorted = useMemo(() => {
@@ -146,7 +150,7 @@ export function StashTable({ bags, brews, shared }: { bags: Bag[]; brews: Brew[]
           {shared && <div className="muted small">Freshness, brew history and ratings use your settings and log.</div>}
         </div>
         <div className="row stash-table-picks">
-        <label className="toggle-row small"><input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} data-testid="stash-archived" /><span>Archived</span></label>
+        <label className="toggle-row small"><Switch small checked={archived} onChange={(v) => setArchived(v)} data-testid="stash-archived" /><span>Archived</span></label>
         <details className="col-picker" data-testid="stash-columns">
           <summary className="link small">Columns</summary>
           <div className="col-picker-pop" role="group" aria-label="Columns to show">
@@ -166,9 +170,9 @@ export function StashTable({ bags, brews, shared }: { bags: Bag[]; brews: Brew[]
               <tr>{shown.map((c) => (
                 <th key={c.id} className={c.num ? "num" : ""} aria-sort={sort?.id === c.id ? (sort.dir === 1 ? "ascending" : "descending") : undefined}>
                   <span className="th-cell">
-                    <button type="button" className="th-sort" onClick={() => sortBy(c.id)}>{c.label}{sort?.id === c.id ? (sort.dir === 1 ? " ↑" : " ↓") : ""}</button>
+                    <button type="button" className="th-sort" onClick={() => sortBy(c.id)}>{c.label}{sort?.id === c.id ? <> <Glyph name={sort.dir === 1 ? "up" : "down"} size={12} /></> : null}</button>
                     <button type="button" className={`th-filter${active(c, filters[c.id]) ? " on" : ""}`} aria-label={`Filter ${c.label}`} aria-pressed={editing === c.id} onClick={() => setEditing(editing === c.id ? null : c.id)}>
-                      <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M3 5h18l-7 8.5V19l-4 2v-7.5z" fill={active(c, filters[c.id]) ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2" strokeLinejoin="round" /></svg>
+                      <Glyph name="filter" size={12} filled={active(c, filters[c.id])} />
                     </button>
                   </span>
                 </th>

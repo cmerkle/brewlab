@@ -31,6 +31,53 @@ try {
   await profile.getByLabel("Grams used").fill("50");
   await profile.getByRole("button", { name: "Cancel" }).click();
   assert.equal((await request("GET", "inventory")).find((b) => b.id === bag.id).remainingG, 315);
+  // Usage history, from the timeline or the ⋯ menu: change one, remove one, and what's left follows.
+  await profile.getByTestId("coffee-timeline").getByRole("button", { name: "Used 5 g" }).click();
+  const history = page.getByTestId("usage-dialog");
+  await history.getByText("25 g", { exact: true }).waitFor();
+  await history.getByRole("button", { name: /^Edit the use of 5 g/ }).click();
+  await history.getByLabel("Grams used").fill("8");
+  await history.getByLabel("Used on").fill("2025-01-05T08:30");
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/usage-edit.png` });
+  await history.getByRole("button", { name: "Save", exact: true }).click();
+  await history.getByText("28 g", { exact: true }).waitFor();
+  await history.getByText("312 g", { exact: true }).waitFor();
+  await history.getByText(/Jan 5, 2025 · 8:30/).waitFor();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/usage.png` });
+  page.once("dialog", (d) => d.accept());
+  await history.getByRole("button", { name: /^Delete the use of 20 g/ }).click();
+  await history.getByTestId("usage-total").getByText("8 g", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await history.waitFor({ state: "detached" });
+  assert.equal(await profile.getByTestId("coffee-timeline").getByRole("button", { name: /^Used/ }).count(), 1, "the timeline follows");
+  assert.equal((await request("GET", "inventory")).find((b) => b.id === bag.id).remainingG, 332);
+  await page.goto(`${base}/#/brew/stash`);
+  await card.getByRole("button", { name: `More actions for ${bag.name}` }).click();
+  await page.getByRole("menuitem", { name: "Usage history" }).click();
+  await history.getByTestId("usage-total").getByText("8 g", { exact: true }).waitFor();
+  // A correction of what's left is an entry too, and the coffee page's number is the history's total.
+  await request("POST", `inventory/${bag.id}/remaining`, { remainingG: 320 });
+  await page.goto(`${base}/#/brew/stash/bag-${bag.id}`);
+  await page.reload();
+  const line = page.getByTestId("bag-unlogged");
+  assert.equal(await line.innerText(), "20 g without a brew");
+  await line.click();
+  assert.equal(await page.getByTestId("usage-total").innerText(), "20 g");
+  await history.getByText("Corrected · 12 g less").waitFor();
+  await page.waitForTimeout(300);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/usage.png` });
+  page.once("dialog", (d) => d.accept());
+  await history.getByRole("button", { name: /^Undo the correction of 12 g/ }).click();
+  await page.getByTestId("usage-total").getByText("8 g", { exact: true }).waitFor();
+  // Someone else's use has their name and no buttons; grams with no entry are one line.
+  await page.route("**/usage", (r) => r.fulfill({ json: { unloggedG: 117, undatedG: 81, entries: [{ id: 1, kind: "use", grams: 18, at: "2025-01-06T07:28:00Z", mine: true, by: null }, { id: 2, kind: "use", grams: 18, at: "2025-01-05T10:35:00Z", mine: false, by: "Sam" }] } }));
+  await page.reload();
+  await line.click();
+  await page.getByTestId("usage-undated").getByText("81 g with no date").waitFor();
+  assert.match(await page.getByTestId("use-2").innerText(), /18 g\s+Sam · Jan 5, 2025/);
+  assert.equal(await page.getByTestId("use-2").getByRole("button").count(), 0);
+  await page.waitForTimeout(300);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/usage-edit.png` });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no sideways scroll");
-  console.log("Use coffee: menu and quick link, Enter submits, cancel leaves it, the bag opens.");
+  console.log("Use coffee: menu and quick link, Enter submits, cancel leaves it, the bag opens; its history can be changed.");
 } finally { await browser.close(); await request("DELETE", `inventory/${bag.id}`); }

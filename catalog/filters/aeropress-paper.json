@@ -1,0 +1,30 @@
+{
+  "id": "aeropress-paper",
+  "version": 1,
+  "name": "AeroPress Paper",
+  "brand": "AeroPress",
+  "material": "paper",
+  "color": "white",
+  "sizes": [
+    {
+      "label": "Standard",
+      "fits": [
+        "aeropress"
+      ],
+      "packs": [
+        350
+      ]
+    },
+    {
+      "label": "XL",
+      "fits": [
+        "aeropress-xl"
+      ],
+      "packs": [
+        200
+      ],
+      "source": "https://aeropress.com/products/aeropress-xl-paper-micro-filters"
+    }
+  ],
+  "source": "https://aeropress.com/products/micro-filters"
+}

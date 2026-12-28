@@ -1,0 +1,23 @@
+{
+  "id": "weber-epf",
+  "version": 1,
+  "name": "Weber Workshops EPF",
+  "brand": "Weber Workshops",
+  "material": "paper",
+  "details": "Regular is for baskets with a 55 mm bottom, Unibasket for a true 58 mm bottom.",
+  "sizes": [
+    {
+      "label": "Regular",
+      "fits": [
+        "espresso-58"
+      ]
+    },
+    {
+      "label": "Unibasket",
+      "fits": [
+        "espresso-58"
+      ]
+    }
+  ],
+  "source": "https://weberworkshops.com/products/epf"
+}

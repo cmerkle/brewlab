@@ -1,0 +1,141 @@
+{
+  "about": "The shapes coffee filters come in. A filter lists the shapes it fits, a brewer the shapes it takes; both use these ids. `group` heads the lists.",
+  "version": 2,
+  "shapes": [
+    {
+      "id": "cone-01",
+      "label": "Cone 01 (1–2 cups)",
+      "group": "Cone"
+    },
+    {
+      "id": "cone-02",
+      "label": "Cone 02 (1–4 cups)",
+      "group": "Cone"
+    },
+    {
+      "id": "cone-03",
+      "label": "Cone 03 (1–6 cups)",
+      "group": "Cone"
+    },
+    {
+      "id": "deep-27",
+      "label": "Deep 27 cone",
+      "group": "Cone"
+    },
+    {
+      "id": "wedge-1",
+      "label": "Wedge #1 (101)",
+      "group": "Wedge"
+    },
+    {
+      "id": "wedge-2",
+      "label": "Wedge #2 (102)",
+      "group": "Wedge"
+    },
+    {
+      "id": "wedge-4",
+      "label": "Wedge #4 (103)",
+      "group": "Wedge"
+    },
+    {
+      "id": "wedge-6",
+      "label": "Wedge #6",
+      "group": "Wedge"
+    },
+    {
+      "id": "wave-155",
+      "label": "Wave / flat-bottom 155",
+      "group": "Flat-bottom dripper"
+    },
+    {
+      "id": "wave-185",
+      "label": "Wave / flat-bottom 185",
+      "group": "Flat-bottom dripper"
+    },
+    {
+      "id": "april-small",
+      "label": "April small",
+      "group": "Flat-bottom dripper"
+    },
+    {
+      "id": "april-large",
+      "label": "April large",
+      "group": "Flat-bottom dripper"
+    },
+    {
+      "id": "stagg-x",
+      "label": "Stagg [X]",
+      "group": "Flat-bottom dripper"
+    },
+    {
+      "id": "stagg-xf",
+      "label": "Stagg [XF]",
+      "group": "Flat-bottom dripper"
+    },
+    {
+      "id": "basket-1-4",
+      "label": "Basket, 1–4 cups",
+      "group": "Drip machine basket"
+    },
+    {
+      "id": "basket-4-6",
+      "label": "Basket, 4–6 cups",
+      "group": "Drip machine basket"
+    },
+    {
+      "id": "basket-8-12",
+      "label": "Basket, 8–12 cups",
+      "group": "Drip machine basket"
+    },
+    {
+      "id": "chemex-3",
+      "label": "Chemex 3-cup",
+      "group": "Chemex"
+    },
+    {
+      "id": "chemex-6",
+      "label": "Chemex 6-cup and larger",
+      "group": "Chemex"
+    },
+    {
+      "id": "aeropress",
+      "label": "AeroPress",
+      "group": "AeroPress"
+    },
+    {
+      "id": "aeropress-xl",
+      "label": "AeroPress XL",
+      "group": "AeroPress"
+    },
+    {
+      "id": "espresso-58",
+      "label": "58 mm espresso basket",
+      "group": "Espresso"
+    },
+    {
+      "id": "espresso-54",
+      "label": "54 mm espresso basket",
+      "group": "Espresso"
+    },
+    {
+      "id": "espresso-51",
+      "label": "51 mm espresso basket",
+      "group": "Espresso"
+    },
+    {
+      "id": "espresso-46",
+      "label": "46 mm espresso basket",
+      "group": "Espresso"
+    },
+    {
+      "id": "espresso-40",
+      "label": "40 mm espresso basket",
+      "group": "Espresso"
+    },
+    {
+      "id": "siphon",
+      "label": "Siphon",
+      "group": "Siphon"
+    }
+  ]
+}

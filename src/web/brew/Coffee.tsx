@@ -1,19 +1,20 @@
+import { preGroundWords } from "../../shared/grindsize";
 import { Photo } from "./BrewPhotos";
 // A coffee's page (#/brew/stash/bag-<id>, from its Stash or Archive card): everything about one bag — its details,
 // a freshness bar, how it has been brewed and rated, its recipes, and a timeline of everything that happened to it.
 import { componentWords, isBlend, speciesOf, unstatedWords } from "../../shared/composition";
 import { DECAFFEINATION_METHODS } from "../../shared/decaffeination";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Bag, type Brew, type Recipe } from "../api";
-import { useData, useVocab, useTemp, useElevation, Stars, Menu, FullScreen, fmtDate, fmtRating, daysSince, relativeDayLabel } from "../ui";
+import { useInfo, Glyph, useData, useVocab, useTemp, useElevation, Stars, Menu, FullScreen, fmtDate, fmtRating, daysSince, relativeDayLabel, useMoney } from "../ui";
 import { useMe } from "../Auth";
 import { httpUrl } from "../../shared/url";
 import { freshnessAge, REST_STATE_LABELS, type RestState } from "../../shared/stash";
 import { agesAt, bagStats, bagTimeline, effectiveWindow, openDaysLeft, pace, type TimelineEvent } from "../../shared/coffee";
 import { fmtRatio, ratioOf } from "../../shared/brew";
-import { BagForm, Remaining, useBagActions, useAiReady, dayLabel, durationLabel } from "./Stash";
+import { BagForm, BagRecipePicker, Remaining, useBagActions, useAiReady, dayLabel, durationLabel } from "./Stash";
 import { BrewEntry, useBrewDialogs } from "./BrewLog";
-import { ScaleDialog, planFromRecipe, type BrewPlan } from "./ScaleDialog";
+import { ScaleDialog, getActiveBrew, planFromRecipe, resumesUnderPicker, type ActiveBrew, type BrewPlan } from "./ScaleDialog";
 import { FreshnessBar, MetricCards } from "../cards";
 import { RoasterNotesFound } from "./RoasterNotes";
 import { DialIn } from "./DialIn";
@@ -38,17 +39,22 @@ function CoffeeView({ bag: b }: { bag: Bag }) {
   const [copying, setCopying] = useState(false);
   const [photoOpen, setPhotoOpen] = useState(false);
   const [brewing, setBrewing] = useState<BrewPlan | null>(null);
+  // Brew: the same recipe picker as the Stash card's; a reload with Brew setup open from it comes back to both.
+  const [pickerResume] = useState<ActiveBrew | null>(() => { const a = getActiveBrew(); return resumesUnderPicker(a) && a?.origin?.bagId === b.id ? a : null; });
+  const [picking, setPicking] = useState(Boolean(pickerResume));
+  const resumeOnce = useRef(pickerResume);
+  const empty = b.remainingG != null && b.remainingG <= 0 && b.status === "open" && !b.frozenPeriods.some((x) => !x.to);
   const actions = useBagActions(b, { canRecommend, onEdit: () => setEditing(true), onDuplicate: () => setCopying(true), page: true });
   const dialogs = useBrewDialogs();
   const brews = useMemo(() => myBrews.filter((x) => x.inventoryId === b.id), [myBrews, b.id]);
   const bagRecipes = useMemo(() => recipes.filter((r) => r.inventoryId === b.id), [recipes, b.id]);
-  // Use coffee taps (yours) for the timeline and grams used; refetched when the bag changes (a new tap).
+  // Use coffee taps (yours) for the timeline and grams used; refetched when the bag changes (a new tap, or one edited in Usage history).
   const [uses, setUses] = useState<{ inventoryId: number | null; grams: number; usedAt: string }[]>([]);
   useEffect(() => {
     let live = true;
     api.get<typeof uses>("/api/coffee-uses").then((u) => live && setUses(u.filter((x) => x.inventoryId === b.id)), () => {});
     return () => { live = false; };
-  }, [b.id, b.unloggedG]);
+  }, [b]);
 
   const win = useMemo(() => effectiveWindow(b, brews, vocab.roastLevels, settings.restWindows, settings.freshness), [b, brews, vocab, settings.restWindows, settings.freshness]);
   // A finished bag is shown as it was on its last day.
@@ -66,7 +72,19 @@ function CoffeeView({ bag: b }: { bag: Bag }) {
   const best = rated.reduce<Brew | null>((m, x) => (!m || x.rating! > m.rating! || (x.rating === m.rating && x.brewedAt > m.brewedAt) ? x : m), null);
   const bestAges = best ? agesAt(b, new Date(best.brewedAt)) : null;
   const stats = useMemo(() => bagStats(b, brews, uses), [b, brews, uses]);
-  const elev = useElevation();
+  const elev = useElevation(), money = useMoney();
+  // The card keeps to the facts; what they rest on is behind its ⓘ.
+  const freshInfo = useInfo("Freshness", win && <>
+    <p>Days are counted from the roast date{b.frozenPeriods.length ? ", without the time it was frozen" : ""}. {win.own ? "The peak window is the one set for this bag (Edit bag)." : `At its best on days ${win.rest}–${win.peakEnd}${win.levelLabel ? `, for a ${win.levelLabel.toLowerCase()} roast` : ""}.`}</p>
+    {(win.earlier || win.later) && (
+      <p data-testid="coffee-rated-window">
+        That's wider than usual{win.base ? ` (${win.base.rest}–${win.base.peakEnd})` : ""} because you rated {[win.earlier && `a cup ${fmtRating(win.earlier.rating)}★ on day ${Math.floor(win.earlier.day)}`, win.later && `a cup ${fmtRating(win.later.rating)}★ on day ${Math.floor(win.later.day)}`].filter(Boolean).join(" and ")}.
+      </p>
+    )}
+    {left != null && <p data-testid="coffee-open-left">An open bag is best finished within {settings.freshness.openDays} days, as a rule of thumb{left >= 1 ? `: ${days(left)} to go` : ". This one is past that, so use it soon"}.</p>}
+    {best && bestAges?.day != null && <p data-testid="coffee-best">Your best cup: {fmtRating(best.rating!)}★ on day {Math.floor(bestAges.day)}.</p>}
+    {b.preGround && <p data-testid="coffee-ground-fresh">These days are for whole beans. Ground coffee goes stale much sooner after opening.</p>}
+  </>);
   const usedG = stats.usedG;
   const speed = b.status === "open" ? pace(b.remainingG, usedG, now.open) : null;
   const timeline = useMemo(() => bagTimeline(b, [...brews].reverse(), uses), [b, brews, uses]);
@@ -74,9 +92,10 @@ function CoffeeView({ bag: b }: { bag: Bag }) {
   const blend = isBlend(b);
   const chips = (blend ? [b.roastLevel, "Blend", ...speciesOf(b)] : [b.roastLevel, b.processMethod, b.origin, b.variety, b.species]).filter(Boolean) as string[];
   if (b.decaffeination && b.decaffeination !== "none") chips.push(b.decaffeination === "decaf" ? "Decaf" : `Decaf · ${DECAFFEINATION_METHODS[b.decaffeination]}`);
+  if (b.preGround) chips.push(preGroundWords(b)!);
   const facts: [string, React.ReactNode, string?][] = [
     ["Roasted", b.roastDate ? <>{fmtDate(b.roastDate)}<span className="muted"> · {dayLabel(daysSince(b.roastDate) ?? 0).toLowerCase()} ago</span></> : "—", "coffee-roasted"],
-    ["Bought", b.purchaseDate || b.price != null ? [b.purchaseDate && fmtDate(b.purchaseDate), b.price != null && `$${b.price}`, b.amountG != null && `${b.amountG} g`].filter(Boolean).join(" · ") : "—"],
+    ["Bought", b.purchaseDate || b.price != null ? [b.purchaseDate && fmtDate(b.purchaseDate), b.price != null && money.whole(b.price), b.amountG != null && `${b.amountG} g`].filter(Boolean).join(" · ") : "—"],
     ["Opened", b.openedDate ? <>{fmtDate(b.openedDate)}{now.open != null && !b.finishedDate && <span className="muted"> · open {days(now.open)}</span>}</> : "Not yet", b.openedDate ? "bag-opened" : undefined],
     ...(b.frozenPeriods.length ? [["Frozen", activeFreeze ? `Since ${fmtDate(activeFreeze.from)} · ${durationLabel((at.getTime() - Date.parse(activeFreeze.from)) / 86400000)}` : `${plural(b.frozenPeriods.length, "time")} · ${durationLabel(age.frozenDays)} in all`] as [string, React.ReactNode]] : []),
     ...(b.finishedDate ? [["Finished", fmtDate(b.finishedDate)] as [string, React.ReactNode]] : []),
@@ -95,6 +114,7 @@ function CoffeeView({ bag: b }: { bag: Bag }) {
 
   return (
     <div className="stack coffee-page" data-testid={`coffee-${b.id}`}>
+      {picking && <BagRecipePicker bag={b} resume={resumeOnce.current ?? undefined} onClose={() => { resumeOnce.current = null; setPicking(false); }} />}
       {photoOpen && b.photo && <FullScreen title={b.name} onClose={() => setPhotoOpen(false)}>
         <Photo className="photo-large" src={b.photo} alt={`Photo of ${b.name}`} data-testid="coffee-photo-large" />
       </FullScreen>}
@@ -113,14 +133,16 @@ function CoffeeView({ bag: b }: { bag: Bag }) {
           </div>
           <ul className="chips" aria-label="About this coffee">
             <li className={`status ${b.status}`} data-testid="bag-status">{b.status}</li>
-            {age.frozen && <li className="status frozen"><span aria-hidden="true">❄︎</span> Frozen</li>}
+            {age.frozen && <li className="status frozen"><Glyph name="frozen" size={12} /> Frozen</li>}
             {chips.map((c) => <li key={c}>{c}</li>)}
           </ul>
           {b.tastingNotes.length > 0 && <p className="coffee-notes">“{b.tastingNotes.map((t) => t[0].toUpperCase() + t.slice(1)).join(", ")}”</p>}
           <div className="row wrap card-actions">
-            <button className="primary" onClick={() => dialogs.create(b.id)} data-testid="coffee-log">Log brew</button>
-            <button onClick={() => setEditing(true)} data-testid="coffee-edit">Edit</button>
-            {actions.buttons}
+            {/* An empty bag leads with Mark finished. */}
+            {empty && actions.buttons}
+            <button className={empty ? undefined : "primary"} onClick={() => setPicking(true)} data-testid="coffee-brew">Brew</button>
+            <button onClick={() => dialogs.create(b.id)} data-testid="coffee-log">Log brew</button>
+            {!empty && actions.buttons}
           </div>
           {actions.forms}
         </div>
@@ -129,27 +151,16 @@ function CoffeeView({ bag: b }: { bag: Bag }) {
       <div className="coffee-condition">
         {b.roastDate && win && now.day != null && (
           <section className="card stack tight" data-testid="coffee-freshness">
-            <header className="row between">
-              <h3 className="eyebrow">Freshness</h3>
-              {state && <span className="tag">{age.frozen ? "Clock paused" : REST_STATE_LABELS[state]}</span>}
+            <header className="card-head">
+              <span className="card-title"><h3 className="eyebrow">Freshness</h3>{freshInfo.button}</span>
             </header>
-            <FreshnessBar day={now.day} rest={win.rest} peakEnd={win.peakEnd} testId="fresh-bar"
+            <FreshnessBar day={now.day} rest={win.rest} peakEnd={win.peakEnd} testId="fresh-bar" compact
               label={`${b.finishedDate ? "Finished on" : "Today is"} day ${Math.floor(now.day)} off roast. Resting until day ${win.rest}, at its best until day ${win.peakEnd}.`} />
-            <p className="muted small">
-              {[`Day ${Math.floor(now.day)} of aging`, age.frozenDays >= 1 ? `${days(age.frozenDays)} frozen` : null, now.open != null && left == null ? `open ${days(now.open)}` : null].filter(Boolean).join(" · ")}
+            <p className="muted small" data-testid="coffee-age">
+              {[`Day ${wholeDay}`, age.frozen ? "clock paused" : state === "peak" ? "peak" : state && REST_STATE_LABELS[state].toLowerCase(), age.frozenDays >= 1 ? `${days(age.frozenDays)} frozen` : null].filter(Boolean).join(" · ")}
             </p>
-            {left != null && (
-              <p className="muted small" data-testid="coffee-open-rule">{left >= 1 ? `Open ${days(now.open!)}: finish within ${days(left)}.` : `Open ${days(now.open!)}: past the ${settings.freshness.openDays}-day rule of thumb for an open bag.`}</p>
-            )}
-            {win.own && <p className="muted small">Custom peak window (Edit bag).</p>}
-            {(win.earlier || win.later) && (
-              <p className="muted small" data-testid="coffee-rated-window">
-                From your ratings: {[win.earlier && `a ${fmtRating(win.earlier.rating)}★ cup on day ${Math.floor(win.earlier.day)}`, win.later && `a ${fmtRating(win.later.rating)}★ cup on day ${Math.floor(win.later.day)}`].filter(Boolean).join(" and ")}, so this bag's window is widened to days {win.rest}–{win.peakEnd}{win.base && win.levelLabel ? ` (a ${win.levelLabel.toLowerCase()} roast's is ${win.base.rest}–${win.base.peakEnd})` : ""}. Brewlab's estimate.
-              </p>
-            )}
-            {best && bestAges?.day != null && (
-              <p className="small" data-testid="coffee-best">Best cup: {fmtRating(best.rating!)}★ on day {Math.floor(bestAges.day)}{bestAges.open != null ? `, ${days(bestAges.open)} open` : ""} ({fmtDate(best.brewedAt)}).</p>
-            )}
+            {now.open != null && <p className="muted small" data-testid="coffee-open-rule">Open {days(now.open)}</p>}
+            {freshInfo.panel}
           </section>
         )}
         <Remaining b={b} act={actions} />
@@ -161,17 +172,17 @@ function CoffeeView({ bag: b }: { bag: Bag }) {
       {(brews.length > 0 || uses.length > 0) && (
         <MetricCards label="Coffee stats" className="coffee-stats" testId="coffee-stats" tiles={[
           { key: "dose", label: "Coffee used", value: String(Math.round(stats.usedG)), unit: "g", sub: plural(stats.cups, "cup"), testId: "coffee-used" },
-          ...(stats.cupsLeft != null ? [{ key: "cup" as const, label: "Cups left", value: String(stats.cupsLeft), sub: `Est. at ${Math.round(stats.usualDose! * 10) / 10} g/cup`, testId: "coffee-cups-left" }] : []),
+          ...(stats.cupsLeft != null ? [{ key: "cup" as const, label: "Cups left", value: String(stats.cupsLeft), sub: `Est. at ${Math.round(stats.serving! * 10) / 10} g/cup`, testId: "coffee-cups-left" }] : []),
           ...(speed ? [{ key: "ratio" as const, label: "Pace", value: speed.perDay.toFixed(1), unit: "g/day", sub: `Empty about ${fmtDate(speed.emptyOn)}`, testId: "coffee-pace" }] : []),
-          ...(stats.costPerCup != null ? [{ key: "cost" as const, label: "Cost per cup", value: money(stats.costPerCup), sub: `At ${Math.round(stats.usualDose! * 10) / 10} g`, testId: "coffee-cost" }] : []),
+          ...(stats.costPerCup != null ? [{ key: "cost" as const, label: "Cost per cup", value: money.fmt(stats.costPerCup), sub: `At ${Math.round(stats.serving! * 10) / 10} g`, testId: "coffee-cost" }] : []),
           ...(stats.lastBrewed ? [{ key: "time" as const, label: "Last brewed", value: relativeDayLabel(stats.lastBrewed), sub: fmtDate(stats.lastBrewed), testId: "coffee-last" }] : []),
           ...(stats.usualRecipe ? [{ key: "recipe" as const, label: "Usual recipe", value: stats.usualRecipe.name, sub: `${stats.usualRecipe.n} of ${plural(stats.cups, "cup")}`, testId: "coffee-usual" }] : []),
         ]} />
       )}
 
       <BrewsCard bag={b} brews={brews} dialogs={dialogs} meId={me.user?.id} />
-      <RecipesCard bag={b} recipes={bagRecipes} onBrew={(r) => setBrewing({ ...planFromRecipe(r), inventoryId: b.id })} />
-      <TimelineCard events={timeline} bag={b} brews={brews} onOpen={(x) => dialogs.open(x)} />
+      <RecipesCard bag={b} canRecommend={canRecommend && b.status !== "finished"} recipes={bagRecipes} onBrew={(r) => setBrewing({ ...planFromRecipe(r), inventoryId: b.id })} />
+      <TimelineCard events={timeline} bag={b} brews={brews} onOpen={(x) => dialogs.open(x)} onUse={actions.showUsage} />
 
       {(b.rating != null || b.notes || (b.others?.length ?? 0) > 0) && (
         <section className="card stack tight" data-testid="coffee-your-notes">
@@ -201,8 +212,6 @@ function CoffeeView({ bag: b }: { bag: Bag }) {
   );
 }
 
-/** A price the way the bag's price is shown (a dollar sign, two decimals). */
-const money = (n: number) => "$" + n.toFixed(2);
 
 function BrewsCard({ bag, brews, dialogs, meId }: { bag: Bag; brews: Brew[]; dialogs: ReturnType<typeof useBrewDialogs>; meId: number | undefined }) {
   const [all, setAll] = useState(false);
@@ -211,7 +220,7 @@ function BrewsCard({ bag, brews, dialogs, meId }: { bag: Bag; brews: Brew[]; dia
     <section className="card stack tight" data-testid="coffee-brews">
       <header className="row between">
         <h3 className="eyebrow">Brews <span className="muted small">{brews.length ? plural(brews.length, "cup") : ""}</span></h3>
-        {brews.length > 0 && <a className="small" href={`#/brew/log/bag-${bag.id}`}>In the Brew Log ›</a>}
+        {brews.length > 0 && <a className="link small" href={`#/brew/log/bag-${bag.id}`}>In the Brew Log ›</a>}
       </header>
       {brews.length === 0 ? <p className="muted small">No brews yet.</p> : (
         <ul className="log">
@@ -223,14 +232,14 @@ function BrewsCard({ bag, brews, dialogs, meId }: { bag: Bag; brews: Brew[]; dia
   );
 }
 
-function RecipesCard({ bag, recipes, onBrew }: { bag: Bag; recipes: Recipe[]; onBrew: (r: Recipe) => void }) {
+function RecipesCard({ bag, canRecommend, recipes, onBrew }: { bag: Bag; canRecommend: boolean; recipes: Recipe[]; onBrew: (r: Recipe) => void }) {
   return (
     <section className="card stack tight" data-testid="coffee-recipes">
       <header className="row between">
         <h3 className="eyebrow">Recipes</h3>
-        {recipes.length > 0 && <a className="small" href={`#/brew/recipes/bag-${bag.id}`}>In Recipes ›</a>}
+        {recipes.length > 0 && <a className="link small" href={`#/brew/recipes/bag-${bag.id}`}>In Recipes ›</a>}
       </header>
-      {recipes.length === 0 ? <p className="muted small">No recipes are linked to this coffee. A recipe's Coffee field links it; Recommend a brew… (in ⋯) writes one.</p> : (
+      {recipes.length === 0 ? <p className="muted small">No recipes are linked to this coffee. To link one, open it in <a href="#/brew/recipes">Recipes</a> and set its Coffee.{canRecommend ? " Or let AI write one: Recommend a brew… in the ⋯ menu above." : ""}</p> : (
         <ul className="plain coffee-recipes">
           {recipes.map((r) => (
             <li key={r.id} className="row between">
@@ -238,7 +247,7 @@ function RecipesCard({ bag, recipes, onBrew }: { bag: Bag; recipes: Recipe[]; on
                 <strong>{r.name}</strong>
                 <span className="muted small">{[r.brewerName, `${r.doseG} g / ${r.waterG} g`, fmtRatio(ratioOf(r.doseG, r.waterG))].filter(Boolean).join(" · ")}</span>
               </span>
-              <button className="small-btn" onClick={() => onBrew(r)} aria-label={`Brew ${r.name}`}>Brew</button>
+              <button className="primary small-btn" onClick={() => onBrew(r)} aria-label={`Brew ${r.name}`}>Brew</button>
             </li>
           ))}
         </ul>
@@ -252,7 +261,7 @@ const EVENT_WORDS: Record<TimelineEvent["kind"], string> = {
 };
 
 /** Everything that happened to the bag, oldest first; a long list keeps the first and the latest few until expanded. */
-function TimelineCard({ events, bag, brews, onOpen }: { events: TimelineEvent[]; bag: Bag; brews: Brew[]; onOpen: (b: Brew) => void }) {
+function TimelineCard({ events, bag, brews, onOpen, onUse }: { events: TimelineEvent[]; bag: Bag; brews: Brew[]; onOpen: (b: Brew) => void; onUse: () => void }) {
   const [all, setAll] = useState(false);
   if (!events.length) return null;
   const long = events.length > 12;
@@ -276,7 +285,8 @@ function TimelineCard({ events, bag, brews, onOpen }: { events: TimelineEvent[];
                 <button type="button" className="link" onClick={() => { const x = brews.find((y) => y.id === e.brewId); if (x) onOpen(x); }}>
                   Brewed{e.label ? ` · ${e.label}` : ""}{e.rating != null ? ` · ${fmtRating(e.rating)}★` : ""}
                 </button>
-              ) : <span>{EVENT_WORDS[e.kind]}{e.kind === "use" && e.grams != null ? ` ${e.grams} g` : ""}</span>}
+              ) : e.kind === "use" ? <button type="button" className="link" title="Usage history" onClick={onUse}>{EVENT_WORDS.use}{e.grams != null ? ` ${e.grams} g` : ""}</button>
+                : <span>{EVENT_WORDS[e.kind]}</span>}
               <span className="muted small">{fmtDate(e.at)}{dayOf(e) ? ` · ${dayOf(e)}` : ""}</span>
             </span>
           </li>

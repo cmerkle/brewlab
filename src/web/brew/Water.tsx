@@ -4,7 +4,7 @@ import { httpUrl } from "../../shared/url";
 import { exportItem } from "../ItemsTransfer";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type WaterCatalog, type WaterRecipe, type WaterTemplate } from "../api";
-import { useData, Field, FullScreen, ErrorBox, NumInput, useAction, Info, useInfo, useShared, Menu } from "../ui";
+import { AutoTextarea, Switch, useData, Field, FullScreen, ErrorBox, NumInput, useAction, Info, useInfo, useShared, Menu, useDiscardGuard } from "../ui";
 import { AiDraftNote, AI_EDIT_NOTE, useReportEdits, type DraftProps } from "./AiDraft";
 import {
   AMOUNT_UNITS, CONCENTRATE_UNITS, VOLUME_UNITS, VOLUME_LABELS, hardness, unitsFor, fmtPpm, fmtAmount, fmtVolume,
@@ -43,7 +43,7 @@ export function WaterSelect({ id, value, onChange, keptName, label = "Water reci
   return (
     <Field label={label} htmlFor={id}>
       <select id={id} value={value ?? ""} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}>
-        <option value="">{missing ? `${keptName} (removed)` : "— none —"}</option>
+        <option value="">{missing ? `${keptName} (removed)` : "None"}</option>
         {water.filter((w) => !w.concentrate || w.id === value).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
       </select>
     </Field>
@@ -57,6 +57,7 @@ export function Water() {
   const [editing, setEditing] = useState<WaterRecipe | "new" | null>(null);
   const [adding, setAdding] = useState(false);
   useAction("add-water", () => setAdding(true));
+  useAction("add-own-water", () => setEditing("new"));
 
   return (
     <div className="stack">
@@ -97,12 +98,6 @@ export function Water() {
         </section>
       ))}
       </div>
-      {loaded && water.length > 0 && (
-        <div className="row wrap">
-          <button onClick={() => setAdding(true)}>Add from the library</button>
-          <button onClick={() => setEditing("new")}>Make your own</button>
-        </div>
-      )}
       {adding && <AddWater onClose={() => setAdding(false)} onCustom={() => { setAdding(false); setEditing("new"); }} />}
       {editing && <WaterEditor water={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
     </div>
@@ -123,24 +118,21 @@ function AddWater({ onClose, onCustom }: { onClose: () => void; onCustom: () => 
     <FullScreen title="Add water" onClose={onClose} footer={<button className="block" onClick={onCustom}>Make your own</button>}>
       <div className="stack grouped">
         {!cat && <p className="muted">Loading…</p>}
-        <div className="cards">
-        {cat?.recipes.map((t) => (
-          <section key={t.id} className="card" data-testid={`water-lib-${t.id}`}>
-            <header>
-              <h3>{t.name}</h3>
-              {t.owned && <span className="tag">added</span>}
-            </header>
-            <div className="muted">{fmtVolume(t.volume, t.volumeUnit)} {t.baseName}</div>
-            <AdditiveRows lines={t.lines} />
-            <HardnessLine h={t.hardness} />
-            {t.notes && <div className="small muted">{t.notes}</div>}
-            <div className="row wrap card-actions">
-              <button className={t.owned ? "" : "primary"} onClick={() => add(t)} aria-label={`Add ${t.name}`}>{t.owned ? "Add another copy" : "Add"}</button>
-              {httpUrl(t.source) && <a className="small" href={httpUrl(t.source)!} target="_blank" rel="noreferrer">Source</a>}
+        <ul className="lib-list">{cat?.recipes.map((t) => (
+          <li key={t.id} data-testid={`water-lib-${t.id}`}>
+            <div className="lib-main">
+              <strong>{t.name}</strong>
+              <span className="muted small">{[`${fmtVolume(t.volume, t.volumeUnit)} ${t.baseName}`, t.owned && "added"].filter(Boolean).join(" · ")}</span>
+              <HardnessLine h={t.hardness} />
+              <details className="small"><summary>Details</summary>
+                <AdditiveRows lines={t.lines} />
+                {t.notes && <p className="muted">{t.notes}</p>}
+                {httpUrl(t.source) && <a href={httpUrl(t.source)!} target="_blank" rel="noreferrer">Source</a>}
+              </details>
             </div>
-          </section>
-        ))}
-        </div>
+            <button className="small-btn" onClick={() => add(t)} aria-label={t.owned ? `Add another copy of ${t.name}` : `Add ${t.name}`}>Add</button>
+          </li>
+        ))}</ul>
       </div>
     </FullScreen>
   );
@@ -172,6 +164,7 @@ export function WaterEditor({ water, onClose, draft, onSaved, resume, onEdit, wa
   }));
   const [lines, setLines] = useState<Line[]>(() => ((resume?.lines as WaterLine[] | undefined) ?? water?.additives ?? draft?.additives.map((l) => ({ ...l, concentrateId: l.concentrateId ?? null })) ?? []).map((l) => ({ ...l, key: nextKey++ })));
   useReportEdits(onEdit, { f, lines: lines.map(({ key: _k, ...l }) => l) });
+  const close = useDiscardGuard({ f, lines: lines.map(({ key: _k, ...l }) => l) }, onClose, onEdit != null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
@@ -246,16 +239,16 @@ export function WaterEditor({ water, onClose, draft, onSaved, resume, onEdit, wa
 
   const concentrateHelp = useInfo("Concentrate", "A concentrate is a stock solution you add by the gram to other waters.");
   return (
-    <FullScreen title={water ? "Edit water" : "New water"} onClose={onClose}
-      footer={<div className="row">{water && <button className="danger" onClick={remove}>Delete</button>}<button onClick={onClose}>Cancel</button><button className="primary grow" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save water"}</button></div>}>
+    <FullScreen title={water ? "Edit water" : "New water"} onClose={close}
+      footer={<div className="row">{water && <button className="danger" onClick={remove}>Delete</button>}<button onClick={close}>Cancel</button><button className="primary grow" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save water"}</button></div>}>
       <div className="stack form grouped" data-testid="water-form">
         {(draft || aiEdit) && <AiDraftNote onDiscard={onDiscard} text={aiEdit ? AI_EDIT_NOTE : "AI-generated draft. Check the amounts before saving; strengths come from Brewlab's library."} warnings={warnings} changes={aiEdit ? changes : undefined} />}
         <div className="group">
-        <Field label="Name" htmlFor="wr-name"><input id="wr-name" value={f.name} onChange={(e) => set("name", e.target.value)} placeholder="e.g. Soft & bright" /></Field>
+        <Field label="Name" htmlFor="wr-name"><AutoTextarea singleLine id="wr-name" value={f.name} onChange={(e) => set("name", e.target.value)} placeholder="e.g. Soft & bright" /></Field>
         <div className="check-info">
           <label htmlFor="wr-concentrate">Concentrate</label>
           {concentrateHelp.button}
-          <input type="checkbox" id="wr-concentrate" checked={f.concentrate} onChange={(e) => set("concentrate", e.target.checked)} />
+          <Switch id="wr-concentrate" checked={f.concentrate} onChange={(v) => set("concentrate", v)} />
           {concentrateHelp.panel}
         </div>
         </div>

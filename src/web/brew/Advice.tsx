@@ -1,10 +1,14 @@
 // How a brew tasted / went (tag fields) and "For next time" (brew improvement suggestions): the
 // card after a brew and on its Details page, the banner in Brew setup, and the follow-up that
 // offers to keep a change that worked in the recipe. Rules and words: catalog/brew-vocab.json.
+import { bladeWords } from "../../shared/blade";
+import { filtersWords, readFilters } from "../../shared/coffeefilter";
+import { preGroundWords } from "../../shared/grindsize";
 import { useEffect, useMemo, useState } from "react";
 import { api, type Brew, type FollowUp, type Recipe, type Suggestion } from "../api";
+import { AidenPutBack } from "./AidenProfile";
 import { RecipeEditor } from "./Recipes";
-import { TagInput, useData, useTemp, useVocab, fmtRating, CardHead, useShared, useInfo, usePref } from "../ui";
+import { Switch, TagInput, useData, useTemp, useVocab, fmtRating, CardHead, useShared, useInfo, usePref } from "../ui";
 import { G_PER_OZ } from "../../shared/brew";
 import { fmtGrind } from "../../shared/grind";
 import { brewedSteps } from "../../shared/timeline";
@@ -149,6 +153,7 @@ export function useChangeText() {
   const { gear } = useData();
   const temp = useTemp();
   return (c: AdviceChange): string => {
+    if (c.kind === "filter") return `${c.text} · ${filtersWords(c.fromFilters) ?? "—"} → ${filtersWords(c.filters)}`;
     if (c.from == null || c.to == null) return c.text;
     const g = gear.find((x) => x.id === c.grinderId) ?? null;
     const f = c.kind === "grind" ? (n: number) => fmtGrind(n, g) : c.kind === "temp" ? (n: number) => temp.fmt(n) : (n: number) => `${n} g`;
@@ -264,10 +269,12 @@ export function NextTimeBanner({ sourceBrewId, recipeId, inventoryId, grinderId,
   const source = brews.find((b) => b.id === p.brewId && b.mine !== false);
   const otherBag = p.brew.inventoryId !== inventoryId;
   const otherSetup = source && (source.grinderId !== grinderId || source.brewerId !== brewerId || (source.method != null && source.method !== method));
-  const usable = p.advice.changes.filter((c) => c.kind === "technique" || (c.to != null && (c.kind !== "grind" || c.grinderId === grinderId)));
+  const usable = p.advice.changes.filter((c) => c.kind === "technique" || c.kind === "filter" || (c.to != null && (c.kind !== "grind" || c.grinderId === grinderId)));
   const technique = usable.some((c) => c.kind === "technique");
   const ready = source && !otherBag && !otherSetup && usable.length > 0;
   const previewLines = ready ? preview(source, usable) : [];
+  // The preview already says what each number becomes: list only what it doesn't cover (a technique, another grinder's change).
+  const listed = previewLines.length ? p.advice.changes.filter((c) => c.kind === "technique" || !usable.includes(c)) : p.advice.changes;
   const apply = () => {
     if (!ready || checking) return;
     setChecking(true);
@@ -288,7 +295,7 @@ export function NextTimeBanner({ sourceBrewId, recipeId, inventoryId, grinderId,
   return (
     <section className="note stack tight next-time" aria-label="Last time’s suggestion" data-testid="next-time">
       <strong>Last time's suggestion · {p.advice.headline}</strong>
-      <ul className="advice-changes small">{p.advice.changes.map((c, i) => <li key={i}>{text(c)}</li>)}</ul>
+      {listed.length > 0 && <ul className="advice-changes small">{listed.map((c, i) => <li key={i}>{text(c)}</li>)}</ul>}
       {otherBag && (() => {
         const trialBag = p.brew.inventoryId == null ? null : bags.find((b) => b.id === p.brew.inventoryId && b.status !== "finished") ?? null;
         const name = trialBag?.name ?? p.brew.coffee;
@@ -329,9 +336,9 @@ export function FollowUpCard({ f, brew, onDone }: { f: FollowUp; brew: Brew; onD
   const mine = recipe != null && recipe.mine !== false;
   const { edits, skipped } = recipe ? recipeEditsFromTrial(recipe, brew, f.changes, recipeGrinder) : { edits: [], skipped: [] };
   const done = (status: string) => api.put(`/api/brews/${f.fromBrewId}/suggestion`, { status });
-  const label = { grindSetting: "Grind", tempC: "Water temperature", doseG: "Coffee", waterG: brew.method === "espresso" ? "Yield" : "Water", notes: "Notes" } as const;
-  const show = (e: TrialRecipeEdit, n: number | string | null) => n == null || n === "" ? "—" : e.field === "notes" ? String(n).split("\n").at(-1)
-    : e.field === "grindSetting" ? fmtGrind(Number(n), recipeGrinder) : e.field === "tempC" ? temp.fmt(Number(n))
+  const label = { grindSetting: "Grind", tempC: "Water temperature", doseG: "Coffee", waterG: brew.method === "espresso" ? "Yield" : "Water", pulses: "Pulses", filters: "Filter", notes: "Notes" } as const;
+  const show = (e: TrialRecipeEdit, n: TrialRecipeEdit["from"]) => n == null || n === "" ? "—" : e.field === "filters" ? filtersWords(readFilters(n)) : e.field === "notes" ? String(n).split("\n").at(-1)
+    : e.field === "pulses" ? String(n) : e.field === "grindSetting" ? fmtGrind(Number(n), recipeGrinder) : e.field === "tempC" ? temp.fmt(Number(n))
     : waterUnit === "oz" ? `${(Number(n) / G_PER_OZ).toFixed(1)} oz (${n} g)` : `${n} g`;
   // The server applies the change and marks the trial kept together; a repeat or a recipe changed since changes nothing.
   const saveToRecipe = () => act(async () => {
@@ -348,17 +355,17 @@ export function FollowUpCard({ f, brew, onDone }: { f: FollowUp; brew: Brew; onD
   const newRecipe: Partial<Recipe> = {
     name: recipe ? `${recipe.name} (adjusted)` : `${brew.coffee ?? brew.brewerName ?? "Brew"} (trial)`,
     brewerId: brew.brewerId, brewerName: brew.brewerName, method: brew.method, coffee: brew.coffee,
-    doseG: brew.doseG, waterG: brew.waterG, tempC: brew.tempC, grindSetting: brew.grindSetting,
+    doseG: brew.doseG, waterG: brew.waterG, tempC: brew.tempC, grindSetting: brew.grindSetting, preGround: brew.preGround || null, grindSize: brew.grindSize, grindTimeSec: brew.grindTimeSec,
     grinderId: brew.grinderId, grinderName: brew.grinderName, grindSecondary: brew.grindSecondary,
     steps: brewedSteps(brew.steps ?? [], brew.timeline),
     notes: [recipe?.notes, ...f.changes.filter((c) => c.kind === "technique").map((c) => c.text)].filter(Boolean).join("\n") || null,
-    inventoryId: brew.inventoryId, roastLevel, waterId: brew.waterId, waterName: brew.waterName, targetSec: brew.targetSec,
+    inventoryId: brew.inventoryId, roastLevel, waterId: brew.waterId, waterName: brew.waterName, filters: brew.filters, targetSec: brew.targetSec,
     // What the shot was made into, as Re-brew carries it.
     drink: brew.drink ?? null, milkG: brew.milkG ?? null, milkType: brew.milkType ?? null,
   };
   if (!f.better) return <TrialDidNotHelp f={f} brew={brew} onDone={onDone} />;
-  const setup = [fmtGrind(brew.grindSetting, grinder), `${brew.doseG} g coffee / ${brew.waterG} g ${brew.method === "espresso" ? "yield" : "water"}`,
-    brew.tempC != null && temp.fmt(brew.tempC), roastLevel && `${roastLevel} roast`].filter(Boolean).join(" · ");
+  const setup = [preGroundWords(brew) ?? bladeWords(brew) ?? fmtGrind(brew.grindSetting, grinder), `${brew.doseG} g coffee / ${brew.waterG} g ${brew.method === "espresso" ? "yield" : "water"}`,
+    brew.tempC != null && temp.fmt(brew.tempC), brew.filters != null && filtersWords(brew.filters), roastLevel && `${roastLevel} roast`].filter(Boolean).join(" · ");
   return (
     <section className="card stack" data-testid="follow-up">
       <h3>Trial rated higher</h3>
@@ -366,7 +373,7 @@ export function FollowUpCard({ f, brew, onDone }: { f: FollowUp; brew: Brew; onD
       {recipe && edits.length > 0 && <ul className="advice-changes small" data-testid="follow-up-edits">
         {edits.map((e) => <li key={e.field}>{label[e.field]}: {show(e, e.from)} → <strong>{show(e, e.to)}</strong></li>)}
       </ul>}
-      {recipe && edits.length > 0 && <p className="muted small">Only {edits.length === 1 ? "this field changes" : "these fields change"}{edits.some((e) => e.field === "waterG") ? " (the pour steps scale with the water)" : ""}; the rest of {recipe.name} stays as it is.</p>}
+      {recipe && edits.length > 0 && <p className="muted small">Only {edits.length === 1 ? "this field changes" : "these fields change"}{edits.some((e) => e.field === "waterG") ? " (the pour steps scale with the water)" : recipe.aidenProfile ? " (the recipe's pours follow)" : ""}; the rest of {recipe.name} stays as it is.</p>}
       {recipe && !edits.length && !skipped.length && <p className="muted small">{recipe.name} already has this change.</p>}
       {skipped.includes("grind") && <p className="muted small">The grind change was on another grinder than the recipe's (or the recipe has no grind), so it isn't saved to the recipe.</p>}
       {!recipe && <p className="muted small">This brew has no recipe of yours; you can keep the whole setup as a new recipe.</p>}
@@ -384,7 +391,7 @@ export function FollowUpCard({ f, brew, onDone }: { f: FollowUp; brew: Brew; onD
 
 /** A trial that rated the same or lower: go back to the earlier setup next time (a suggestion Brew setup offers), or leave it. */
 function TrialDidNotHelp({ f, brew, onDone }: { f: FollowUp; brew: Brew; onDone: () => void }) {
-  const { act } = useData();
+  const { act, recipes } = useData();
   const numeric = f.changes.some((c) => c.kind !== "technique");
   const worse = f.after! < f.before!;
   return (
@@ -393,6 +400,7 @@ function TrialDidNotHelp({ f, brew, onDone }: { f: FollowUp; brew: Brew; onDone:
       <p className="small">{fmtRating(f.before!)}★ → {fmtRating(f.after!)}★. {numeric
         ? "Go back to what you had next time, then try the other direction or another change."
         : "The technique didn't help this time; leave it out next time."}</p>
+      <AidenPutBack recipe={recipes.find((r) => r.id === f.recipeId) ?? null} />
       <div className="row wrap">
         {numeric && <button className="primary" data-testid="follow-up-revert" onClick={() => act(async () => {
           await api.post(`/api/brews/${brew.id}/follow-up/revert`, {});
@@ -407,7 +415,7 @@ function TrialDidNotHelp({ f, brew, onDone }: { f: FollowUp; brew: Brew; onDone:
   );
 }
 
-/** Settings → AI & Discover: Brew improvement suggestions (per person, off by default). */
+/** Settings → Brewing → Brew suggestions: Brew improvement suggestions (per person, off by default). */
 export function BrewAdviceSettings({ demo }: { demo: boolean }) {
   const { settings, saveSettings, act } = useData();
   const cfg = settings.brewAdvice;
@@ -427,7 +435,7 @@ export function BrewAdviceSettings({ demo }: { demo: boolean }) {
         {cfg.enabled && <p>{cfg.when === "off" ? `Something's off when the brew is rated below ${fmtRating(cfg.belowRating)}★, or a tag points to a problem (sour, bitter, stalled, fast drawdown…).` : "You'll get a suggestion after every brew you log. The suggestion may be to keep your settings."}</p>}
         {cfg.enabled && !usesAi && <p>The rules of thumb suggest a coarser grind and cooler water for bitter or harsh brews, a finer grind and hotter water for sour brews or a fast drawdown, and a coarser grind and gentler pours when a brew stalls.</p>}
       </>}>
-        {seg("Brew improvement suggestions", cfg.enabled, [[true, "On"], [false, "Off"]], (v) => save({ enabled: v }))}
+        <Switch aria-label="Brew improvement suggestions" checked={cfg.enabled} onChange={(v) => save({ enabled: v })} />
       </CardHead>
       {cfg.enabled && <>
         <div className="pref-row">

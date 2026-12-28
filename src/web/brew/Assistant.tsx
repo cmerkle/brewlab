@@ -1,3 +1,6 @@
+import { sizeLabel, type GrindSize } from "../../shared/grindsize";
+import { BLADE_GRINDER, isBlade } from "../../shared/blade";
+import { usualSize } from "./GrindFields";
 import { asksDrink, drinkWords } from "../../shared/drinks";
 
 const CLEARS_DRINK = "the saved drink and milk would be cleared";
@@ -5,15 +8,17 @@ import { DECAFFEINATION_METHODS, type Decaffeination } from "../../shared/decaff
 import { blendWords } from "../../shared/composition";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { api, opId, type Bag, type Gear, type Recipe } from "../api";
-import { ErrorBox, FullScreen, confirmDiscard, fmtDate, useData, useTemp, useElevation } from "../ui";
+import { ErrorBox, FullScreen, confirmDiscard, fmtDate, useData, useTemp, useElevation, useMoney } from "../ui";
 import { localDay } from "../../shared/filters";
 import type { Method } from "../../shared/grind";
 import { hasUnscaledQuantities, scaleSteps, validateBrewPlan, type Step } from "../../shared/brew";
-import type { LibGear } from "../GearLibrary";
+import { CATEGORY_LABELS, type LibGear } from "../GearLibrary";
 import { BrewForm, type AssistantBrewDraft } from "./BrewLog";
 import { RecipeEditor } from "./Recipes";
 import { GearEditor, type AssistantGearDraft } from "./Gear";
 import { BagForm, type AssistantBagDraft } from "./Stash";
+import { FilterEditor, useFilterCatalog, type AssistantFilterDraft } from "./Filters";
+import { COLOR_LABELS, MATERIAL_LABELS, filterFitsBrewer, filtersKey, filtersWords, type FiltersUsed } from "../../shared/coffeefilter";
 import { WaterEditor, type AssistantWaterDraft } from "./Water";
 import { ScaleDialog, type BrewPlan } from "./ScaleDialog";
 import { InsideAssistant, type AskFocus } from "./askAssistant";
@@ -22,10 +27,11 @@ import { useMe } from "../Auth";
 import { httpUrl } from "../../shared/url";
 import { plainText } from "../../shared/assistant";
 import { grindFor, methodOf } from "../grindui";
+import { AIDEN_PROFILES, type AidenProfile } from "../../shared/aiden";
 import { useBrewVocab } from "./Advice";
 import { stepWord } from "../../shared/suggest";
 
-type RecipeDraft = { name: string | null; brewerId: string | null; grinderId: string | null; inventoryId: number | null; method: Method | null; roastLevel: string | null; doseG: number | null; waterG: number | null; tempC: number | null; grindSetting: number | null; targetSec?: number | null; drink?: string | null; milkG?: number | null; milkType?: string | null; notes: string | null; steps: Step[] };
+type RecipeDraft = { name: string | null; brewerId: string | null; grinderId: string | null; inventoryId: number | null; method: Method | null; roastLevel: string | null; doseG: number | null; waterG: number | null; tempC: number | null; grindSetting: number | null; preGround?: boolean | null; grindSize?: GrindSize | null; grindTimeSec?: number | null; targetSec?: number | null; drink?: string | null; milkG?: number | null; milkType?: string | null; filters?: FiltersUsed; notes: string | null; steps: Step[]; aidenProfile?: AidenProfile | null };
 /** Every draft can be new (editId null) or the changes for an existing item (null/empty = unchanged). */
 type Drafts = {
   brews: (AssistantBrewDraft & { editId: number | null })[];
@@ -33,9 +39,10 @@ type Drafts = {
   gear: (AssistantGearDraft & { editId: string | null })[];
   bags: (AssistantBagDraft & { editId: number | null })[];
   waters: (AssistantWaterDraft & { editId: number | null })[];
+  filters: (AssistantFilterDraft & { editId: number | null })[];
 };
 type Kind = keyof Drafts;
-const KINDS: Kind[] = ["brews", "recipes", "gear", "bags", "waters"];
+const KINDS: Kind[] = ["brews", "recipes", "gear", "bags", "waters", "filters"];
 /** `opId` is given when the reply arrives: one per proposed action, reused only for a retry of that action. */
 type Action = { type: "use_coffee" | "set_remaining" | "finish_bag" | "open_bag" | "unopen_bag" | "unfinish_bag" | "freeze_bag" | "thaw_bag"; bagId: number; grams: number | null; opId?: string };
 const forModel = ({ opId: _, ...a }: Action) => a;
@@ -46,11 +53,11 @@ type Message = { role: "user" | "assistant"; text: string; at?: number; drafts?:
 type Reply = Partial<Drafts> & { answer: string; warnings?: string[]; sources?: Source[]; lookups?: string[]; actions?: Action[] };
 /** `template`: a gear draft opened as the library entry it names (its cited ranges filled in), saved from the library. */
 type Editing = { kind: Kind; index: number; item: number; template?: Gear };
-const NOUN: Record<Kind, string> = { brews: "brew", recipes: "recipe", gear: "gear", bags: "coffee", waters: "water" };
-const SAVED: Record<Kind, string> = { brews: "Brew saved", recipes: "Recipe saved", gear: "Gear saved", bags: "Coffee saved", waters: "Water saved" };
-const APPLIED: Record<Kind, string> = { brews: "Brew changed", recipes: "Recipe changed", gear: "Gear changed", bags: "Coffee changed", waters: "Water changed" };
+const NOUN: Record<Kind, string> = { brews: "brew", recipes: "recipe", gear: "gear", bags: "coffee", waters: "water", filters: "filter" };
+const SAVED: Record<Kind, string> = { brews: "Brew saved", recipes: "Recipe saved", gear: "Gear saved", bags: "Coffee saved", waters: "Water saved", filters: "Filter saved" };
+const APPLIED: Record<Kind, string> = { brews: "Brew changed", recipes: "Recipe changed", gear: "Gear changed", bags: "Coffee changed", waters: "Water changed", filters: "Filter changed" };
 /** What a change to each kind reloads. */
-const RELOADS: Record<Kind, Parameters<ReturnType<typeof useData>["reload"]>[0]> = { brews: ["brews", "bags", "water"], recipes: ["recipes", "water"], gear: ["gear", "recipes", "brews"], bags: ["bags", "recipes", "brews"], waters: ["water", "recipes", "brews"] };
+const RELOADS: Record<Kind, Parameters<ReturnType<typeof useData>["reload"]>[0]> = { brews: ["brews", "bags", "water"], recipes: ["recipes", "water"], gear: ["gear", "recipes", "brews"], bags: ["bags", "recipes", "brews"], waters: ["water", "recipes", "brews"], filters: ["filters", "recipes", "brews"] };
 const EXAMPLES = ["Log a brew", "Create a recipe", "Add coffee to my Stash", "Why was my last brew sour?"];
 /** Enter sends only with a hardware keyboard; on a touch keyboard Enter is a new line and Send is the button. */
 const enterSends = () => typeof matchMedia === "function" && matchMedia("(hover: hover) and (pointer: fine)").matches;
@@ -60,15 +67,16 @@ const hasValue = (v: unknown) => v != null && v !== "" && !(Array.isArray(v) && 
 const only = (d: Record<string, unknown>, keys: string[]) => Object.fromEntries(keys.filter((k) => hasValue(d[k])).map((k) => [k, d[k]]));
 
 /** The fields a change summary names, per kind, with how to show each value. */
-const FIELDS: Record<Kind, [key: string, label: string, unit?: "g" | "temp" | "usd" | "time" | "text" | "blend" | "elev" | "decaf"][]> = {
-  brews: [["coffee", "Coffee"], ["recipeName", "Recipe"], ["brewerName", "Brewer"], ["grinderName", "Grinder"], ["grindSetting", "Grind"], ["doseG", "Coffee", "g"], ["waterG", "Water", "g"],
-    ["tempC", "Temperature", "temp"], ["totalTimeSec", "Total time", "time"], ["rating", "Rating"], ["tasteTags", "Tasted"], ["processTags", "Went"], ["drink", "Drink"], ["milkG", "Milk", "g"], ["milkType", "Milk type"], ["notes", "Notes", "text"]],
-  recipes: [["name", "Name"], ["coffee", "Coffee"], ["brewerName", "Brewer"], ["grinderName", "Grinder"], ["method", "Grind category"], ["roastLevel", "Roast"], ["grindSetting", "Grind"],
+const FIELDS: Record<Kind, [key: string, label: string, unit?: "size" | "kind" | "g" | "temp" | "money" | "time" | "yesno" | "text" | "blend" | "elev" | "decaf" | "filters" | "material" | "color"][]> = {
+  brews: [["coffee", "Coffee"], ["recipeName", "Recipe"], ["brewerName", "Brewer"], ["grinderName", "Grinder"], ["grindSetting", "Grind"], ["preGround", "Pre-ground", "yesno"], ["grindSize", "Grind size", "size"], ["grindTimeSec", "Grind time", "time"], ["filters", "Filter", "filters"], ["doseG", "Coffee", "g"], ["waterG", "Water", "g"],
+    ["tempC", "Temperature", "temp"], ["totalTimeSec", "Total time", "time"], ["rating", "Rating"], ["tasteTags", "Tasted"], ["processTags", "Went"], ["drink", "Drink"], ["milkG", "Milk", "g"], ["milkType", "Milk type"], ["drankMl", "You drank (ml)"], ["notes", "Notes", "text"]],
+  recipes: [["name", "Name"], ["coffee", "Coffee"], ["brewerName", "Brewer"], ["grinderName", "Grinder"], ["method", "Grind category"], ["roastLevel", "Roast"], ["grindSetting", "Grind"], ["preGround", "Pre-ground", "yesno"], ["grindSize", "Grind size", "size"], ["grindTimeSec", "Grind time", "time"], ["filters", "Filter", "filters"],
     ["doseG", "Coffee", "g"], ["waterG", "Water", "g"], ["tempC", "Temperature", "temp"], ["targetSec", "Target time", "time"], ["drink", "Drink"], ["milkG", "Milk", "g"], ["milkType", "Milk type"], ["notes", "Notes", "text"]],
-  gear: [["name", "Name"], ["type", "Type"], ["brand", "Brand"], ["details", "Details", "text"], ["units", "Units"], ["burrs", "Burrs"], ["variants", "Version or sizes"], ["defaultMethod", "Grind category"]],
-  bags: [["name", "Name"], ["roaster", "Roaster"], ["origin", "Origin"], ["processMethod", "Process"], ["decaffeination", "Decaffeination", "decaf"], ["variety", "Variety"], ["producer", "Producer"], ["elevationLow", "Elevation", "elev"], ["elevationHigh", "Elevation (top of the range)", "elev"], ["species", "Species"], ["components", "Blend", "blend"], ["roastLevel", "Roast"], ["roastDate", "Roasted"], ["purchaseDate", "Bought"],
-    ["tastingNotes", "Tasting notes"], ["amountG", "Bag size", "g"], ["price", "Price", "usd"], ["url", "Link", "text"], ["notes", "Notes", "text"]],
+  gear: [["name", "Name"], ["type", "Type"], ["category", "Kind", "kind"], ["brand", "Brand"], ["details", "Details", "text"], ["units", "Units"], ["burrs", "Burrs"], ["variants", "Version or sizes"], ["defaultMethod", "Grind category"], ["automatic", "Brews by itself", "yesno"]],
+  bags: [["name", "Name"], ["roaster", "Roaster"], ["origin", "Origin"], ["processMethod", "Process"], ["decaffeination", "Decaffeination", "decaf"], ["variety", "Variety"], ["producer", "Producer"], ["elevationLow", "Elevation", "elev"], ["elevationHigh", "Elevation (top of the range)", "elev"], ["species", "Species"], ["components", "Blend", "blend"], ["roastLevel", "Roast"], ["preGround", "Pre-ground", "yesno"], ["grindSize", "Grind size", "size"], ["roastDate", "Roasted"], ["purchaseDate", "Bought"],
+    ["tastingNotes", "Tasting notes"], ["amountG", "Bag size", "g"], ["price", "Price", "money"], ["url", "Link", "text"], ["notes", "Notes", "text"]],
   waters: [["name", "Name"], ["volume", "Volume"], ["volumeUnit", "Volume unit"], ["notes", "Notes", "text"]],
+  filters: [["name", "Name"], ["brand", "Brand"], ["material", "Material", "material"], ["color", "Color", "color"], ["size", "Size"], ["packSize", "Filters in a pack"], ["notes", "Notes", "text"]],
 };
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null) || ((a == null || a === "") && (b == null || b === ""));
 
@@ -102,8 +110,9 @@ function contextOf(m: Message): string {
 /** Conversation remains in memory; every draft opens the normal editor and every action is a button the person taps. */
 /** `search`: web search is available (provider supports it and the setting is on); `about`: what it was opened from. */
 export function Assistant({ onClose, search = false, about = null }: { onClose: () => void; search?: boolean; about?: AskFocus | null }) {
-  const { reload, act, brews, recipes, gear, bags, water, settings } = useData();
-  const temp = useTemp(), elev = useElevation(), brewVocab = useBrewVocab();
+  const { reload, act, brews, recipes, gear, bags, water, filters, settings } = useData();
+  const filterCat = useFilterCatalog();
+  const temp = useTemp(), elev = useElevation(), money = useMoney(), brewVocab = useBrewVocab();
   // The last conversation continues (kept on this device for `assistantKeepDays`; 0 = only while open).
   const uid = useMe()?.me.user?.id ?? 1;
   const keepDays = settings.assistantKeepDays ?? 7;
@@ -114,6 +123,8 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
     let messages = c.messages, text = c.text ?? "";
     // A message sent just before the app closed, with no reply: back into the box to send again.
     if (messages.at(-1)?.role === "user") { text = text || messages.at(-1)!.text; messages = messages.slice(0, -1); }
+    // Kept by an older version: kinds of draft added since are empty.
+    messages = messages.map((m) => (m.drafts ? { ...m, drafts: Object.fromEntries(KINDS.map((k) => [k, m.drafts![k] ?? []])) as Drafts } : m));
     // Action buttons only while a retry can't apply them twice.
     messages = messages.map((m) => (m.actions?.length && Date.now() - (m.at ?? 0) > ACTION_TTL_MS ? { ...m, actions: [] } : m));
     return { ...c, messages, text };
@@ -226,7 +237,7 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
   /** The existing item a change draft is for (null for a new one; undefined when it isn't loaded here). */
   const target = (kind: Kind, d: { editId: number | string | null }) => {
     if (d.editId == null) return null;
-    const list: { id: number | string }[] = kind === "brews" ? brews : kind === "recipes" ? recipes : kind === "gear" ? gear : kind === "bags" ? bags : water;
+    const list: { id: number | string }[] = kind === "brews" ? brews : kind === "recipes" ? recipes : kind === "gear" ? gear : kind === "bags" ? bags : kind === "filters" ? filters : water;
     return list.find((x) => x.id === d.editId);
   };
   const draftLabel = (kind: Kind, d: any, many: boolean) => {
@@ -284,36 +295,45 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
    * old grinder's secondary adjustment goes.
    */
   const switchGrinder = (f: Record<string, any>, d: any, was: any) => {
+    if (d.preGround) { Object.assign(f, { grinderId: null, grinderName: null, grindSetting: null, grindSecondary: "", ...(was?.grindTimeSec != null ? { grindTimeSec: null } : {}) }); return; }
     if (d.grinderId == null || !was || d.grinderId === was.grinderId) return;
     f.grindSecondary = "";
-    if (d.grindSetting != null) return;
     const grinders = gear.filter((g) => g.type === "grinder");
-    f.grindSetting = grindFor({ grinderId: was.grinderId, grinderName: was.grinderName, grindSetting: was.grindSetting, method: d.method ?? was.method ?? null, brewerId: d.brewerId ?? was.brewerId }, d.grinderId, grinders, gear).setting;
+    // To a blade grinder: the size given, else the usual one, and a time only when given. From one: neither goes along.
+    const blade = isBlade(grinders.find((g) => g.id === d.grinderId)), method = d.method ?? was.method ?? gear.find((g) => g.id === (d.brewerId ?? was.brewerId))?.defaultMethod ?? null;
+    if (blade || was.grindSize || was.grindTimeSec != null) { f.grindSize = blade ? d.grindSize ?? usualSize(brewVocab, method) : null; f.grindTimeSec = blade ? d.grindTimeSec ?? null : null; }
+    if (blade) { f.grindSetting = null; return; }
+    if (d.grindSetting != null) return;
+    f.grindSetting = grindFor({ grinderId: was.grinderId, grinderName: was.grinderName, grindSetting: was.grindSetting, grindSize: was.grindSize, grindTimeSec: was.grindTimeSec, method: d.method ?? was.method ?? null, brewerId: d.brewerId ?? was.brewerId }, d.grinderId, grinders, gear).setting;
   };
   /** A change draft as the editor's starting state (the item itself plus the changes). */
   const changes = (kind: Kind, d: any, was: any): Record<string, any> => {
     if (kind === "brews") {
-      const f = only(d, ["coffee", "inventoryId", "recipeId", "brewerId", "grinderId", "doseG", "waterG", "tempC", "grindSetting", "rating", "notes", "totalTimeSec", "tasteTags", "processTags", "drink", "milkG", "milkType"]);
+      const f = only(d, ["coffee", "inventoryId", "recipeId", "brewerId", "grinderId", "doseG", "waterG", "tempC", "grindSetting", "preGround", "grindSize", "grindTimeSec", "rating", "notes", "totalTimeSec", "tasteTags", "processTags", "drink", "milkG", "milkType", "drankMl"]);
       switchGrinder(f, d, was);
       if (d.inventoryId != null && d.coffee == null) f.coffee = bagName(d.inventoryId) ?? "";
       if (d.recipeId != null) f.recipeName = recipes.find((r) => r.id === d.recipeId)?.name ?? "";
       if (d.brewerId != null) f.brewerName = gearName(d.brewerId) ?? null;
       if (d.grinderId != null) f.grinderName = gearName(d.grinderId) ?? null;
+      if (d.filters != null) f.filters = d.filters;
       if (d.scales?.length) f.sliders = { ...(was?.sliders ?? {}), ...Object.fromEntries(d.scales.map((x: any) => [x.id, x.stop])) };
       return { f, ...(d.brewedOn ? { brewedOn: d.brewedOn } : {}) };
     }
     if (kind === "recipes") {
-      const f = only(d, ["name", "brewerId", "grinderId", "inventoryId", "method", "roastLevel", "doseG", "waterG", "tempC", "grindSetting", "targetSec", "drink", "milkG", "milkType", "notes"]);
+      const f = only(d, ["name", "brewerId", "grinderId", "inventoryId", "method", "roastLevel", "doseG", "waterG", "tempC", "grindSetting", "preGround", "grindSize", "grindTimeSec", "targetSec", "drink", "milkG", "milkType", "notes"]);
       switchGrinder(f, d, was);
       if (d.inventoryId != null) f.coffee = bagName(d.inventoryId) ?? "";
       else if (d.coffee) { f.coffee = d.coffee; f.inventoryId = null; }
       if (d.brewerId != null) f.brewerName = gearName(d.brewerId) ?? null;
       if (d.grinderId != null) f.grinderName = gearName(d.grinderId) ?? null;
+      if (d.filters != null) f.filters = d.filters;
       if (d.steps?.length) f.steps = d.steps.map((s: any) => ({ ...s, detail: s.detail ?? "" }));
-      return { f };
+      // How the Aiden brews it rides alongside the form (the recipe editor's own fields for an Aiden).
+      return { f, ...(d.aidenProfile ? { aiden: d.aidenProfile } : {}) };
     }
-    if (kind === "gear") return { f: only(d, ["name", "type", "brand", "details", "units", "burrs", "variants", "defaultMethod"]) };
-    if (kind === "bags") return { f: only(d, ["name", "roaster", "origin", "processMethod", "decaffeination", "variety", "producer", "elevationLow", "elevationHigh", "species", "components", "roastLevel", "roastDate", "purchaseDate", "tastingNotes", "amountG", "price", "url", "notes"]) };
+    if (kind === "gear") return { f: { ...only(d, ["name", "type", "brand", "details", "units", "burrs", "variants", "defaultMethod", "automatic"]), ...(d.blade && !isBlade(was) ? { category: BLADE_GRINDER } : {}) } };
+    if (kind === "bags") return { f: only(d, ["name", "roaster", "origin", "processMethod", "decaffeination", "variety", "producer", "elevationLow", "elevationHigh", "species", "components", "roastLevel", "preGround", "grindSize", "roastDate", "purchaseDate", "tastingNotes", "amountG", "price", "url", "notes"]) };
+    if (kind === "filters") return { f: only(d, ["name", "brand", "material", "color", "size", "shape", "packSize", "notes"]) };
     return { f: only(d, ["name", "baseId", "volume", "volumeUnit", "notes"]), ...(d.additives?.length ? { lines: d.additives.map((l: any) => ({ ...l, concentrateId: l.concentrateId ?? null })) } : {}) };
   };
 
@@ -321,22 +341,29 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
    * What a change draft changes, as "Coffee: 15 g → 18 g" lines, from the editor's starting state (so a grind converted
    * for a new grinder shows as converted). Long text is named, not quoted; a replaced step or mineral list says so.
    */
+  const shapeName = (id: string | null | undefined) => (id ? filterCat?.shapes.find((s) => s.id === id)?.label ?? id : "—");
   const summary = (kind: Kind, d: any, was: any): string[] => {
     if (!was) return [];
     const start = changes(kind, d, was), f = start.f as Record<string, any>;
     const show = (v: any, unit?: string) => {
       if (unit === "blend") return blendWords({ components: v }) ?? "single origin";
+      if (unit === "filters") return filtersWords(v) ?? "—";
       if (v == null || v === "" || (Array.isArray(v) && !v.length)) return "—";
       if (Array.isArray(v)) return v.join(", ");
       if (unit === "g") return `${v} g`;
       if (unit === "temp") return temp.fmt(v);
       if (unit === "elev") return elev.fmt({ elevationLow: v, elevationHigh: null }) ?? "—";
       if (unit === "decaf") return DECAFFEINATION_METHODS[v as Decaffeination] ?? "—";
-      if (unit === "usd") return `$${Number(v).toFixed(2)}`;
+      if (unit === "material") return MATERIAL_LABELS[v as keyof typeof MATERIAL_LABELS] ?? String(v);
+      if (unit === "color") return COLOR_LABELS[v as keyof typeof COLOR_LABELS] ?? String(v);
+      if (unit === "size") return sizeLabel(v) ?? "—";
+      if (unit === "kind") return CATEGORY_LABELS[v as string]?.replace(/s$/, "") ?? String(v);
+      if (unit === "yesno") return v ? "yes" : "no";
+      if (unit === "money") return money.fmt(Number(v));
       if (unit === "time") return `${Math.floor(v / 60)}:${String(Math.round(v % 60)).padStart(2, "0")}`;
       return String(v);
     };
-    const lines = FIELDS[kind].filter(([k]) => k in f && !same(f[k], was[k])).map(([k, label, unit]) => unit === "text" ? `${label} changed` : `${label}: ${show(was[k], unit)} → ${show(f[k], unit)}`);
+    const lines = FIELDS[kind].filter(([k, , unit]) => k in f && (unit === "filters" ? filtersKey(f[k]) !== filtersKey(was[k]) : !same(f[k], was[k]))).map(([k, label, unit]) => unit === "text" ? `${label} changed` : `${label}: ${show(was[k], unit)} → ${show(f[k], unit)}`);
     if (kind === "brews" && start.brewedOn && start.brewedOn !== localDay(was.brewedAt)) lines.push(`Brewed on: ${localDay(was.brewedAt)} → ${start.brewedOn}`);
     if (kind === "brews" && f.sliders) for (const s of brewVocab?.sliders ?? []) {
       const a = was.sliders?.[s.id], b = f.sliders[s.id];
@@ -360,11 +387,20 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
     }
     if (kind === "recipes" && f.steps) lines.push(`Steps: ${was.steps?.length ?? 0} replaced with ${f.steps.length}`);
     else if (kind === "recipes" && stepsFollowWater(f, was)) lines.push("Steps: water targets scaled to the new water");
+    if (kind === "recipes" && start.aiden) lines.push("Fellow Aiden: new bloom, pulses and temperatures");
+    if (kind === "filters" && f.shape && f.shape !== was.fits?.[0]) lines.push(`Shape: ${shapeName(was.fits?.[0])} → ${shapeName(f.shape)}`);
     if (kind === "waters" && start.lines) lines.push(`Minerals: ${was.lines?.length ?? was.additives?.length ?? 0} replaced with ${start.lines.length}`);
     if (kind === "waters" && f.baseId && f.baseId !== was.baseId) lines.push("Base water changed");
     return lines;
   };
 
+  /** A change of brewer or method that leaves the recorded filter on something it doesn't fit (null: nothing to check). */
+  const filterLeftOver = (kind: Kind, d: any, was: any): string | null => {
+    if (!was || (kind !== "brews" && kind !== "recipes") || !was.filters?.length || d.filters != null || (d.brewerId == null && d.method == null)) return null;
+    const brewer = gear.find((g) => g.id === (d.brewerId ?? was.brewerId)), method = d.method ?? (d.brewerId != null ? brewer?.defaultMethod : was.method) ?? null;
+    const odd = brewer && (was.filters as NonNullable<FiltersUsed>).some((x) => { const own = filters.find((y) => y.id === x.id); return own && filterFitsBrewer(own.fits, brewer, method) === false; });
+    return odd ? `Open it to check: the filter is still ${filtersWords(was.filters)}, which isn't a shape ${brewer.name} takes.` : null;
+  };
   /** A recipe change with new water but not new steps: the steps' targets follow it, as in the recipe editor. */
   const stepsFollowWater = (f: Record<string, any>, was: any) => !f.steps && f.waterG != null && was.waterG && f.waterG !== was.waterG && (was.steps ?? []).some((s: Step) => s.targetWaterG != null);
   /**
@@ -380,6 +416,11 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
     if ((kind === "brews" || kind === "recipes") && (f.drink || f.milkG != null || f.milkType) && brewVocab && !asksDrink(method, brewVocab)) return "a drink for a method that isn't espresso or moka";
     // A new method or brewer that isn't espresso or moka would clear the drink already saved, which the summary doesn't list.
     if ((kind === "brews" || kind === "recipes") && ("method" in f || "brewerId" in f) && (was.drink || was.milkG != null || was.milkType) && brewVocab && !asksDrink(method, brewVocab)) return CLEARS_DRINK;
+    if (filterLeftOver(kind, d, was)) return "a filter that doesn't fit";
+    // Another material can end the count of what's left: its editor shows that.
+    if (kind === "filters" && f.material && f.material !== was.material && was.left != null) return "a counted filter's material";
+    // How it's brewed on an Aiden has to be something the Aiden takes: the editor makes it so, and shows it.
+    if (kind === "recipes" && (d.aidenProfile || ["doseG", "waterG", "tempC", "steps", "method", "brewerId"].some((k) => k in f)) && gear.some((g) => g.id === (f.brewerId ?? was.brewerId) && g.profiles === AIDEN_PROFILES)) return "how it's brewed on the Aiden";
     if (kind === "recipes" && f.steps) return validateBrewPlan(f.name ?? was.name, f.doseG ?? was.doseG, f.waterG ?? was.waterG, f.steps);
     if (kind === "recipes" && stepsFollowWater(f, was) && hasUnscaledQuantities(was.steps ?? [])) return "steps with written quantities";
     return null;
@@ -400,9 +441,14 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
         await api.put(`/api/brews/${was.id}`, { ...f, ...(day ? { brewedAt: (day === localDay(new Date().toISOString()) ? new Date() : new Date(y, m - 1, dd, 12)).toISOString() } : {}) });
       } else if (kind === "recipes") {
         const steps: Step[] = f.steps ?? (stepsFollowWater(f, was) ? scaleSteps(was.steps, was.waterG, f.waterG) : was.steps ?? []);
-        await api.put(`/api/recipes/${was.id}`, { ...was, ...f, coffee: (f.coffee ?? was.coffee) || null, notes: (f.notes ?? was.notes) || null, steps: steps.map((s) => ({ ...s, detail: s.detail || null })) });
+        const body = { ...was, ...f, coffee: (f.coffee ?? was.coffee) || null, notes: (f.notes ?? was.notes) || null, steps: steps.map((s) => ({ ...s, detail: s.detail || null })) };
+        await api.put(`/api/recipes/${was.id}`, body);
       } else if (kind === "gear") await api.put(`/api/gear/${was.id}`, { ...was, ...f });
-      else {
+      else if (kind === "filters") {
+        // The count isn't sent, so it stays as it is.
+        const { shape, ...rest } = f;
+        await api.put(`/api/filters/${was.id}`, { name: was.name, brand: was.brand, material: was.material, color: was.color, size: was.size, packSize: was.packSize, notes: was.notes, source: was.source, fits: shape ? [shape] : was.fits, ...rest });
+      } else {
         // As in the water editor: a library base brings its own hardness, so a custom base's name and numbers go.
         const body = { ...was, ...f, ...(start.lines ? { additives: start.lines } : {}) };
         if (body.baseId) Object.assign(body, { baseName: null, baseGh: null, baseKh: null });
@@ -425,9 +471,9 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
     warnings: cur?.warnings ?? [], aiEdit: Boolean(was), changes: summary(editing.kind, cur, was), onSaved: saved, onClose: () => setEditing(null),
     savedId: savedAs.current[editKey(editing)] ?? null,
   } : null;
-  const initial: Partial<Recipe> | undefined = editing?.kind === "recipes" && !was && cur ? { name: cur.name ?? "", brewerId: cur.brewerId, grinderId: cur.grinderId, inventoryId: cur.inventoryId, coffee: cur.inventoryId != null ? bagName(cur.inventoryId) ?? null : cur.coffee ?? null, method: cur.method, roastLevel: cur.roastLevel, doseG: cur.doseG ?? undefined, waterG: cur.waterG ?? undefined, tempC: cur.tempC, grindSetting: cur.grindSetting, targetSec: cur.targetSec ?? null, drink: cur.drink ?? null, milkG: cur.milkG ?? null, milkType: cur.milkType ?? null, notes: cur.notes, steps: cur.steps } : undefined;
+  const initial: Partial<Recipe> | undefined = editing?.kind === "recipes" && !was && cur ? { name: cur.name ?? "", brewerId: cur.brewerId, grinderId: cur.grinderId, inventoryId: cur.inventoryId, coffee: cur.inventoryId != null ? bagName(cur.inventoryId) ?? null : cur.coffee ?? null, method: cur.method, roastLevel: cur.roastLevel, doseG: cur.doseG ?? undefined, waterG: cur.waterG ?? undefined, tempC: cur.tempC, grindSetting: cur.grindSetting, preGround: cur.preGround ?? null, grindSize: cur.grindSize ?? null, grindTimeSec: cur.grindTimeSec ?? null, targetSec: cur.targetSec ?? null, drink: cur.drink ?? null, milkG: cur.milkG ?? null, milkType: cur.milkType ?? null, filters: cur.filters ?? null, notes: cur.notes, steps: cur.steps } : undefined;
 
-  const privacy = <details className="assistant-privacy small"><summary>What gets sent?</summary><p>Your last 20 messages and a short summary go to your AI provider: your gear, the bags in your Stash, your recipe names, your 5 latest brews and your Brew setup settings, plus the bag, recipe or brew you asked about. The assistant looks up anything else it needs (only what you can see in Brewlab) and each reply says what it looked at. It can't change anything: drafts are saved only when you choose Save, changes only when you tap Apply or Save, and actions only when you tap them. {keepDays > 0 ? `This conversation is kept on this device for ${keepDays === 1 ? "a day" : `${keepDays} days`} (Settings → AI & Discover), never on the server.` : "Conversations last only while open."} {search ? "When your records don't cover something, the assistant may search the web; pages it used are listed under its answer." : "The assistant does not search the web."}</p></details>;
+  const privacy = <details className="assistant-privacy small"><summary>What gets sent?</summary><p>Your last 20 messages and a short summary go to your AI provider: your gear and coffee filters, the bags in your Stash, your recipe names, your 5 latest brews and your Brew setup settings, plus the bag, recipe or brew you asked about. The assistant looks up anything else it needs (only what you can see in Brewlab) and each reply says what it looked at. It can't change anything: drafts are saved only when you choose Save, changes only when you tap Apply or Save, and actions only when you tap them. {keepDays > 0 ? `This conversation is kept on this device for ${keepDays === 1 ? "a day" : `${keepDays} days`} (Settings → AI & Discover), never on the server.` : "Conversations last only while open."} {search ? "When your records don't cover something, the assistant may search the web; pages it used are listed under its answer." : "The assistant does not search the web."}</p></details>;
   return <InsideAssistant.Provider value={true}>
     <FullScreen title="Brewlab assistant" onClose={close} footer={<div className="assistant-compose"><label className="sr-only" htmlFor="assistant-message">Message</label><textarea ref={input} id="assistant-message" rows={2} maxLength={4000} disabled={busy} enterKeyHint={enterSends() ? "send" : "enter"} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && enterSends()) { e.preventDefault(); void send(); } }} placeholder={focus ? `Ask about ${focus.label}…` : "Ask anything about your coffee…"} />{busy ? <button type="button" onClick={stop}>Stop</button> : <button type="button" className="primary" disabled={!text.trim()} onClick={send}>Send</button>}</div>}>
       <div className="assistant-chat" data-testid="assistant" role="log" aria-live="polite" aria-label="Conversation">
@@ -450,9 +496,11 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
               return <div key={`${k}${j}`} className="assistant-draft">
                 {match && <button className="assistant-review primary" onClick={() => fromLibrary(i, j, match)}>Review {match.name} from the library →</button>}
                 <button className="assistant-review" onClick={() => setEditing({ kind: k, index: i, item: j })}>{match ? "Review as custom gear" : label} →</button>
+                {k === "recipes" && d.editId == null && d.aidenProfile && <p className="assistant-changes small" data-testid="assistant-aiden">Set up for the Fellow Aiden</p>}
                 {(() => { const lines = summary(k, d, target(k, d)); return lines.length ? <ul className="assistant-changes small" data-testid="assistant-changes">{lines.map((l, n) => <li key={n}>{l}</li>)}</ul> : null; })()}
                 {(() => { const was = target(k, d); return was && needsReview(k, d, was) === CLEARS_DRINK
-                  ? <p className="muted small" data-testid="assistant-review-why">Open it to check: {drinkWords(was as { drink?: string | null; milkG?: number | null; milkType?: string | null }) || "the drink"} would be cleared, since the new method isn't espresso or moka.</p> : null; })()}
+                  ? <p className="muted small" data-testid="assistant-review-why">Open it to check: {drinkWords(was as { drink?: string | null; milkG?: number | null; milkType?: string | null }) || "the drink"} would be cleared, since the new method isn't espresso or moka.</p>
+                  : filterLeftOver(k, d, was) ? <p className="muted small" data-testid="assistant-review-why">{filterLeftOver(k, d, was)}</p> : null; })()}
                 {!!d.warnings?.length && <ul className="assistant-warnings muted small">{d.warnings.map((w: string, n: number) => <li key={n}>{w}</li>)}</ul>}
                 {(() => {
                   // Edited in its editor already: those edits are saved there, not replaced by the suggestion.
@@ -477,10 +525,11 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
     </FullScreen>
     {editing && cur && draftProps && <Fragment key={`${editKey(editing)}#${restarts}`}>
       {editing.kind === "brews" && <BrewForm brew={was ?? null} draft={was ? undefined : cur} {...draftProps} />}
-      {editing.kind === "recipes" && (was ? <RecipeEditor recipe={was} {...draftProps} /> : initial && <RecipeEditor recipe={null} initial={initial} onBrew={(plan, mode) => { setEditing(null); setBrewMode(mode ?? "timer"); setBrewing(plan); }} {...draftProps} />)}
+      {editing.kind === "recipes" && (was ? <RecipeEditor recipe={was} {...draftProps} /> : initial && <RecipeEditor recipe={null} initial={initial} aidenDraft={cur.aidenProfile ?? null} onBrew={(plan, mode) => { setEditing(null); setBrewMode(mode ?? "timer"); setBrewing(plan); }} {...draftProps} />)}
       {editing.kind === "gear" && <GearEditor item={was ?? null} template={was ? undefined : editing.template} draft={was || editing.template ? undefined : cur} {...draftProps} />}
       {editing.kind === "bags" && <BagForm bag={was ?? null} draft={was ? undefined : cur} {...draftProps} />}
       {editing.kind === "waters" && <WaterEditor water={was ?? null} draft={was ? undefined : cur} {...draftProps} />}
+      {editing.kind === "filters" && <FilterEditor item={was ?? null} draft={was ? undefined : cur} {...draftProps} onSaved={(f) => { saved(f.id); setEditing(null); }} />}
     </Fragment>}
     {brewing && <ScaleDialog plan={brewing} startAtTimer={brewMode === "timer"} startAtLog={brewMode === "log"} onClose={() => setBrewing(null)} />}
   </InsideAssistant.Provider>;

@@ -2,7 +2,7 @@
 // The server side is src/server/notify.ts.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
-import { CardHead, Field, fmtDate, useData, useDemo } from "./ui";
+import { Switch, CardHead, Field, fmtDate, useData, useDemo } from "./ui";
 import { useIsAdmin, useMe } from "./Auth";
 import { EmailCard } from "./Household";
 
@@ -130,7 +130,7 @@ export function NotificationSettings() {
     <>
       <section className="card stack" data-testid="notify-what">
         <CardHead title="Reminders" info={<>Gear care reminders, sent once each time something comes due. What counts brews or grams is told right after the brew that gets there, whoever made it, or waits for the daily check if you prefer. What counts days is always told at the daily check. If sending fails, it goes out with a later check. The dot on the Gear tab shows either way.</>} />
-        <p className="small">{settings.gearCare.enabled ? <>Gear care is on. <a href="#/more/settings/brewing">Change the intervals</a></> : <>Gear care is off, so there's nothing to send yet. <a href="#/more/settings/brewing">Turn it on in Brewing</a></>}</p>
+        <p className="small">{settings.gearCare.enabled ? <>Gear care is on. <a href="#/more/settings/brewing-care">Change the intervals</a></> : <>Gear care is off, so there's nothing to send yet. <a href="#/more/settings/brewing">Turn it on in Brewing</a></>}</p>
         <Field label="Due by brews or grams" htmlFor="notify-when">
           <select id="notify-when" value={n.when} onChange={(e) => act(() => saveNotify({ when: e.target.value as "due" | "daily" }), "Saved")}>
             <option value="due">As soon as it's due</option>
@@ -146,9 +146,7 @@ export function NotificationSettings() {
 
       <section className="card stack" data-testid="notify-push">
         <CardHead title="Push on this device" info={<>Shows a notification even while Brewlab is closed. Turn it on separately on each phone or computer. It goes through your browser maker's push service (Apple, Google, Mozilla or Microsoft), encrypted so only your device can read it, and Brewlab's server needs internet access to send it. Signing out turns it off.</>}>
-          {!problem && <div className="seg big" role="group" aria-label="Push on this device">
-            {[true, false].map((v) => <button key={String(v)} disabled={busy} className={Boolean(here) === v ? "on" : ""} aria-pressed={Boolean(here) === v} onClick={() => { if (v !== Boolean(here)) void (v ? turnOn() : turnOff()); }}>{v ? "On" : "Off"}</button>)}
-          </div>}
+          {!problem && <Switch aria-label="Push on this device" disabled={busy} checked={Boolean(here)} onChange={(v) => (v ? turnOn() : turnOff())} />}
         </CardHead>
         {problem && <p className="note small" data-testid="push-problem">{problem}</p>}
         {!problem && !here && Notification.permission === "denied" && <p className="note small" data-testid="push-problem">Notifications are blocked for Brewlab here. Allow them in the device's or browser's settings first.</p>}
@@ -156,7 +154,7 @@ export function NotificationSettings() {
           <h3 className="small">{here ? "Also on" : "On"}</h3>
           <ul className="plain care-history" data-testid="push-devices">
             {others.map((d) => <li key={d.id} className="row"><span className="grow">{d.label} <span className="muted small">since {fmtDate(d.createdAt)}</span></span>
-              <button className="link small" disabled={busy} aria-label={`Remove ${d.label}`} onClick={() => run(async () => setS(await api.del<NotifyState>(`/api/notifications/devices/${d.id}`)), "Removed")}>Remove</button></li>)}
+              <button className="link danger small" disabled={busy} aria-label={`Remove ${d.label}`} onClick={() => run(async () => setS(await api.del<NotifyState>(`/api/notifications/devices/${d.id}`)), "Removed")}>Remove</button></li>)}
           </ul>
         </>}
         {s.devices.length > 0 && <div><button disabled={busy} onClick={() => test("push")}>{s.devices.length > 1 ? `Send a test to all ${s.devices.length} devices` : here ? "Send a test" : `Send a test to ${s.devices[0].label}`}</button></div>}
@@ -164,10 +162,7 @@ export function NotificationSettings() {
 
       <section className="card stack" data-testid="notify-email">
         <CardHead title="Email" info={<>Sent through your household's mail server to the address on your account.</>}>
-          {s.emailReady && <div className="seg big" role="group" aria-label="Email reminders">
-            {[true, false].map((v) => <button key={String(v)} disabled={busy || (v && !s.email)} className={n.email === v ? "on" : ""} aria-pressed={n.email === v}
-              onClick={() => act(() => saveNotify({ email: v }), v ? "Email reminders on" : "Email reminders off")}>{v ? "On" : "Off"}</button>)}
-          </div>}
+          {s.emailReady && <Switch aria-label="Email reminders" disabled={busy || (!n.email && !s.email)} checked={n.email} onChange={(v) => act(() => saveNotify({ email: v }), v ? "Email reminders on" : "Email reminders off")} />}
         </CardHead>
         {s.emailReady ? <>
           <form className="stack" onSubmit={(e) => { e.preventDefault(); void saveEmail(); }}>

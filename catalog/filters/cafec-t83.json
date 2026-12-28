@@ -1,0 +1,32 @@
+{
+  "id": "cafec-t83",
+  "version": 1,
+  "name": "CAFEC T-83 Dark Roast",
+  "brand": "CAFEC",
+  "material": "paper",
+  "color": "white",
+  "details": "0.22 mm paper, low crepe on both sides; made for dark roasts.",
+  "sizes": [
+    {
+      "label": "Cup 1",
+      "fits": [
+        "cone-01"
+      ],
+      "packs": [
+        40,
+        100
+      ]
+    },
+    {
+      "label": "Cup 4",
+      "fits": [
+        "cone-02"
+      ],
+      "packs": [
+        40,
+        100
+      ]
+    }
+  ],
+  "source": "https://cafec-jp.com/products/filterpaper/"
+}

@@ -1,0 +1,30 @@
+{
+  "id": "aeropress-natural",
+  "version": 1,
+  "name": "AeroPress Natural Paper",
+  "brand": "AeroPress",
+  "material": "paper",
+  "color": "natural",
+  "sizes": [
+    {
+      "label": "Standard",
+      "fits": [
+        "aeropress"
+      ],
+      "packs": [
+        200
+      ]
+    },
+    {
+      "label": "XL",
+      "fits": [
+        "aeropress-xl"
+      ],
+      "packs": [
+        200
+      ],
+      "source": "https://aeropress.com/products/aeropress-natural-paper-micro-filters-xl"
+    }
+  ],
+  "source": "https://aeropress.com/products/aeropress-paper-micro-filters"
+}

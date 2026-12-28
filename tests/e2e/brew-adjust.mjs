@@ -179,11 +179,11 @@ try {
     assert.equal(mine[0].timeline.steps[1].startSec, 10);
   });
   await step("Settings → Brewing: the grams per tap", async () => {
-    // A fresh load: a hash change while the last step's dialog is still closing can be undone by its history entry.
+    // The last step's dialog first finishes closing: its history entry going away would interrupt the load.
+    await page.waitForFunction(() => !document.querySelector(".fullscreen") && !history.state?.brewlabDialogDepth);
     await page.goto("about:blank");
-    const settings = () => page.goto(`${base}/#/more/settings/brewing`);
-    await settings().catch(settings); // that history entry can still interrupt the first try
-    assert.match(page.url(), /#\/more\/settings\/brewing$/);
+    await page.goto(`${base}/#/more/settings/brewing-timer`);
+    assert.match(page.url(), /#\/more\/settings\/brewing-timer$/);
     assert.equal(await page.locator(".fullscreen").count(), 0, "no dialog left open");
     await page.getByTestId("pour-step-settings").waitFor();
     await eqv("#pour-step", "2");

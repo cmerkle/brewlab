@@ -288,6 +288,7 @@ test("use coffee: grams taken without a brew count down what's left and open an 
     assert.equal(first.body.remainingG, 279.5);
     assert.equal(again.status, 200); assert.equal(again.body.remainingG, 279.5, "the retry takes nothing more");
     assert.equal((await call("POST", `/api/inventory/${bag.id}/use`, { grams: 10, opId: "x" })).status, 400, "a malformed id");
+    assert.equal((await call("POST", `/api/inventory/${bag.id}/use`, { grams: 0.04 })).status, 400, "nothing, once it's rounded as it's kept");
     const otherBag = (await call("POST", "/api/inventory", { name: "Other use test", amountG: 250 })).body;
     const reused = await call("POST", `/api/inventory/${otherBag.id}/use`, { grams: 10, opId: op });
     assert.equal(reused.status, 409, "an id already used for another bag is refused, not a server error");
@@ -304,6 +305,45 @@ test("use coffee: grams taken without a brew count down what's left and open an 
     await call("POST", `/api/inventory/${bag.id}/unfinish`, {});
     await call("POST", `/api/inventory/${bag.id}/remaining`, { remainingG: 100 });
     assert.equal((await call("GET", "/api/coffee-uses")).body.filter((u) => u.inventoryId === bag.id).length, 3);
+    // Usage history: changing or removing a use moves what's left by the difference; a date alone doesn't.
+    const left = async () => (await call("GET", `/api/inventory/${bag.id}`)).body.remainingG;
+    const ten = uses.find((u) => u.grams === 10), was = await left();
+    const past = "2025-01-05T08:30:00.000Z";
+    let edited = await call("PUT", `/api/coffee-uses/${ten.id}`, { grams: 14.5, usedAt: past });
+    assert.deepEqual([edited.status, edited.body.grams, edited.body.usedAt, await left()], [200, 14.5, past, was - 4.5]);
+    edited = await call("PUT", `/api/coffee-uses/${ten.id}`, { grams: 10 });
+    assert.deepEqual([edited.body.usedAt, await left()], [past, was], "a field left out stays");
+    for (const body of [{ grams: 0 }, { grams: 0.04 }, { grams: "5" }, { grams: null }, { usedAt: "soon" }, { usedAt: new Date(Date.now() + 86400000).toISOString() }])
+      assert.equal((await call("PUT", `/api/coffee-uses/${ten.id}`, body)).status, 400, JSON.stringify(body));
+    assert.equal(await left(), was, "a refused change changes nothing");
+    assert.equal((await call("PUT", `/api/inventory/${bag.id}`, { finishedDate: null })).status, 200);
+    const extra = (await call("POST", `/api/inventory/${bag.id}/use`, { grams: 7 })).body.remainingG;
+    const seven = (await call("GET", "/api/coffee-uses")).body.find((u) => u.inventoryId === bag.id && u.grams === 7);
+    assert.equal(extra, was - 7);
+    assert.equal((await call("DELETE", `/api/coffee-uses/${seven.id}`)).status, 200);
+    assert.equal(await left(), was);
+    assert.deepEqual([(await call("DELETE", `/api/coffee-uses/${seven.id}`)).status, (await call("PUT", `/api/coffee-uses/${seven.id}`, { grams: 5 })).status, await left()], [404, 404, was], "removed once");
+    // The bag's usage history adds up to its unlogged grams: uses, corrections, and what has no entry.
+    const usage = async () => (await call("GET", `/api/inventory/${bag.id}/usage`)).body;
+    let h = await usage();
+    const sum = (x) => Math.round((x.entries.reduce((a, e) => a + e.grams, 0) + x.undatedG) * 10) / 10;
+    assert.equal(h.undatedG, 0); assert.equal(sum(h), h.unloggedG);
+    assert.equal(h.entries.filter((e) => e.kind === "correction").length, 1, "the correction above is dated");
+    await call("POST", `/api/inventory/${bag.id}/remaining`, { remainingG: 100 }); // what it already is
+    const before = await left();
+    await call("POST", `/api/inventory/${bag.id}/remaining`, { remainingG: before - 12 });
+    await call("POST", `/api/inventory/${bag.id}/remaining`, { remainingG: before - 12 });
+    h = await usage();
+    const fix = h.entries.filter((e) => e.kind === "correction");
+    assert.deepEqual([fix[0].grams, fix[0].mine, fix[0].by, sum(h) === h.unloggedG], [12, true, null, true], "saving the same amount again adds nothing");
+    db.prepare("UPDATE inventory_items SET unloggedG=unloggedG+81 WHERE id=?").run(bag.id);
+    h = await usage();
+    assert.deepEqual([h.undatedG, sum(h) === h.unloggedG], [81, true]);
+    db.prepare("UPDATE inventory_items SET unloggedG=unloggedG-81 WHERE id=?").run(bag.id);
+    assert.equal((await call("DELETE", `/api/bag-corrections/${fix[0].id}`)).status, 200);
+    assert.equal(await left(), before);
+    assert.equal((await call("DELETE", `/api/bag-corrections/${fix[0].id}`)).status, 404);
+    assert.equal((await call("GET", "/api/inventory/999999/usage")).status, 404);
     // Deleting the bag keeps its uses (with the name), like its brews.
     await call("DELETE", `/api/inventory/${bag.id}`);
     uses = (await call("GET", "/api/coffee-uses")).body.filter((u) => u.coffee === "Use Test");

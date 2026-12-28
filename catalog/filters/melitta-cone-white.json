@@ -1,0 +1,38 @@
+{
+  "id": "melitta-cone-white",
+  "version": 1,
+  "name": "Melitta White",
+  "brand": "Melitta",
+  "material": "paper",
+  "color": "white",
+  "sizes": [
+    {
+      "label": "#2",
+      "fits": [
+        "wedge-2"
+      ],
+      "packs": [
+        100
+      ]
+    },
+    {
+      "label": "#4",
+      "fits": [
+        "wedge-4"
+      ],
+      "packs": [
+        100
+      ]
+    },
+    {
+      "label": "#6",
+      "fits": [
+        "wedge-6"
+      ],
+      "packs": [
+        40
+      ]
+    }
+  ],
+  "source": "https://shoponline.melitta.com/collections/filters"
+}

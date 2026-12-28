@@ -1,0 +1,27 @@
+{
+  "id": "melitta-basket",
+  "version": 1,
+  "name": "Melitta Basket",
+  "brand": "Melitta",
+  "material": "paper",
+  "color": "white",
+  "sizes": [
+    {
+      "label": "4–6 cup",
+      "fits": [
+        "basket-4-6"
+      ],
+      "packs": [
+        100
+      ],
+      "source": "https://shoponline.melitta.com/products/4-6-cup-jr-basket-filter-paper-white-100-count"
+    },
+    {
+      "label": "8–12 cup",
+      "fits": [
+        "basket-8-12"
+      ]
+    }
+  ],
+  "source": "https://shoponline.melitta.com/collections/filters"
+}

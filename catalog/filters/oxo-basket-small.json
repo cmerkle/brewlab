@@ -1,0 +1,19 @@
+{
+  "id": "oxo-basket-small",
+  "version": 1,
+  "name": "OXO Small Basket",
+  "brand": "OXO",
+  "material": "paper",
+  "sizes": [
+    {
+      "label": "1–4 cup",
+      "fits": [
+        "basket-1-4"
+      ],
+      "packs": [
+        100
+      ]
+    }
+  ],
+  "source": "https://www.oxo.com/oxo-brew-basket-style-small-coffee-filters-100-filters.html"
+}

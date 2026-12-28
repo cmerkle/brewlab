@@ -29,6 +29,7 @@ const BLOCKED: [method: string, re: RegExp][] = [
   ["POST", /^\/api\/brew-photos$/],
   ["POST", /^\/api\/assistant$/], // no external AI calls from the public demo
   ["*", /^\/api\/ai(\/|$)/], // the AI key lives in a shared file
+  ["*", /^\/api\/aiden\//], // Fellow's service (outbound) and the Fellow account (a shared file)
   ["*", /^\/api\/backups(\/|$)/], // backup files are on the shared disk
   ["POST", /^\/api\/about\/check$/], // asks GitHub
   ["POST", /^\/api\/setup\/restore$/], // up to 50 MB into memory
