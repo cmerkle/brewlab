@@ -327,7 +327,12 @@ try {
   await page.route("**/api/inventory/*/recommend-brew", (r) => r.fulfill({ json: { name: "Suggested", brewerId: aiden.id, brewerName: aiden.name, grinderId: null, grinderName: null, method: "pourover", coffee: "Coffee", doseG: 20, waterG: 320, tempC: 94,
     grindSetting: null, grindSecondary: null, notes: "", steps: [{ label: "Bloom", detail: null, atSec: 0, targetWaterG: 60 }, { label: "Pulse 1", detail: null, atSec: 40, targetWaterG: 190 }, { label: "Pulse 2", detail: null, atSec: 70, targetWaterG: 320 }] } }));
   await page.goto(`${base}/#/brew/stash`);
-  await page.reload();
+  // The open brew saves itself as the page goes, so it's cleared until it stays gone.
+  for (let i = 0; i < 5; i++) {
+    await page.evaluate(() => { sessionStorage.clear(); localStorage.removeItem("brewlab.activeBrew"); }); await page.reload();
+    await page.getByRole("button", { name: /^More actions for/ }).first().waitFor({ state: "attached" });
+    if (!await page.evaluate(() => localStorage.getItem("brewlab.activeBrew"))) break;
+  }
   await page.getByRole("button", { name: /^More actions for/ }).first().click();
   await page.getByRole("menuitem", { name: "Recommend a brew…" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Recommend a brew" }).click();

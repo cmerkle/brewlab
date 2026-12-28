@@ -1260,6 +1260,9 @@ export function brewRouter(db: DB) {
     if (p.data.brewerDrank === false && !drinkers.length) return bad(res, NOBODY_DRANK);
     try {
       const saved = db.transaction(() => {
+      // The Aiden's batch basket doesn't take a single cup's water, whatever category came with it.
+      if (p.data.method === "batch" && p.data.brewerId && (db.prepare("SELECT profiles FROM gear_items WHERE id=?").get(p.data.brewerId) as { profiles: string | null } | undefined)?.profiles === AIDEN_PROFILES)
+        p.data.method = BASKET_METHOD[basketAt(p.data.waterG, "batch", getSettings(db, uid).aidenWater)];
       const v = brewValues(p.data, uidOf(req));
       const info = db
         .prepare(

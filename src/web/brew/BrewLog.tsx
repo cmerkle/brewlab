@@ -575,8 +575,9 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
   // A brew opened as it was logged keeps what it says; anything set here goes by the dial.
   const movedAmounts = !sameBrewer || held.water !== was.waterG || f.aidenBasket != null;
   const usualBasket = basketOf(itsWater, was?.method ?? pickedRecipe?.method);
-  const itsBasket: AidenBasket = f.aidenBasket ?? (movedAmounts && itsWater > 0 ? basketAt(itsWater, usualBasket, settings.aidenWater) : usualBasket);
-  const itsMethod = aidenHot && movedAmounts && (itsWater > 0 || f.aidenBasket) ? BASKET_METHOD[itsBasket] : null;
+  // The water decides: a brew logged as a batch (the Aiden's usual category) with 320 ml went in the single-serve basket.
+  const itsBasket: AidenBasket = f.aidenBasket ?? (itsWater > 0 ? basketAt(itsWater, usualBasket, settings.aidenWater) : usualBasket);
+  const itsMethod = aidenHot && (movedAmounts || itsBasket !== usualBasket) && (itsWater > 0 || f.aidenBasket) ? BASKET_METHOD[itsBasket] : null;
   // What the brew kept, else (older logs) what its pours say; a new log starts from its recipe's profile. Null = not recorded.
   const aidenStart = useMemo((): AidenProfile | null => {
     if (!aidenHot) return null;

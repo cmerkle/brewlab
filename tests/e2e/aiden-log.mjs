@@ -101,6 +101,20 @@ try {
   await save();
   ok((await brewNow(bare.id)).aidenProgram?.ratio === 16, "and what it ran can be added");
 
+  // Logged under the batch category with a single cup's water (older logs): the water says which basket.
+  const wrong = await log({ doseG: 20, waterG: 1000, aidenProgram: null });
+  await request("PUT", `brews/${wrong.id}`, { waterG: 320, steps: null, method: "batch" });
+  assert.equal((await brewNow(wrong.id)).method, "batch");
+  await go(`brew/log/brew-${wrong.id}`);
+  await page.getByText("Single-serve basket").waitFor();
+  await edit(wrong.id);
+  const offered = await picks("#bl-water");
+  ok(await page.getByTestId("bl-basket-ss").getAttribute("aria-pressed") === "true" && offered.includes("320") && !offered.includes("1000") && [...offered].sort((a, b) => a - b).join() === offered.join(), "320 ml logged as a batch is shown in the single-serve basket, with its amounts");
+  await page.fill("#bl-notes", "Cone");
+  await save();
+  ok((await brewNow(wrong.id)).method === "pourover", "and saving puts it right");
+  ok((await log({ doseG: 20, waterG: 320, steps: null, aidenProgram: null })).method === "pourover", "a new log can't be one");
+
   // Cold brew is the Aiden's own profile.
   const cold = await log({ method: "coldbrew", aidenProgram: null, steps: null, recipeId: null, recipeName: null, tempC: null });
   await edit(cold.id);

@@ -9,6 +9,7 @@ import { Photo, BrewPhotos } from "./BrewPhotos";
 // are changed in Details & rating (the Rate button), the brew itself in Edit; nothing here can be left unsaved.
 import { useMemo } from "react";
 import { api, type Brew } from "../api";
+import { basketAt } from "../../shared/aidenwater";
 import { useData, useVocab, Stars, Menu, fmtDate, fmtTime, fmtRating } from "../ui";
 import { METHOD_LABELS } from "../../shared/grind";
 import { useMe } from "../Auth";
@@ -171,17 +172,18 @@ function TagRow({ label, tags }: { label: string; tags: string[] }) {
 
 /** What it was brewed with: brewer, grinder, water and recipe as quiet rows. */
 function BrewGear({ b }: { b: Brew }) {
-  const { gear } = useData();
+  const { gear, settings } = useData();
   const drank = useDrankUnit();
   const grinder = gear.find((g) => g.id === b.grinderId)?.name ?? b.grinderName;
   // The method only when it isn't the brewer's usual one (a Switch used for immersion), so an AeroPress isn't "AeroPress · AeroPress".
   const brewer = gear.find((g) => g.id === b.brewerId), usual = brewer?.defaultMethod;
   // On an Aiden the method is which basket it went in, so that's what it says.
-  const basket = brewer?.profiles === AIDEN_PROFILES && b.method !== "coldbrew" ? `${BASKETS[basketOf(b.waterG, b.method)]} basket` : null;
+  const at = basketAt(b.waterG, basketOf(b.waterG, b.method), settings.aidenWater);
+  const basket = brewer?.profiles === AIDEN_PROFILES && b.method !== "coldbrew" ? `${BASKETS[at]} basket` : null;
   const rows: [string, string | null, string | null][] = [
     ["Brewer", b.brewerName, basket ?? (b.method && b.method !== usual ? METHOD_LABELS[b.method] : null)],
     ["Recipe", b.recipeName, null],
-    ["Aiden profile", b.aidenProgram && basket ? `1:${b.aidenProgram.ratio} · ${basketWords(b.aidenProgram, basketOf(b.waterG, b.method))}` : null, null],
+    ["Aiden profile", b.aidenProgram && basket ? `1:${b.aidenProgram.ratio} · ${basketWords(b.aidenProgram, at)}` : null, null],
     ["Filter", filtersWords(b.filters), null],
     ["Drink", drinkWords(b) || null, null],
     // Shared: beside each name under Who drank it.
