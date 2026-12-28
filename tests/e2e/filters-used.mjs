@@ -100,25 +100,63 @@ try {
   assert.equal(await picked("#bl-filter"), "Renamed Mesh");
   await page.getByRole("button", { name: "Back" }).first().click(); await gone();
 
-  // Espresso: each filter is a block with where it goes. It starts under the coffee and always says one; × takes the block away.
+  // Espresso: the filters are a stack with the coffee in it. It starts under the coffee; dragging, a tap and the arrow keys move it.
   const { id: _id, ...plain } = recipe;
-  const shot = await send("POST", "/recipes", { ...plain, name: "Example shot", method: "espresso", filters: [{ id: paper.id, n: 1, place: "bottom" }] });
+  const shot = await send("POST", "/recipes", { ...plain, name: "Example shot", method: "espresso", filters: [{ id: paper.id, n: 1 }] });
   await go("brew/recipes");
   await page.getByTestId(`recipe-${shot.id}`).getByTestId("recipe-brew").click();
-  const where = (name) => page.getByRole("group", { name: `Where ${name} is` });
-  const on = (name) => where(name).locator('[aria-pressed="true"]').allInnerTexts();
-  await where(paper.name).waitFor();
-  assert.deepEqual(await on(paper.name), ["Under the coffee"]);
-  await page.getByTestId("sd-filter-more").click();
-  await page.selectOption("#sd-filter-2", String(mesh.id));
-  assert.deepEqual(await on("Renamed Mesh"), ["Under the coffee"]);
-  await where("Renamed Mesh").getByRole("button", { name: "On top" }).click();
-  assert.deepEqual([await on(paper.name), await on("Renamed Mesh")], [["Under the coffee"], ["On top"]]);
-  await where(paper.name).getByRole("button", { name: "Under the coffee" }).click();
-  assert.deepEqual(await on(paper.name), ["Under the coffee"], "tapping it again keeps it");
-  await page.getByRole("button", { name: "Remove first filter" }).click();
-  await page.locator("#sd-filter-2").waitFor({ state: "detached" });
-  assert.deepEqual([await picked("#sd-filter"), await on("Renamed Mesh")], ["Renamed Mesh", ["On top"]]);
+  const stack = page.getByTestId("sd-filter-stack");
+  await stack.waitFor();
+  /** From the top down: names, with the coffee among them. */
+  const order = () => stack.locator("li").evaluateAll((l) => l.map((x) => (x.dataset.row === "coffee" ? "coffee" : x.querySelector(".stack-name > span").textContent)));
+  const becomes = async (want, why) => { for (let i = 0; i < 20 && (await order()).join() !== want.join(); i++) await page.waitForTimeout(50); assert.deepEqual(await order(), want, why); };
+  const mover = (name) => stack.getByRole("button", { name: new RegExp(`^Move ${name}`) });
+  const settle = () => page.waitForTimeout(350);
+  const dragTo = async (name, dy) => {
+    const h = await mover(name).boundingBox(), x = h.x + 60, y = h.y + h.height / 2;
+    await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x, y + dy / 2, { steps: 4 }); await page.mouse.move(x, y + dy, { steps: 4 }); await page.mouse.up(); await settle();
+  };
+  await becomes(["coffee", paper.name], "under the coffee to start with");
+  await page.getByTestId("sd-filter-more").selectOption(String(mesh.id));
+  await becomes(["coffee", "Renamed Mesh", paper.name], "a new one lands right under the coffee");
+  await dragTo("Renamed Mesh", -90);
+  await becomes(["Renamed Mesh", "coffee", paper.name], "dragged over the coffee");
+  await dragTo("Renamed Mesh", 12);
+  await becomes(["Renamed Mesh", "coffee", paper.name], "let go too soon, it goes back");
+  await dragTo("Renamed Mesh", 300);
+  await becomes(["coffee", paper.name, "Renamed Mesh"], "and to the bottom, no further");
+  const size = page.viewportSize();
+  for (const width of [375, 466, 940]) {
+    await page.setViewportSize({ width, height: 700 }); await page.waitForTimeout(150);
+    assert.deepEqual(await page.locator(".stack-field").evaluate((g) => { const r = g.getBoundingClientRect(); return [...g.querySelectorAll("button, div.stack-name, .stack-add")].filter((e) => { const b = e.getBoundingClientRect(); return b.right > r.right + 1 || b.left < r.left - 1 || b.height < 40; }).map((e) => e.className); }), [], `the stack fits ${width}px`);
+  }
+  await page.setViewportSize(size); await settle();
+  // A finger on the picture moves the filter, not the page.
+  const cdp = await page.context().newCDPSession(page), touch = (type, x, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+  const h = await mover("Renamed Mesh").boundingBox(), scrolled = () => page.locator(".fs-body").last().evaluate((el) => el.scrollTop), before = await scrolled();
+  await touch("touchStart", h.x + 60, h.y + 24);
+  for (let i = 1; i <= 10; i++) await touch("touchMove", h.x + 60, h.y + 24 - i * 20);
+  await touch("touchEnd"); await settle();
+  await becomes(["Renamed Mesh", "coffee", paper.name], "dragged with a finger");
+  assert.equal(await scrolled(), before, "the page stays where it was");
+  await dragTo("Renamed Mesh", 300);
+  await becomes(["coffee", paper.name, "Renamed Mesh"]);
+  await mover("Renamed Mesh").focus();
+  await page.keyboard.press("ArrowUp");
+  await becomes(["coffee", "Renamed Mesh", paper.name], "an arrow key moves it a place");
+  await settle();
+  assert.match(await page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? ""), /^Move Renamed Mesh, under/, "and it keeps the focus");
+  await mover(paper.name).click();
+  await becomes([paper.name, "coffee", "Renamed Mesh"], "a tap takes it to the other side"); await settle();
+  await mover(paper.name).click();
+  await becomes(["coffee", paper.name, "Renamed Mesh"], "and back"); await settle();
+  await mover("Renamed Mesh").click(); await settle();
+  await page.reload();
+  await stack.waitFor();
+  await becomes(["Renamed Mesh", "coffee", paper.name], "a reload keeps the stack");
+  await stack.getByRole("button", { name: `Remove ${paper.name}` }).click();
+  await becomes(["Renamed Mesh", "coffee"]);
+  assert.equal(await picked("#sd-filter"), "Renamed Mesh");
   await page.getByRole("button", { name: "Log brew", exact: true }).click();
   await page.locator("#lg-filter").waitFor();
   await page.getByRole("button", { name: /^Save/ }).last().click(); await gone();

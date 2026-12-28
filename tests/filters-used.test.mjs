@@ -43,6 +43,10 @@ test("three states, and what a list can hold", async () => {
     const under = await call("POST", "/api/brews", { ...brew, method: "aeropress", filters: [{ id: paper.id }, { id: paper.id, place: "bottom" }] });
     assert.deepEqual(under.filters, [{ id: paper.id, name: "Example Cone", n: 2, place: "bottom" }], "under the coffee unless it says otherwise");
     assert.equal(C.filtersKey([{ id: 1, name: "A", n: 1, place: null }]), C.filtersKey([{ id: 1, name: "A", n: 1, place: "bottom" }]));
+    const A = { id: 1, name: "A", n: 1, place: "bottom" }, B = { id: 2, name: "B", n: 1, place: "bottom" }, T = { id: 3, name: "T", n: 1, place: "top" };
+    assert.deepEqual(C.tidyFilters([T, A, B, A]), [A, B, A], "from the bottom up, at most three, and the same one apart is another layer");
+    assert.notEqual(C.filtersKey([A, B]), C.filtersKey([B, A]), "the order of a stack counts");
+    assert.equal(C.filtersKey([A, B].map((f) => ({ ...f, place: null }))), C.filtersKey([B, A].map((f) => ({ ...f, place: null }))), "but not where no place is asked");
     const shot = await call("POST", "/api/brews", { ...brew, method: "espresso", filters: [{ id: paper.id, place: "bottom" }, { id: paper.id, place: "bottom" }, { name: "Mesh screen", place: "top" }] });
     assert.deepEqual(shot.filters, [{ id: paper.id, name: "Example Cone", n: 2, place: "bottom" }, { id: null, name: "Mesh screen", n: 1, place: "top" }]);
     assert.equal(C.filtersWords(shot.filters), "2 × Example Cone, Mesh screen (top)");

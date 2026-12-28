@@ -708,10 +708,12 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   whether you have a size comes from your own list. Seed: `filters.json` (`{id, library, size}` or written out); a reseed keeps a brewer's own `filterFits`. `color` is for paper only (`colorOf`; owner, 2026-12-27) and is white / natural, not bleached: several makers call their white paper bleach-free.
   `tests/filters.test.mjs`, `tests/e2e/filters.mjs`.
   **On recipes and brews** (`filters` JSON, `UsedFilter[]` ≤ `MAX_USED`; owner-approved plan 2026-12-26): three states, NULL = not recorded, `[]` = No filter,
-  a list = `{id, name, n, place}` (`place` top/bottom only for `filterPlaceMethods`: always set there, under the coffee by default (`placeFor`; owner's choice 2026-12-27); older ones without one read as bottom, and only "(top)" is written out). `filterValues` (routes-filters.ts) names them server-side; renaming a filter
+  a list = `{id, name, n, place}` (`place` top/bottom only for `filterPlaceMethods`: always set there, under the coffee by default (`placeFor`; owner's choice 2026-12-27), listed from the bottom of the brewer up, and their order counts (`tidyFilters`, `filtersKey`); older ones without one read as bottom, and only "(top)" is written out). Where it's asked, the field is the **filter stack**
+  (`FilterStack.tsx`; owner's choice 2026-12-27: drawn, not text): discs by material and the coffee bed in a glass chamber; drag a disc by its picture, tap = the other side of the coffee, arrow keys = one place; a new one lands
+  right under the coffee; the name is its picker. `FilterStackView` draws it on the brew page when there's more than one or one on top. Its colours are the `--bed`/`--paper`/`--steel`/`--cloth` tokens.
+  `filterValues` (routes-filters.ts) names them server-side; renaming a filter
   updates every recipe and brew with it in the same transaction, deleting keeps the name with a null id. A PUT without `filters` keeps what's there.
-  One field, `FilterSelect`, a card of its own right after the recipe and brewer (owner, 2026-12-27; each filter is a block with its × and where it goes; one filter
-  without a place is a plain row) (recipe editor, Brew setup, Save to Brew Log, Log a brew / Edit brew); which methods ask, offer it quietly or never is data
+  One field, `FilterSelect`, a card of its own right after the recipe and brewer (owner, 2026-12-27; one filter is a plain row, more are a list with a × each) (recipe editor, Brew setup, Save to Brew Log, Log a brew / Edit brew); which methods ask, offer it quietly or never is data
   (`filterNoMethods`, `filterBuiltInMethods` in brew-vocab.json). `startFilters`: the recipe's → last on that brewer and grind category (not one for its other basket) → the only one that fits → nothing; never a guess.
   In the other basket than the recipe's (`planMethod`), a filter that only goes in that one is left behind (`otherBasketOnly`; the recipe editor brings it back when you
   switch back). Past Brew setup the filter is settled, so a reload can't pick another. Lines merge by id, never by name (`tidyFilters`), and "No filter" can't be a name.

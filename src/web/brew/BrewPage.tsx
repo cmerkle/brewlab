@@ -9,6 +9,7 @@ import { Photo, BrewPhotos } from "./BrewPhotos";
 // are changed in Details & rating (the Rate button), the brew itself in Edit; nothing here can be left unsaved.
 import { useMemo } from "react";
 import { api, type Brew } from "../api";
+import { FilterStackView } from "./FilterStack";
 import { basketAt } from "../../shared/aidenwater";
 import { useData, useVocab, Stars, Menu, fmtDate, fmtTime, fmtRating } from "../ui";
 import { METHOD_LABELS } from "../../shared/grind";
@@ -180,22 +181,25 @@ function BrewGear({ b }: { b: Brew }) {
   // On an Aiden the method is which basket it went in, so that's what it says.
   const at = basketAt(b.waterG, basketOf(b.waterG, b.method), settings.aidenWater);
   const basket = brewer?.profiles === AIDEN_PROFILES && b.method !== "coldbrew" ? `${BASKETS[at]} basket` : null;
+  // More than one, or one on top: drawn as they sat.
+  const stacked = b.filters?.some((f) => f.place) && (b.filters.some((f) => f.place === "top") || b.filters.reduce((n, f) => n + f.n, 0) > 1) ? b.filters : null;
   const rows: [string, string | null, string | null][] = [
     ["Brewer", b.brewerName, basket ?? (b.method && b.method !== usual ? METHOD_LABELS[b.method] : null)],
     ["Recipe", b.recipeName, null],
     ["Aiden profile", b.aidenProgram && basket ? `1:${b.aidenProgram.ratio} · ${basketWords(b.aidenProgram, at)}` : null, null],
-    ["Filter", filtersWords(b.filters), null],
+    ["Filter", stacked ? null : filtersWords(b.filters), null],
     ["Drink", drinkWords(b) || null, null],
     // Shared: beside each name under Who drank it.
     ["You drank", (b.drinkers?.length ?? 0) < 2 && b.drankMl != null ? drank.exact(b.drankMl) : null, null],
     ...(b.grindSetting == null && !bladeWords(b) ? [["Grinder", grinder, null] as [string, string | null, string | null]] : []),
   ];
   const shown = rows.filter(([, v]) => v);
-  if (!shown.length) return null;
+  if (!shown.length && !stacked) return null;
   return (
     <section className="card brew-section" aria-label="Brewed with">
       <dl className="rows">
         {shown.map(([k, v, note]) => <div key={k}><dt>{k}</dt><dd>{v}{note && <span className="muted"> · {note}</span>}</dd></div>)}
+        {stacked && <div className="rows-stack"><dt>Filters</dt><dd><FilterStackView filters={stacked} /></dd></div>}
       </dl>
     </section>
   );

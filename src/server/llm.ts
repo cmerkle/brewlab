@@ -123,7 +123,7 @@ const DecaffeinationOut = z.enum(Object.keys(DECAFFEINATION_METHODS) as Decaffei
 
 /** The coffee filters of a brew or recipe draft. "No filter" is its own answer: an empty list only means nothing was said. */
 const UsedFiltersOut = z.array(z.object({ id: z.number().int().nullable().describe("the id of one of the person's filters; null for one they don't have"), name: z.string().max(200),
-  n: z.number().int().min(1).max(9).default(1).describe("how many of it, normally 1"), place: z.enum(FILTER_PLACES).nullable().default(null).describe("espresso, rapid and aeropress only, when stated: bottom = under the coffee, top = on it") })).max(MAX_USED).nullable().default(null)
+  n: z.number().int().min(1).max(9).default(1).describe("how many of it, normally 1 (list them from the bottom of the brewer up)"), place: z.enum(FILTER_PLACES).nullable().default(null).describe("espresso, rapid and aeropress only, when stated: bottom = under the coffee, top = on it") })).max(MAX_USED).nullable().default(null)
   .describe("the coffee filters used, only when stated or taken from a recipe; null when not said (never means none)");
 const NoFilterOut = z.boolean().nullable().default(null).describe("true only when the person says it was made without a coffee filter; else null");
 /** How long a blade grinder ran. */

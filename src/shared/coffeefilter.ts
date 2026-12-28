@@ -54,14 +54,15 @@ const nameKey = (name: string) => name.trim().toLowerCase();
 /** The words for a brew without one can't be a filter's own name: the two would be counted as one. */
 export const isNoFilter = (name: string) => nameKey(name) === nameKey(NO_FILTER);
 /**
- * The same filter in the same place twice is one line with a count: the same one of yours (by id, never by name: two can share one), or the
+ * Listed from the bottom of the brewer up: what's under the coffee, then what's on top (the filter stack; owner's choice 2026-12-27).
+ * The same filter twice in a row is one line with a count (anywhere in the list where a place isn't asked): the same one of yours (by id, never by name: two can share one), or the
  * same name when neither is linked. "No filter" is an answer, not a filter's name.
  */
 export function tidyFilters(list: readonly UsedFilter[]): UsedFilter[] {
   const out: UsedFilter[] = [];
-  for (const f of list) {
+  for (const f of [...list.filter((x) => x.place !== "top"), ...list.filter((x) => x.place === "top")]) {
     if (!f.name.trim() || isNoFilter(f.name)) continue;
-    const id = f.id ?? null, same = out.find((x) => (id != null ? x.id === id : x.id == null && nameKey(x.name) === nameKey(f.name)) && x.place === (f.place ?? null));
+    const id = f.id ?? null, same = (f.place ? out.slice(-1) : out).find((x) => (id != null ? x.id === id : x.id == null && nameKey(x.name) === nameKey(f.name)) && x.place === (f.place ?? null));
     if (same) same.n = Math.min(9, same.n + f.n); else out.push({ id: f.id ?? null, name: f.name.trim(), n: Math.max(1, Math.min(9, Math.round(f.n) || 1)), place: f.place ?? null });
   }
   return out.slice(0, MAX_USED);
@@ -84,10 +85,12 @@ export const filtersWords = (raw: unknown): string | null => {
   const l = readFilters(raw);
   return l && (l.map((f) => `${f.n > 1 ? `${f.n} × ` : ""}${f.name}${f.place === "top" ? " (top)" : ""}`).join(", ") || NO_FILTER);
 };
-/** Equal for the same filters in any order; null when not recorded. By name: a rename reaches every brew, and a deleted filter keeps its name. */
+/** Equal for the same filters in the same stack (in any order where a place isn't asked); null when not recorded. By name: a rename reaches every brew, and a deleted filter keeps its name. */
 export const filtersKey = (raw: unknown): string | null => {
   const l = readFilters(raw);
-  return l && JSON.stringify(l.map((f) => `${nameKey(f.name)}|${f.n}|${f.place === "top" ? "top" : ""}`).sort());
+  if (!l) return null;
+  const keys = l.map((f) => `${nameKey(f.name)}|${f.n}|${f.place === "top" ? "top" : ""}`);
+  return JSON.stringify(l.some((f) => f.place) ? keys : keys.sort());
 };
 /** Whether two brews used the same filters as far as both say: one that isn't recorded counts as the same, so earlier brews stay comparable. */
 export const sameFilters = (a: unknown, b: unknown): boolean => {

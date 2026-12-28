@@ -1,15 +1,15 @@
 // The coffee filter field: one component in the recipe editor, Brew setup, Save to Brew Log and Log a brew / Edit brew.
 import { useState } from "react";
 import type { CoffeeFilter } from "../api";
-import { isLow, leftWords, asksPlace, placeFor, filterField, filterFitsBrewer, filtersKey, filtersWords, MAX_USED, startFilters, tidyFilters, type FiltersUsed, type FilterPlace, type FilterStart, type UsedFilter } from "../../shared/coffeefilter";
+import { isLow, leftWords, asksPlace, placeFor, filterField, filterFitsBrewer, filtersKey, filtersWords, MAX_USED, startFilters, tidyFilters, type FiltersUsed, type FilterStart, type UsedFilter } from "../../shared/coffeefilter";
 import type { Method } from "../../shared/grind";
 import { Field, useData } from "../ui";
+import { FilterStack } from "./FilterStack";
 import { useBrewVocab } from "./Advice";
 import { FilterEditor, FilterLibrary } from "./Filters";
 
 const NEW = "new", NONE = "none", KEPT = "kept";
 const ORDER = ["First filter", "Second filter", "Third filter"];
-const PLACES: [FilterPlace, string][] = [["bottom", "Under the coffee"], ["top", "On top"]];
 
 /** What a brew starts with (`startFilters`, over your own brews), for a brewer and grind category; `ready` once everything it goes by has loaded. */
 export function useFilterStart(plan: FiltersUsed | undefined, brewerId: string | null, method: Method | null, planMethod?: Method | null): FilterStart & { ready: boolean } {
@@ -57,21 +57,27 @@ export function FilterSelect({ id, value, onChange, brewerId, method, note, when
   const save = (l: UsedFilter[]) => onChange(l.length ? tidyFilters(l) : null);
   // The row turns into a block (or back), so what had the focus may be gone.
   const refocus = (box: string) => requestAnimationFrame(() => { if (!document.activeElement || document.activeElement === document.body) document.getElementById(box)?.focus(); });
-  const put = (i: number, f: UsedFilter) => { setExtra(false); save(i < lines.length ? lines.map((x, j) => (j === i ? f : x)) : [...lines, f]); };
+  const put = (i: number, f: UsedFilter) => { setExtra(false); 
+    if (i < lines.length) return save(lines.map((x, j) => (j === i ? f : x)));
+    // A new one goes right under the coffee.
+    save([...lines.filter((x) => x.place !== "top"), f, ...lines.filter((x) => x.place === "top")]);
+  };
   function picked(i: number, f: CoffeeFilter) { put(i, { id: f.id, name: f.name, n: 1, place: placeFor(method, vocab, lines[i]?.place) }); }
   const drop = (i: number) => { if (i >= lines.length) setExtra(false); else save(lines.filter((_, j) => j !== i)); refocus(id); };
   const fits = filters.filter((f) => brewer && filterFitsBrewer(f.fits, brewer, method) === true), rest = filters.filter((f) => !fits.includes(f));
   const options = (l: CoffeeFilter[]) => l.map((f) => <option key={f.id} value={f.id}>{f.name}</option>);
   const rows = Math.max(1, lines.length + (extra ? 1 : 0));
   const more = lines.length > 0 && !extra && lines.length < MAX_USED;
-  // One filter with nothing to say about where it goes is a plain row; else each filter is a block: its name, × and where it goes under it.
-  const list = rows > 1 || (place && lines.length > 0);
+  // One filter with nothing to say about where it goes is a plain row; more are a list; where they go over or under the coffee, a stack.
+  const list = rows > 1;
   const hint = note ? <span data-testid={`${id}-note`}>{note}</span> : null;
   const addMore = more && <button type="button" className="small-btn" aria-label="Add another filter" data-testid={`${id}-more`} onClick={() => setExtra(true)}>+ Add another</button>;
+  const choose = <>{fits.length > 0 && rest.length > 0 ? <><optgroup label={`Fits ${brewer!.name}`}>{options(fits)}</optgroup><optgroup label="Other filters">{options(rest)}</optgroup></> : options(filters)}
+    <option value={NEW}>Add a filter…</option></>;
   const picker = (i: number) => {
     const line = lines[i], linked = line?.id != null && filters.some((f) => f.id === line.id), first = i === 0;
     return (
-      <select id={first ? id : `${id}-${i + 1}`} aria-label={list ? (rows > 1 ? ORDER[i] : "Filter") : undefined} value={linked ? line!.id! : line ? KEPT : first && value != null ? NONE : ""} onChange={(e) => {
+      <select id={first ? id : `${id}-${i + 1}`} aria-label={list || place ? (rows > 1 ? ORDER[i] : "Filter") : undefined} value={linked ? line!.id! : line ? KEPT : first && value != null ? NONE : ""} onChange={(e) => {
         const v = e.target.value;
         if (v === NEW) return setAdding({ line: i, own: false });
         if (v === "") return first ? (setExtra(false), setOpened(true), onChange(null)) : undefined;
@@ -82,27 +88,44 @@ export function FilterSelect({ id, value, onChange, brewerId, method, note, when
         <option value="">{first ? "Not set" : "Choose a filter…"}</option>
         {first && <option value={NONE}>No filter</option>}
         {line && !linked && <option value={KEPT}>{line.name} (not in your filters)</option>}
-        {fits.length > 0 && rest.length > 0 ? <><optgroup label={`Fits ${brewer!.name}`}>{options(fits)}</optgroup><optgroup label="Other filters">{options(rest)}</optgroup></> : options(filters)}
-        <option value={NEW}>Add a filter…</option>
+        {choose}
       </select>
     );
   };
+  if (place && lines.length > 0) {
+    return (
+      <>
+        <div className="group">
+          <div className="field stack-field" role="group" aria-labelledby={`${id}-label`}>
+            <span className="label" id={`${id}-label`}>{lines.length > 1 ? "Filters" : "Filter"}</span>
+            <FilterStack id={id} lines={lines} onChange={save} onRemove={drop} name={(i) => <><span aria-hidden="true">{lines[i].name}</span>{picker(i)}</>} />
+            {hint && <div className="hint">{hint}</div>}
+            {lines.length < MAX_USED && <span className="small-btn stack-add">+ Add filter
+              <select aria-label="Add another filter" data-testid={`${id}-more`} value="" onChange={(e) => {
+                if (e.target.value === NEW) return setAdding({ line: lines.length, own: false });
+                const f = filters.find((x) => x.id === Number(e.target.value));
+                if (f) picked(lines.length, f);
+              }}><option value="" disabled>Choose a filter…</option>{choose}</select>
+            </span>}
+          </div>
+        </div>
+        {add}
+      </>
+    );
+  }
   return (
     <>
       <div className="group">
         {!list ? <Field label="Filter" htmlFor={id} hint={hint ?? undefined}>
           {picker(0)}
         </Field> : <div className="field list-fields filter-list" role="group" aria-labelledby={`${id}-label`}>
-          <span className="label" id={`${id}-label`}>{rows > 1 ? "Filters" : "Filter"}</span>
+          <span className="label" id={`${id}-label`}>Filters</span>
           {Array.from({ length: rows }, (_, i) => {
             const line = lines[i];
             return (
               <div className="list-line fit-line" key={i}>
                 {picker(i)}
-                <button type="button" className="row-x" aria-label={`Remove ${rows > 1 ? ORDER[i].toLowerCase() : "filter"}`} onClick={() => drop(i)}>×</button>
-                {place && line && <div className="seg big" role="group" aria-label={`Where ${line.name} is`} id={`${id}-${i + 1}-place`}>
-                  {PLACES.map(([p, label]) => <button key={p} type="button" className={line.place === p ? "on" : ""} aria-pressed={line.place === p} onClick={() => put(i, { ...line, place: p })}>{label}</button>)}
-                </div>}
+                <button type="button" className="row-x" aria-label={`Remove ${ORDER[i].toLowerCase()}`} onClick={() => drop(i)}>×</button>
               </div>
             );
           })}

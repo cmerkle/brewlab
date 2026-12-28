@@ -36,6 +36,10 @@
   /* Corners: the only sizes (4px or less for ticks, bars and marks). tests/style.test.mjs holds this file to these. */
   --gap-lines: 4px; --gap-parts: 12px; --gap-cards: 12px; /* lines that belong together; parts of a card; card to card */
   --radius-small: 6px; --radius-control: 10px; --radius: 14px; --card-radius: 22px; --radius-pill: 999px;
+  /* The filter stack's drawings: what the things are made of, the same in both modes. */
+  --bed: #6b4226; --bed-dark: #3f2413; --bed-top: #7d5030; --bed-light: #a87648;
+  --paper-white: #f6f3ec; --paper-white-edge: #cfc9bd; --paper-natural: #d3ae7c; --paper-natural-edge: #a5804f;
+  --steel: #d5dae0; --steel-edge: #848c96; --steel-hole: #59616b; --cloth: #e8dcc6; --cloth-edge: #b7a688;
   --rating: #d4a017; /* stars */
   /* Charts (Insights): one hue, validated on the card surface — chroma, lightness band, ≥ 3:1. */
   --chart-1: #a85a22;
@@ -1093,6 +1097,48 @@ ul.lib-list li.sizes { flex-direction: column; align-items: stretch; gap: 0; }
 /* The add button starts where the boxes above it do, with the same room below it. */
 .list-fields > .small-btn, .filter-more > .small-btn { align-self: flex-start; flex: none; min-height: 40px; }
 div.group > .list-fields > .small-btn, div.group > .filter-more > .small-btn { margin-left: calc(var(--box-inset) - 16px); margin-right: auto; }
+/* The filter stack (FilterStack.tsx): the brewer from the side, in a glass chamber behind the drawings. */
+div.group > .field.stack-field { flex-direction: column; align-items: stretch; gap: 8px; padding-block: 12px; }
+.stack-field > .label { font-size: var(--fs-body); font-weight: 400; color: var(--text); }
+.filter-stack { --chamber: 18px; position: relative; list-style: none; margin: 0; padding: 8px 0; }
+.filter-stack::before { content: ""; position: absolute; inset-block: 0; left: var(--chamber); width: 88px; border-radius: var(--radius); border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--text) 9%, transparent), color-mix(in srgb, var(--text) 2%, transparent) 30%, color-mix(in srgb, var(--text) 3%, transparent) 70%, color-mix(in srgb, var(--text) 8%, transparent)); }
+.stack-row { position: relative; display: flex; align-items: center; gap: 12px; min-height: 48px; }
+.is-dragging .stack-row:not(.is-lifted) { transition: transform .2s cubic-bezier(.2, .9, .25, 1); }
+.stack-handle { flex: none; display: flex; align-items: center; gap: 0; width: calc(var(--chamber) + 88px); min-height: 48px; padding: 0 6px 0 0; border: 0; border-radius: var(--radius); background: none; justify-content: space-between; }
+span.stack-handle { justify-content: flex-end; }
+button.stack-handle { cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+button.stack-handle:hover, button.stack-handle:active { background: none; opacity: 1; transform: none; }
+.stack-grip { flex: none; fill: var(--muted); }
+.stack-art { display: block; flex: none; overflow: visible; transition: transform .18s ease, filter .18s ease; }
+.is-bed .stack-art { margin-block: -2px; }
+.stack-row.is-lifted { z-index: 2; }
+.stack-row.is-lifted::before { content: ""; position: absolute; z-index: -1; inset: 0 -8px 0 calc(var(--chamber) + 92px); border-radius: var(--radius); background: var(--surface-2); }
+.is-lifted .stack-handle { cursor: grabbing; }
+.is-lifted .stack-art { transform: scale(1.1); filter: drop-shadow(0 8px 8px rgba(0, 0, 0, .4)); }
+.is-lifted .stack-grip { fill: var(--accent-text); }
+.stack-name { flex: 1; min-width: 0; line-height: 1.25; overflow-wrap: anywhere; }
+/* The name is its picker: the select lies over it, so a long one can take two lines. */
+.stack-row:not(.is-bed) > div.stack-name { position: relative; display: flex; align-items: center; min-height: 44px; padding-right: 22px; background: var(--chevron) no-repeat right 2px center; border-radius: var(--radius-control); }
+.grouped .stack-name > select, .stack-add > select { position: absolute; inset: 0; width: 100%; height: 100%; min-width: 0; max-width: none; margin: 0; padding: 0; opacity: 0; cursor: pointer; }
+.stack-name:has(> select:focus-visible), .stack-add:has(> select:focus-visible) { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.stack-row > .row-x { margin-right: -8px; }
+.stack-add { position: relative; display: inline-flex; align-items: center; align-self: flex-start; min-height: 40px; margin-left: calc(var(--box-inset) - 16px); border-radius: var(--radius-pill); background: var(--fill); color: var(--text); font-weight: 600; }
+.filter-stack.is-still { --chamber: 0px; }
+.is-still .stack-row { min-height: 40px; }
+.is-still .stack-art { margin-left: 6px; }
+dl.rows > .rows-stack { display: block; }
+dl.rows > .rows-stack dd { text-align: left; margin-top: 10px; }
+.art-face { stop-color: var(--face); } .art-shade { stop-color: var(--edge); }
+.art-top { fill: var(--face); stroke: var(--edge); stroke-width: .75; } .art-crimp { fill: none; stroke: var(--edge); stroke-width: 1; stroke-dasharray: 1.5 2; opacity: .7; }
+.art-mark { fill: var(--steel-hole); } .art-weave { stroke: var(--edge); stroke-width: .5; fill: none; }
+.art-light { fill: none; stroke: #ffffff; stroke-width: .8; opacity: .55; }
+.stack-art { --face: var(--paper-white); --edge: var(--paper-white-edge); }
+.stack-art.is-natural { --face: var(--paper-natural); --edge: var(--paper-natural-edge); }
+.stack-art.is-metal, .stack-art.is-other { --face: var(--steel); --edge: var(--steel-edge); }
+.stack-art.is-cloth { --face: var(--cloth); --edge: var(--cloth-edge); }
+.bed-face { stop-color: var(--bed); } .bed-shade { stop-color: var(--bed-dark); } .bed-top { fill: var(--bed-top); } .bed-light { fill: var(--bed-light); opacity: .75; } .bed-dark { fill: var(--bed-dark); opacity: .8; }
+@media (prefers-reduced-motion: reduce) { .stack-row, .stack-art { transition: none !important; } }
 div.group > .field.filter-more { padding-block: var(--box-inset); }
 div.group > .list-fields:has(> .small-btn:last-child) { padding-bottom: 12px; }
 div.group > .field:has(> textarea), div.group > .tag-field { flex-direction: column; align-items: stretch; padding-bottom: var(--box-inset); }
