@@ -317,7 +317,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
       run: (a) => {
         const g: any = gearRows.find((x: any) => x.id === a.id);
         if (!g) return { label: "gear", result: { error: "No gear with that id is visible to this person." } };
-        const { ownerId, createdAt, updatedAt, builtin, catalogVersion, espressoCapable, ...rest } = g;
+        const { ownerId, createdAt, updatedAt, builtin, catalogVersion, espressoCapable, photo, ...rest } = g;
         return { label: `gear: ${g.name}`, result: { ...rest, ...(g.type === "brewer" ? { takesFilters: g.filterFits?.map((x: any) => ({ shape: shapeLabel(x.fit), ...(x.methods?.length ? { onlyFor: x.methods } : {}) })) ?? null,
           yourFiltersThatFit: filters().filter((f) => filterFitsBrewer(f.fits, g) === true).map((f) => ({ id: f.id, name: f.name })) } : {}) } };
       },

@@ -7,9 +7,11 @@ import { LibraryRecipes, brewerOffer, type BrewerOffer } from "../Setup";
 import { useEffect, useRef, useState } from "react";
 import { CATEGORY_LABELS, GearLibraryBrowser, type LibGear, type GearTab } from "../GearLibrary";
 import { api, type Gear as GearT, type RangeInfo } from "../api";
-import { AutoTextarea, Switch, useTabRow, ListFields, copyText, useData, ListTextInput, useUsedValues, asSuggestions, Field, FullScreen, ErrorBox, NumInput, fireAction, useAction, getPref, setPref, Info, Menu, useInfo, useDiscardGuard } from "../ui";
+import { useDemo, AutoTextarea, Switch, useTabRow, ListFields, copyText, useData, ListTextInput, useUsedValues, asSuggestions, Field, FullScreen, ErrorBox, NumInput, fireAction, useAction, getPref, setPref, Info, Menu, useInfo, useDiscardGuard } from "../ui";
 import { FiltersTab, FitFields, useFilterCatalog } from "./Filters";
 import { GearCard } from "./GearCard";
+import { Photo } from "./BrewPhotos";
+import { ImagePicker } from "./ImagePicker";
 import type { FilterFit } from "../../shared/coffeefilter";
 import { settingCount, tooFewSettings, METHODS, METHOD_LABELS, CATEGORY_METHOD, AUTOMATIC_KINDS, validateRanges, type Method, type GrindRanges } from "../../shared/grind";
 import { estimateRanges, estimateNoteFor, type EstimateRules } from "../../shared/estimate";
@@ -118,7 +120,7 @@ export function Gear({ arg }: { arg: string }) {
             {loaded && items.length === 0 && <div className="card"><p>No {t.label.toLowerCase()} yet.</p>
               <div className="row wrap"><button className="primary" onClick={() => setPicking(true)}>Add from the library</button></div></div>}
             <div className="cards gear-cards">
-              {items.map((g) => <GearCard key={g.id} gear={g} onEdit={() => setEditing(g)} />)}
+              {items.map((g) => <GearCard key={g.id} gear={g} photos={items.some((x) => x.photo)} onEdit={() => setEditing(g)} />)}
             </div>
           </section>
         );
@@ -173,6 +175,7 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
     secondaryEnabled: Boolean(base?.secondaryLabel),
     direction: base?.direction ?? "coarser-up" as "coarser-up" | "finer-up",
     care: careForm(src?.care),
+    photo: src?.photo ?? null as string | null,
     ...((resume?.f ?? {}) as {}),
     // Edits kept by a version before 0.26 have them as one text with commas.
     ...(typeof resume?.f?.variants === "string" ? { variants: resume.f.variants.split(",").map((s: string) => s.trim()).filter(Boolean) as string[] } : {}),
@@ -180,6 +183,8 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
   // Grinders and brewers are separate (owner, 2026-12-27): one never becomes the other (the server refuses it too). Asked only
   // for something that is neither: an old "Other", or an assistant draft that doesn't say.
   const [askType] = useState(f.type === "other" || src?.type === "other" || (!item && !template && draft != null && !draft.type));
+  const demo = useDemo();
+  const [uploading, setUploading] = useState(false);
   const [spans, setSpans] = useState<Partial<Record<Method, number>>>(() => resume?.spans ?? ({ ...base?.adjustmentSpans }));
   // Brew methods this grinder can do (unticked = can't; its range is dropped on save).
   const [cannot, setCannot] = useState<Method[]>(() => resume?.cannot ?? [...(base?.unsupported ?? [])]);
@@ -303,6 +308,7 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
       variants: f.type === "brewer" || (f.type === "grinder" && (f.variants.some((v: string) => v.trim()) || src?.variants)) ? f.variants.map((s: string) => s.trim()).filter(Boolean) : null,
       defaultMethod: f.type === "brewer" ? f.defaultMethod : null, automatic: f.type === "brewer" ? f.automatic : null, profiles: f.type === "brewer" ? f.profiles : null, grindRanges,
       category: f.category || null,
+      ...(f.photo !== (src?.photo ?? null) ? { photo: f.photo } : {}),
       // Unchanged: left as it is (library gear keeps following the library's id until you set one).
       ...(f.type === "brewer" && JSON.stringify(f.filterFits) !== JSON.stringify(src?.filterFits ?? []) ? { filterFits: f.filterFits.filter((x: FilterFit) => x.fit) } : {}),
       ...(f.coffeejsonId.trim() !== (src?.coffeejsonId ?? "") ? { coffeejsonId: f.coffeejsonId.trim().toLowerCase() } : {}),
@@ -347,7 +353,7 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
 
   return (
     <FullScreen title={item ? `Edit ${item.name}` : template ? `Add ${template.name}` : draft && askType ? "Add gear" : `Add a ${f.type}`} onClose={close}
-      footer={<div className="row">{item && <button className="danger" onClick={remove}>Delete</button>}<button onClick={close}>Cancel</button><button className="primary grow" disabled={saving} onClick={save}>Save</button></div>}>
+      footer={<div className="row">{item && <button className="danger" onClick={remove}>Delete</button>}<button onClick={close}>Cancel</button><button className="primary grow" disabled={saving || uploading} onClick={save}>{uploading ? "Adding photo…" : "Save"}</button></div>}>
       <div className="stack form grouped">
         {/* A library entry opened from an assistant draft (it has the draft's props) says so too; its specs and ranges are
             the library's, not the model's. */}
@@ -375,6 +381,16 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
         {blade && <p className="hint" data-testid="ge-blade">It has no dial, so your recipes and brews get a grind size and, if you time it, a grind time.</p>}
         <Field label="Brand" htmlFor="ge-brand"><ListTextInput single id="ge-brand" value={f.brand} suggestions={asSuggestions(used?.brands)} onChange={(v) => set("brand", v)} /></Field>
         </div>
+        {f.photo ? (
+          <div className="photo-row" data-testid="ge-photo-row">
+            <Photo className="bag-photo" src={f.photo} alt={`Photo of ${f.name || "this gear"}`} />
+            <button type="button" className="link danger" onClick={() => set("photo", null)}>Remove photo</button>
+          </div>
+        ) : !demo && <ImagePicker id="ge-photo" label="Photo" disabled={saving || uploading} onProcessing={setUploading} onImage={async (file) => {
+          const form = new FormData();
+          form.append("photo", file);
+          set("photo", (await api.post<{ photo: string }>("/api/gear-photos", form)).photo);
+        }} />}
         {dial && (
           <>
             <div className="group">

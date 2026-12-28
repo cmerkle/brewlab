@@ -643,7 +643,7 @@ function BackupsCard() {
         {withPhotos
           ? <button onClick={exportWithPhotos} disabled={exporting}>{exporting ? "Preparing export…" : "Export all data (JSON)"}</button>
           : <a className="button" href="/api/export" download>Export all data (JSON)</a>}
-        <label className="row small"><input type="checkbox" checked={withPhotos} onChange={(e) => setWithPhotos(e.target.checked)} /> Include bag and brew photos</label>
+        <label className="row small"><input type="checkbox" checked={withPhotos} onChange={(e) => setWithPhotos(e.target.checked)} /> Include photos</label>
       </div>
       <p className="muted small">Snapshots and standard JSON exports only contain records. Copy the whole data volume to keep photos when they are too large for a JSON export.</p>
       {b && (

@@ -1,7 +1,9 @@
 # Changelog
 
-## 0.26.3
+## 0.27.0
 
+- **Photos of your gear.** Add a photo to a grinder or brewer in its editor. It shows on its card in Gear, and large with a tap when the card is open. Like bag
+  photos, it's seen by whoever can see the gear, and kept with *Keep a copy of photos* and in exports with photos (#11).
 - The gear editor shows how many settings a grinder's step, min and max make, and refuses fewer than five.
 
 ## 0.26.2

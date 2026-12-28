@@ -788,6 +788,43 @@ test("photos: a bag's photo only for those who see the bag; a new upload only fo
   await admin("PUT", "/api/settings", { sharing: before });
 });
 
+test("a gear photo: seen by those who see the gear, kept by a save without it, and its file goes with it", async () => {
+  const before = (await admin("GET", "/api/setup")).body.settings.sharing;
+  const png = Buffer.from("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082", "hex");
+  const upload = async (who, data = png) => {
+    const form = new FormData(); form.append("photo", new Blob([data], { type: "image/png" }), "gear.png");
+    const r = await fetch(`${BASE}/api/gear-photos`, { method: "POST", headers: { cookie: who.cookie(), "sec-fetch-site": "same-origin" }, body: form });
+    return { status: r.status, photo: (await r.json()).photo };
+  };
+  const get = (who, p) => fetch(`${BASE}${p}`, { headers: { cookie: who.cookie() } }).then((r) => r.status);
+  assert.equal((await upload(admin, Buffer.from("not a picture"))).status, 400);
+  const { photo } = await upload(admin);
+  assert.match(photo, /^\/uploads\/gear-u1-[0-9a-f]{32}\.png$/);
+  assert.deepEqual([await get(admin, photo), await get(sam, photo)], [200, 404], "only its uploader until gear uses it");
+  const body = { name: "Photo Dripper", type: "brewer", defaultMethod: "pourover" };
+  await admin("PUT", "/api/settings", { sharing: { ...before, gear: false } });
+  const gear = (await admin("POST", "/api/gear", { ...body, photo })).body;
+  assert.equal(gear.photo, photo);
+  assert.equal(await get(sam, photo), 404, "not when gear isn't shared");
+  assert.equal((await sam("POST", "/api/gear", { ...body, name: "Borrowed", photo })).status, 403, "nor by putting it on their own");
+  await admin("PUT", "/api/settings", { sharing: { ...before, gear: true } });
+  assert.equal(await get(sam, photo), 200, "shared gear's photo");
+  assert.equal((await sam("PUT", `/api/gear/${gear.id}`, { ...body, details: "From Sam", photo })).body.photo, photo, "someone else can save the gear as it is");
+  assert.equal((await admin("PUT", `/api/gear/${gear.id}`, body)).body.photo, photo, "an older client's save keeps it");
+  assert.equal((await admin("PUT", `/api/gear/${gear.id}`, { ...body, photo: "/uploads/../brewlab.db" })).status, 400);
+  const next = (await upload(admin)).photo;
+  assert.equal((await admin("PUT", `/api/gear/${gear.id}`, { ...body, photo: next })).body.photo, next);
+  const gone = async (p) => { for (let i = 0; i < 40 && await get(admin, p) !== 404; i++) await new Promise((r) => setTimeout(r, 25)); return await get(admin, p) === 404; };
+  assert.ok(await gone(photo), "a replaced photo's file is removed");
+  assert.equal((await admin("PUT", `/api/gear/${gear.id}`, { ...body, photo: null })).body.photo, null);
+  assert.ok(await gone(next), "a removed one too");
+  const last = (await upload(admin)).photo;
+  await admin("PUT", `/api/gear/${gear.id}`, { ...body, photo: last });
+  await admin("DELETE", `/api/gear/${gear.id}`);
+  assert.ok(await gone(last), "and with the gear");
+  await admin("PUT", "/api/settings", { sharing: before });
+});
+
 test("brew photos follow the brew's visibility and only the brewer attaches them", async () => {
   const before = (await admin("GET", "/api/setup")).body.settings.sharing;
   const users = (await admin("GET", "/api/users")).body;

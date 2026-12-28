@@ -33,7 +33,7 @@ import { canGrind, dialToValue, rangeFor, safeRecommendedDial, snapDial } from "
 import { scaleSteps, validateBrewPlan } from "../shared/brew.js";
 import { publicResearchUrl } from "./imports.js";
 import { imageKind, uidOf } from "./auth.js";
-import { BREW_PHOTO_PATH, MAX_BREW_PHOTOS } from "../shared/brew-photos.js";
+import { BREW_PHOTO_PATH, GEAR_PHOTO_PATH, MAX_BREW_PHOTOS } from "../shared/brew-photos.js";
 import { visibleRow, visibleRows, sharingOf, recipeScope } from "./sharing.js";
 import { getSettings } from "./settings.js";
 import { fmtMoney, priceFromWords, currencyCode, type PriceFrom } from "../shared/money.js";
@@ -239,6 +239,10 @@ export function inventoryRow(db: DB, r0: any, uid?: number) {
 export function mayUsePhoto(db: DB, uid: number, photo: string): boolean {
   const m = /^\/uploads\/([^/\\]+)$/.exec(photo);
   if (!m || m[1] === "." || m[1] === "..") return false;
+  if (GEAR_PHOTO_PATH.test(photo)) { // the same rule for a piece of gear and its photo
+    const gear = db.prepare("SELECT id FROM gear_items WHERE photo=?").all(photo) as { id: string }[];
+    return gear.length ? gear.some((g) => visibleRow(db, uid, "gear", g.id)) : m[1].startsWith(`gear-u${uid}-`);
+  }
   const bags = db.prepare("SELECT id FROM inventory_items WHERE photo=?").all(photo) as { id: number }[];
   if (bags.length) return bags.some((b) => visibleRow(db, uid, "stash", b.id));
   return m[1].startsWith(`bag-u${uid}-`);
@@ -258,7 +262,7 @@ function mayAttachBrewPhotos(uid: number, photos: string[] | undefined, existing
     (BREW_PHOTO_PATH.test(p) && p.startsWith(`/uploads/brew-u${uid}-`) && fs.existsSync(path.join(UPLOAD_DIR, path.basename(p)))));
 }
 
-const photoRefused = "That photo can't be used here: attach a photo you uploaded, or one on a bag you can see.";
+const photoRefused = "That photo can't be used here: attach a photo you uploaded, or one on something you can see.";
 
 /**
  * Brewing from an unopened bag opens it: its opened date becomes the brew's day (not before the roast
@@ -273,23 +277,23 @@ export function openOnBrew(db: DB, bagId: number | null | undefined, brewedAt: s
   db.prepare("UPDATE inventory_items SET openedDate=?, status='open', updatedAt=? WHERE id=?").run(day, nowIso(), bagId);
 }
 
-/** Delete an uploaded photo file unless another bag still references it. */
+/** Delete an uploaded photo file unless another bag or piece of gear still references it. */
 export function removeUpload(db: DB, photo: string) {
-  const still = db.prepare("SELECT 1 FROM inventory_items WHERE photo=?").get(photo);
+  const still = db.prepare("SELECT 1 FROM inventory_items WHERE photo=? UNION ALL SELECT 1 FROM gear_items WHERE photo=?").get(photo, photo);
   if (still) return;
   const file = path.join(UPLOAD_DIR, path.basename(photo));
   fs.rm(file, { force: true }, () => {});
 }
 
-/** Remove orphaned bag and brew photos older than a day. */
+/** Remove orphaned bag, gear and brew photos older than a day. */
 export function sweepUploads(db: DB, maxAgeMs = 24 * 3600 * 1000) {
   if (!fs.existsSync(UPLOAD_DIR)) return 0;
-  const used = new Set((db.prepare("SELECT photo FROM inventory_items WHERE photo IS NOT NULL").all() as { photo: string }[]).map((r) => path.basename(r.photo)));
+  const used = new Set((db.prepare("SELECT photo FROM inventory_items WHERE photo IS NOT NULL UNION SELECT photo FROM gear_items WHERE photo IS NOT NULL").all() as { photo: string }[]).map((r) => path.basename(r.photo)));
   for (const row of db.prepare("SELECT photos FROM brews WHERE photos <> '[]'").all() as { photos: string }[])
     for (const photo of brewPhotos(row.photos)) used.add(path.basename(photo));
   let n = 0;
   for (const f of fs.readdirSync(UPLOAD_DIR)) {
-    if ((!f.startsWith("bag-") && !BREW_PHOTO_PATH.test(`/uploads/${f}`)) || used.has(f)) continue;
+    if ((!f.startsWith("bag-") && !GEAR_PHOTO_PATH.test(`/uploads/${f}`) && !BREW_PHOTO_PATH.test(`/uploads/${f}`)) || used.has(f)) continue;
     const full = path.join(UPLOAD_DIR, f);
     if (Date.now() - fs.statSync(full).mtimeMs > maxAgeMs) {
       fs.rmSync(full, { force: true });
@@ -508,6 +512,7 @@ export function brewRouter(db: DB) {
       const old = was?.grindRanges ? JSON.parse(was.grindRanges) : null;
       for (const k of ["contactDial", "stepless"] as const) if (old && !Object.hasOwn(ranges, k) && Object.hasOwn(old, k)) ranges = { ...ranges, [k]: old[k] };
     }
+    if (g.photo && !(id && visibleRow(db, uidOf(req), "gear", id)?.photo === g.photo) && !mayUsePhoto(db, uidOf(req), g.photo)) return bad(res, photoRefused, 403);
     const t = nowIso();
     const row = {
       name: g.name, type: g.type, brand: g.brand ?? null, details: g.details ?? null, units: blade ? null : g.units ?? null, burrs: blade ? null : g.burrs ?? null,
@@ -522,10 +527,14 @@ export function brewRouter(db: DB) {
       category: g.category ?? null, updatedAt: t,
       rangeInfo: blade ? null : g.type === "grinder" && g.rangeInfo !== undefined ? j(cleanRangeInfo(g.rangeInfo, ranges)) : undefined,
       care: g.care && Object.keys(g.care).length ? j(g.care) : null,
+      photo: g.photo ?? null,
     };
+    let oldPhoto: string | null = null; // what this save may replace
     if (id) {
       const previous = visibleRow(db, uidOf(req), "gear", id);
       if (!previous) return bad(res, "Gear not found", 404);
+      oldPhoto = previous.photo ?? null;
+      if (g.photo === undefined) row.photo = oldPhoto;
       if (previous.type === "grinder" && ((previous.units ?? "") !== (row.units ?? "") || (blade && !isBlade(previous)))) {
         const linked = db.prepare("SELECT 1 FROM recipes WHERE grinderId=? AND grindSetting IS NOT NULL UNION ALL SELECT 1 FROM brews WHERE grinderId=? AND grindSetting IS NOT NULL LIMIT 1").get(id, id);
         let suggested = false;
@@ -539,7 +548,7 @@ export function brewRouter(db: DB) {
       db.prepare(
         `UPDATE gear_items SET name=@name, type=@type, brand=@brand, details=@details, units=@units, burrs=@burrs, espressoCapable=@espressoCapable,
          variants=CASE WHEN @keepVariants THEN variants ELSE @variants END, grindRanges=@grindRanges, defaultMethod=@defaultMethod, automatic=CASE WHEN @keepAutomatic THEN automatic ELSE @automatic END, profiles=CASE WHEN @keepProfiles THEN profiles ELSE @profiles END, coffeejsonId=CASE WHEN @keepCj THEN coffeejsonId ELSE @coffeejsonId END, filterFits=CASE WHEN @keepFits THEN filterFits ELSE @filterFits END, category=COALESCE(@category, category), updatedAt=@updatedAt,
-         care=CASE WHEN @keepCare THEN care ELSE @care END, rangeInfo=CASE WHEN @keepInfo THEN rangeInfo ELSE @rangeInfo END WHERE id=@id`,
+         care=CASE WHEN @keepCare THEN care ELSE @care END, photo=@photo, rangeInfo=CASE WHEN @keepInfo THEN rangeInfo ELSE @rangeInfo END WHERE id=@id`,
       ).run({ ...row, rangeInfo: row.rangeInfo ?? null, keepInfo: row.rangeInfo === undefined && g.type === "grinder" ? 1 : 0, keepAutomatic: g.automatic == null && g.type === "brewer" && previous.type === "brewer" ? 1 : 0, keepProfiles: g.profiles === undefined && g.type === "brewer" ? 1 : 0, keepCj: g.coffeejsonId === undefined ? 1 : 0, keepFits: g.filterFits === undefined && g.type === "brewer" ? 1 : 0, keepCare: g.care === undefined ? 1 : 0,
         // A grinder's version is cleared with []: null or nothing is a client from before grinders had one.
         keepVariants: g.type === "grinder" && previous.type === "grinder" && g.variants == null ? 1 : 0, id });
@@ -553,10 +562,11 @@ export function brewRouter(db: DB) {
       while (db.prepare("SELECT 1 FROM gear_items WHERE id=? UNION ALL SELECT 1 FROM meta WHERE key=?").get(newId, `gear-gone:${newId}`)) newId = `${base}-${n++}`;
       id = newId;
       db.prepare(
-        `INSERT INTO gear_items (id, name, type, brand, details, units, burrs, espressoCapable, variants, grindRanges, rangeInfo, defaultMethod, automatic, profiles, coffeejsonId, filterFits, category, care, builtin, ownerId, createdAt, updatedAt)
-         VALUES (@id, @name, @type, @brand, @details, @units, @burrs, @espressoCapable, @variants, @grindRanges, @rangeInfo, @defaultMethod, @automatic, @profiles, @coffeejsonId, @filterFits, @category, @care, 0, @ownerId, @createdAt, @updatedAt)`,
+        `INSERT INTO gear_items (id, name, type, brand, details, units, burrs, espressoCapable, variants, grindRanges, rangeInfo, defaultMethod, automatic, profiles, coffeejsonId, filterFits, category, care, photo, builtin, ownerId, createdAt, updatedAt)
+         VALUES (@id, @name, @type, @brand, @details, @units, @burrs, @espressoCapable, @variants, @grindRanges, @rangeInfo, @defaultMethod, @automatic, @profiles, @coffeejsonId, @filterFits, @category, @care, @photo, 0, @ownerId, @createdAt, @updatedAt)`,
       ).run({ ...row, rangeInfo: row.rangeInfo ?? null, id, ownerId: uidOf(req), createdAt: t });
     }
+    if (oldPhoto && oldPhoto !== row.photo) removeUpload(db, oldPhoto);
     res.json(gearRow(db.prepare("SELECT * FROM gear_items WHERE id=?").get(id)));
   };
   /* ---------- gear & recipe library (catalog/) ---------- */
@@ -652,6 +662,7 @@ export function brewRouter(db: DB) {
       db.prepare("DELETE FROM gear_items WHERE id=?").run(id);
       db.prepare("INSERT OR IGNORE INTO meta (key, value) VALUES (?, ?)").run(`gear-gone:${id}`, nowIso());
     })();
+    if (g.photo) removeUpload(db, g.photo);
     res.json({ ok: true });
   });
 
@@ -1149,13 +1160,13 @@ export function brewRouter(db: DB) {
   /** The suggestion waiting for your next brew of a recipe (Brew setup's banner), or null. */
   r.get("/recipes/:id/suggestion", (req, res) => res.json(pendingFor(db, uidOf(req), Number(req.params.id))));
 
-  const uploadBrewPhoto = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024, files: 1, parts: 1 } }).single("photo");
-  r.post("/brew-photos", (req, res, next) => {
-    uploadBrewPhoto(req, res, async (err) => {
+  const uploadPhoto = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024, files: 1, parts: 1 } }).single("photo");
+  for (const kind of ["brew", "gear"] as const) r.post(`/${kind}-photos`, (req, res, next) => {
+    uploadPhoto(req, res, async (err) => {
       if (err) return bad(res, err.code === "LIMIT_FILE_SIZE" ? "That photo is over 15 MB." : "Choose one photo to upload.");
       const ext = req.file && imageKind(req.file.buffer);
       if (!ext || !req.file) return bad(res, "Choose a JPEG, PNG, or WebP photo.");
-      const name = `brew-u${uidOf(req)}-${crypto.randomBytes(16).toString("hex")}.${ext}`;
+      const name = `${kind}-u${uidOf(req)}-${crypto.randomBytes(16).toString("hex")}.${ext}`;
       try {
         await fs.promises.mkdir(UPLOAD_DIR, { recursive: true });
         await fs.promises.writeFile(path.join(UPLOAD_DIR, name), req.file.buffer, { flag: "wx" });

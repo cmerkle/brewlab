@@ -425,6 +425,7 @@ function migrate(db: DB) {
   // The same model's id in CoffeeJSON's gear registry, for opening and sharing CoffeeJSON recipes.
   if (!has("gear_items", "coffeejsonId")) db.exec("ALTER TABLE gear_items ADD COLUMN coffeejsonId TEXT");
   // This gear's own care intervals ({ task: { amount, days } }); a task left out follows Settings.
+  if (!has("gear_items", "photo")) db.exec("ALTER TABLE gear_items ADD COLUMN photo TEXT"); // /uploads/gear-u<uid>-…
   if (!has("gear_items", "care")) db.exec("ALTER TABLE gear_items ADD COLUMN care TEXT");
   // The CoffeeJSON element a recipe or bag was opened from ({ raw, base }), sent on again when it's shared.
   if (!has("recipes", "coffeejson")) db.exec("ALTER TABLE recipes ADD COLUMN coffeejson TEXT");

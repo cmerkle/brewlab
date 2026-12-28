@@ -152,6 +152,8 @@ export interface Gear {
   coffeejsonId?: string | null;
   /** This gear's own care: override and added reminders (src/shared/care.ts); null = follows Settings. */
   care?: GearCare | null;
+  /** /uploads/gear-u<uid>-… */
+  photo?: string | null;
   builtin: boolean;
   category: string | null;
   catalogId: string | null;

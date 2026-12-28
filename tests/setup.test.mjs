@@ -460,16 +460,18 @@ test("photo exports restore the bytes and reject photos with no matching row", a
   const bagPhoto = await upload("/api/import/photo?read=0", png);
   assert.equal((await a.call("POST", "/api/brews", { doseG: 20, waterG: 300, photos: [brewPhoto] })).status, 200);
   assert.equal((await a.call("POST", "/api/inventory", { name: "Test Coffee", photo: bagPhoto })).status, 200);
+  const gearPhoto = await upload("/api/gear-photos", png);
+  assert.equal((await a.call("POST", "/api/gear", { name: "Test Dripper", type: "brewer", defaultMethod: "pourover", photo: gearPhoto })).body.photo, gearPhoto);
   assert.equal((await a.call("GET", "/api/export")).body.photos, undefined);
   const exported = (await a.call("GET", "/api/export?photos=1")).body;
-  assert.deepEqual(new Set(exported.photos.map(({ photo }) => photo)), new Set([brewPhoto, bagPhoto]));
+  assert.deepEqual(new Set(exported.photos.map(({ photo }) => photo)), new Set([brewPhoto, bagPhoto, gearPhoto]));
   const { UPLOAD_DIR } = await import("../dist/server/db.js");
-  for (const photo of [brewPhoto, bagPhoto]) fs.unlinkSync(path.join(UPLOAD_DIR, path.basename(photo)));
+  for (const photo of [brewPhoto, bagPhoto, gearPhoto]) fs.unlinkSync(path.join(UPLOAD_DIR, path.basename(photo)));
   const unlinked = { ...exported, brews: [] };
   assert.notEqual((await b.call("POST", "/api/setup/restore", unlinked)).status, 200);
   assert.ok(!fs.existsSync(path.join(UPLOAD_DIR, path.basename(bagPhoto))));
   assert.equal((await b.call("POST", "/api/setup/restore", exported)).status, 200);
-  for (const photo of [brewPhoto, bagPhoto]) {
+  for (const photo of [brewPhoto, bagPhoto, gearPhoto]) {
     const response = await fetch(b.base + photo);
     assert.equal(response.status, 200);
     assert.deepEqual(Buffer.from(await response.arrayBuffer()), photo === brewPhoto ? largePng : png);

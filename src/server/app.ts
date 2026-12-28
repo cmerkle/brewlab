@@ -156,8 +156,8 @@ export function staticApp() {
 
 /**
  * Who may open an uploaded file: a profile picture, anyone signed in (the household sees them); a
- * bag photo, whoever can see that bag (the stash may not be shared); a photo no bag uses yet (just
- * uploaded for a new bag), only the person who uploaded it. Anything else: not found.
+ * bag or gear photo, whoever can see that bag or gear (they may not be shared); a photo nothing uses yet (just
+ * uploaded for a new one), only the person who uploaded it. Anything else: not found.
  */
 function uploadGuard(db: DB) {
   return (req: express.Request, res: express.Response, next: express.NextFunction) => {

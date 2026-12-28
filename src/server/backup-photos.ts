@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { BREW_PHOTO_PATH } from "../shared/brew-photos.js";
+import { BREW_PHOTO_PATH, GEAR_PHOTO_PATH } from "../shared/brew-photos.js";
 import { imageKind } from "./auth.js";
 import { UPLOAD_DIR } from "./db.js";
 
@@ -9,7 +9,7 @@ const MEDIA_LIMIT = 36 * 1024 * 1024;
 const FILE_LIMIT = 15 * 1024 * 1024;
 const BAG_PHOTO = /^\/uploads\/bag-(?:u\d+-)?[a-f0-9]{32}\.(?:jpg|png)$/;
 
-type PhotoRows = { inventory_items?: unknown; brews?: unknown };
+type PhotoRows = { inventory_items?: unknown; gear_items?: unknown; brews?: unknown };
 type EmbeddedPhoto = { photo: string; data: string };
 
 function referencedPhotos(rows: PhotoRows): Set<string> {
@@ -18,6 +18,9 @@ function referencedPhotos(rows: PhotoRows): Set<string> {
   const brews = Array.isArray(rows.brews) ? rows.brews : [];
   for (const bag of bags) {
     if (typeof bag?.photo === "string" && BAG_PHOTO.test(bag.photo)) refs.add(bag.photo);
+  }
+  for (const g of Array.isArray(rows.gear_items) ? rows.gear_items : []) {
+    if (typeof g?.photo === "string" && GEAR_PHOTO_PATH.test(g.photo)) refs.add(g.photo);
   }
   for (const brew of brews) {
     let photos: unknown;
