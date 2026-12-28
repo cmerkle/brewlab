@@ -67,6 +67,7 @@ export function FilterSelect({ id, value, onChange, brewerId, method, note, when
   // One filter with nothing to say about where it goes is a plain row; else each filter is a block: its name, × and where it goes under it.
   const list = rows > 1 || (place && lines.length > 0);
   const hint = note ? <span data-testid={`${id}-note`}>{note}</span> : null;
+  const addMore = more && <button type="button" className="small-btn" aria-label="Add another filter" data-testid={`${id}-more`} onClick={() => setExtra(true)}>+ Add another</button>;
   const picker = (i: number) => {
     const line = lines[i], linked = line?.id != null && filters.some((f) => f.id === line.id), first = i === 0;
     return (
@@ -91,7 +92,6 @@ export function FilterSelect({ id, value, onChange, brewerId, method, note, when
       <div className="group">
         {!list ? <Field label="Filter" htmlFor={id} hint={hint ?? undefined}>
           {picker(0)}
-          {more && <button type="button" className="small-btn filter-more" data-testid={`${id}-more`} onClick={() => setExtra(true)}>+ Add another filter</button>}
         </Field> : <div className="field list-fields filter-list" role="group" aria-labelledby={`${id}-label`}>
           <span className="label" id={`${id}-label`}>{rows > 1 ? "Filters" : "Filter"}</span>
           {Array.from({ length: rows }, (_, i) => {
@@ -107,9 +107,11 @@ export function FilterSelect({ id, value, onChange, brewerId, method, note, when
               </div>
             );
           })}
-          {more && <button type="button" className="small-btn" data-testid={`${id}-more`} onClick={() => setExtra(true)}>+ Add another filter</button>}
           {hint && <div className="hint">{hint}</div>}
+          {addMore}
         </div>}
+        {/* A row of its own, so the filter's name has the whole line. */}
+        {!list && addMore && <div className="field filter-more">{addMore}</div>}
       </div>
       {add}
     </>

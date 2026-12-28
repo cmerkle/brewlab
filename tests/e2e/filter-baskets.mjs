@@ -89,7 +89,7 @@ try {
   await page.getByTestId(`recipe-${v60.id}`).getByTestId("recipe-brew").click();
   await page.locator("#sd-filter").waitFor();
   assert.equal(await picked("#sd-filter"), "Example A");
-  assert.equal(await page.getByTestId("sd-filter-more").innerText(), "+ Add another filter");
+  assert.equal(await page.getByTestId("sd-filter-more").innerText(), "+ Add another");
   await page.getByRole("button", { name: "Ready to brew" }).click();
   await page.getByRole("button", { name: "Start timer" }).click();
   await log(b, 0);
