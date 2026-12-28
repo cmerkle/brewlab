@@ -82,7 +82,13 @@ try {
   await at("ge-step").waitFor();
   ok(await page.getByText("Dial notation").count() === 0 && await at("ge-step").inputValue() === "1/3" && !(await at("ge-stepless").isChecked()), "the Ode's editor: steps of 1/3, no dial notation");
   await at("ge-stepless").scrollIntoViewIfNeeded(); if (shots) await page.screenshot({ path: `${shots}/grind-gear.png` });
+  // A phone's number pad has no "/": 0.33 is a third, exactly.
+  await at("ge-step").fill("0.5"); await at("ge-step").blur(); assert.equal(await at("ge-step").inputValue(), "0.5");
+  await at("ge-step").fill(""); await at("ge-step").pressSequentially("0.33"); assert.equal(await at("ge-step").inputValue(), "0.33");
   await page.getByRole("button", { name: "Save", exact: true }).click(); await at("ge-step").waitFor({ state: "detached" });
+  near((await send("GET", "/gear")).find((g) => g.id === ode.id).grindRanges.step, 1 / 3);
+  await page.getByTestId(`gear-${ode.id}`).getByRole("button", { name: "Edit" }).click(); await at("ge-step").waitFor();
+  ok(await at("ge-step").inputValue() === "1/3", "0.33 typed on the number pad is saved and shown as 1/3");
   assert.deepEqual(errors, []);
   console.log("grind-field OK");
 } finally { if (shots) await page.screenshot({ path: `${shots}/grind-last.png` }).catch(() => {}); await browser.close(); }

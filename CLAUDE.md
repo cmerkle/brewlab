@@ -52,7 +52,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
 - **Entering a grind** is always `GrindInput` (owner's choice 2026-12-27; Brew setup, the log, Log a brew / Edit brew, the recipe editor, the converter):
   − / + move one step (`stepDial`; hold to repeat, ↑/↓ too), typing goes to the nearest step inside the physical min/max (`snapDial`), as you type, so a
   Save straight from the field has it. `grindRanges.stepless` (gear editor *Stepless*, library data; missing = stepped, filled in by
-  `syncGearWithLibrary`, yours kept) keeps what's typed. No step = a plain number. A saved setting between the steps stays until it's changed.
+  `syncGearWithLibrary`, yours kept) keeps what's typed. A field must be typable on a phone's number pad (no "/"): *Step* takes 0.33 as exactly 1/3. No step = a plain number. A saved setting between the steps stays until it's changed.
 - **Dose nudge** (`doseGrindMove`, `settings.doseNudge`): on by default for rapid, pour-over and batch.
   Set a percentage of the starting grind setting per doubling, per grinder and method. Legacy
   percentage coefficients calibrate the automatic values. The starting setting is read on the

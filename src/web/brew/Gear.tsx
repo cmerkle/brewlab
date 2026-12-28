@@ -486,7 +486,7 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
             </Field>
             </div>
             <div className="group"><div className="cols cols-3">
-              <Field label="Step" htmlFor="ge-step" info="One click or mark on the dial. The − and + by a grind setting move by it, and what you type goes to the nearest one."><NumInput id="ge-step" value={f.step} onChange={(n) => set("step", n)} decimals={3} fractions /></Field>
+              <Field label="Step" htmlFor="ge-step" info="One click or mark on the dial. The − and + by a grind setting move by it, and what you type goes to the nearest one. For thirds, type 0.33."><NumInput id="ge-step" value={f.step} onChange={(n) => set("step", n)} decimals={3} fractions /></Field>
               <Field label="Physical min" htmlFor="ge-min"><NumInput id="ge-min" value={f.min} onChange={(n) => set("min", n)} decimals={2} /></Field>
               <Field label="Physical max" htmlFor="ge-max"><NumInput id="ge-max" value={f.max} onChange={(n) => set("max", n)} decimals={2} /></Field>
             </div>
@@ -494,7 +494,7 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
               <Switch id="ge-stepless" checked={f.stepless} onChange={(v) => set("stepless", v)} aria-label="Stepless" />
             </Field>
             <Field label="Burrs touch at" htmlFor="ge-contact" hint={<>The setting where the burrs just touch (often 0 when the dial counts from closed burrs). Brew setup and suggestions size grind moves as a percentage of the distance from here. Empty = not known: 0 is assumed.</>}>
-              <NumInput id="ge-contact" value={f.contactDial} onChange={(n) => set("contactDial", n)} decimals={2} fractions placeholder="not known" />
+              <NumInput id="ge-contact" value={f.contactDial} onChange={(n) => set("contactDial", n)} decimals={2} placeholder="not known" />
             </Field>
             </div>
             <details><summary>Advanced grind adjustments</summary>

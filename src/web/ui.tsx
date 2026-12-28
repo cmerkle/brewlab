@@ -530,7 +530,7 @@ export function NumInput(props: {
   "aria-label"?: string;
   "aria-describedby"?: string;
   className?: string;
-  /** Also accept fractions like "1/3" (kept exact), and show such values that way. */
+  /** Also accept fractions like "1/3" (kept exact), and show such values that way. A phone's number pad has no "/": 0.33 is a third too. */
   fractions?: boolean;
   /** Shown but not typed in (the ratio card's locked field). */
   readOnly?: boolean;
@@ -575,7 +575,7 @@ export function NumInput(props: {
         } else if (t.trim() === "" || t === "." || t === "-") onChange(null);
         else {
           const n = parseFloat(t);
-          if (!Number.isNaN(n)) onChange(n);
+          if (!Number.isNaN(n)) onChange(props.fractions && /^0?\.33+$/.test(t) ? 1 / 3 : props.fractions && /^0?\.6*(66|67)$/.test(t) ? 2 / 3 : n);
         }
       }}
     />
