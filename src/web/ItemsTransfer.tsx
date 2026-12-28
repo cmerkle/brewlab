@@ -110,10 +110,10 @@ function ExportItems({ scope, onClose }: { scope: { kind: ItemKind; id: number |
             </details>
           </div>
         ))}
-        {data.bags.length > 0 && <div className="group">
+        {data.bags.length + data.gear.length > 0 && <div className="group">
           <label className="check">
             <input type="checkbox" checked={personal} onChange={(e) => setPersonal(e.target.checked)} data-testid="items-personal" />
-            <span>Include personal details of bags<span className="muted small block">Dates bought, opened and finished, freezing, price, your rating and notes</span></span></label>
+            <span>Include personal details{data.bags.length > 0 && <span className="muted small block">Bags: dates bought, opened and finished, freezing, price, your rating and notes</span>}{data.gear.length > 0 && <span className="muted small block">Gear: date acquired, price, no longer used</span>}</span></label>
         </div>}
       </div>
     </FullScreen>

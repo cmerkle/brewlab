@@ -9,7 +9,8 @@ export interface CareTask extends CareInterval {
   label: string;
   /** Set in Settings for every piece of gear it fits; the others only count on gear they were added to. */
   global?: boolean;
-  type: "grinder" | "brewer";
+  /** "other" = accessories, which count days only. */
+  type: "grinder" | "brewer" | "other";
   /** Only these kinds of gear (none = every kind of that type). */
   categories?: string[];
   /** What `amount` counts. */
@@ -54,12 +55,12 @@ export interface CareItem {
 export const isOff = (i: CareInterval) => i.amount == null && i.days == null;
 
 /** The kinds of gear a catalog task fits. */
-export const careFits = (gear: { type: string; category?: string | null }, t: CareTask) =>
-  t.type === gear.type && (!t.categories || t.categories.includes(gear.category ?? ""));
+export const careFits = (gear: { type: string; category?: string | null; kind?: string | null }, t: CareTask) =>
+  t.type === gear.type && (!t.categories || t.categories.includes((gear.type === "other" ? gear.kind : gear.category) ?? ""));
 export const careUnit = (type: string): CareTask["unit"] => (type === "grinder" ? "g" : "brews");
 
 /** What this piece of gear is reminded of: the global task that fits it, then the reminders added to it. */
-export function careTasksFor(gear: { type: string; category?: string | null }, own: GearCare | null | undefined, tasks: CareTask[]): CareTask[] {
+export function careTasksFor(gear: { type: string; category?: string | null; kind?: string | null }, own: GearCare | null | undefined, tasks: CareTask[]): CareTask[] {
   const out = tasks.filter((t) => t.global && careFits(gear, t));
   for (const [id, v] of Object.entries(own ?? {})) {
     const t = tasks.find((x) => x.id === id);

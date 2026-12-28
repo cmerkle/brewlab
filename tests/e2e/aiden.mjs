@@ -164,7 +164,7 @@ try {
     await page.getByText("Here you go.").nth(replies).waitFor();
   };
   await ask("New Aiden recipe");
-  ok(/Set up for the Fellow Aiden/.test(await page.getByTestId("assistant-aiden").innerText()), "a recipe draft says it's set up for the Aiden");
+  ok(/for the Fellow Aiden/.test(await page.getByTestId("assistant-aiden").innerText()), "a recipe draft says it's set up for the Aiden");
   await page.getByRole("button", { name: /Review recipe/ }).click();
   await page.getByTestId("aiden-program").waitFor();
   ok(await page.inputValue("#re-ratio") === "16.5" && await page.inputValue("#ap-ss-t1") === "93" && await page.inputValue("#ap-batch-n") === "3", "the editor's own fields have the suggested settings, each pour's temperature and both baskets");

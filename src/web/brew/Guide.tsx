@@ -1,3 +1,4 @@
+import { inUse } from "../../shared/gear";
 import { useEffect, useRef, useState } from "react";
 import { useData, usePref, CardHead } from "../ui";
 import { GrindInput } from "./GrindInput";
@@ -14,7 +15,7 @@ const rangeWords = (low: string, high: string) => {
 };
 
 export function Guide({ onEditGrinder }: { onEditGrinder: (id: string) => void }) {
-  const all = useGrinders(), grinders = useDialGrinders(), blades = all.filter(isBlade);
+  const all = useGrinders(), grinders = useDialGrinders().filter(inUse), blades = all.filter(isBlade);
   const words = useBrewVocab();
   const [view, setView] = usePref<"grinders" | "compare">("guide.view", "grinders");
   return (

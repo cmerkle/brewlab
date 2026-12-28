@@ -114,7 +114,7 @@ const TaskInfo = ({ task }: { task: CareTask }) => {
 type CareMode = "settings" | "own" | "off";
 interface CareEntry { mode: CareMode; amount: number | null; days: number | null; label?: string }
 export type CareForm = Record<string, CareEntry>;
-type Kind = { type: string; category: string };
+type Kind = { type: string; category: string; kind?: string };
 export const careForm = (own: GearCare | null | undefined): CareForm =>
   Object.fromEntries(Object.entries(own ?? {}).map(([id, i]) => [id, { mode: isOff(i) ? "off" : "own", amount: i.amount, days: i.days, ...(i.label ? { label: i.label } : {}) }]));
 /** What the editor saves, or what's missing. */
@@ -132,7 +132,9 @@ export function careFromForm(form: CareForm, gear: Kind, tasks: CareTask[]): { c
   return { care };
 }
 
-function IntervalFields({ id, unit, value, onChange }: { id: string; unit: CareTask["unit"]; value: CareEntry; onChange: (patch: Partial<CareEntry>) => void }) {
+function IntervalFields({ id, unit, value, onChange, daysOnly }: { daysOnly?: boolean; id: string; unit: CareTask["unit"]; value: CareEntry; onChange: (patch: Partial<CareEntry>) => void }) {
+  // An accessory isn't part of a brew, so there's nothing to count but days.
+  if (daysOnly) return <Field label="Every (days)" htmlFor={`${id}-days`}><NumInput id={`${id}-days`} value={value.days} {...CARE_LIMITS.days} decimals={0} onChange={(days) => onChange({ days })} /></Field>;
   return (
     <div className="cols cols-2">
       <Field label={unit === "g" ? "Every (g ground)" : "Every (brews)"} htmlFor={`${id}-amount`}><NumInput id={`${id}-amount`} value={value.amount} {...CARE_LIMITS.amount} decimals={0} placeholder="—" onChange={(amount) => onChange({ amount })} /></Field>
@@ -141,10 +143,10 @@ function IntervalFields({ id, unit, value, onChange }: { id: string; unit: CareT
   );
 }
 
-export function CareFields({ type, category, value, onChange }: Kind & { value: CareForm; onChange: (v: CareForm) => void }) {
+export function CareFields({ type, category, kind, value, onChange }: Kind & { value: CareForm; onChange: (v: CareForm) => void }) {
   const { care, settings } = useData();
   if (!settings.gearCare.enabled) return null;
-  const gear = { type, category }, unit = careUnit(type);
+  const gear = { type, category, kind }, unit = careUnit(type);
   const main = care.tasks.find((t) => t.global && careFits(gear, t));
   const added = Object.entries(value).flatMap(([id, v]) => {
     const t = care.tasks.find((x) => x.id === id);
@@ -181,7 +183,7 @@ export function CareFields({ type, category, value, onChange }: Kind & { value: 
         <div className="group" key={id} role="group" aria-label={t?.label ?? (v.label || "New reminder")} data-testid={`care-edit-${id}`}>
           {t ? <div className="care-added inline-info"><strong>{t.label}</strong><TaskInfo task={t} /></div>
             : <Field label="Reminder" htmlFor={`ge-care-${id}-label`}><input id={`ge-care-${id}-label`} value={v.label ?? ""} maxLength={60} placeholder="Replace the gasket" onChange={(e) => set(id, { label: e.target.value })} /></Field>}
-          <IntervalFields id={`ge-care-${id}`} unit={unit} value={v} onChange={(p) => set(id, { mode: "own", ...p })} />
+          <IntervalFields daysOnly={type === "other"} id={`ge-care-${id}`} unit={unit} value={v} onChange={(p) => set(id, { mode: "own", ...p })} />
           <button type="button" className="link danger small care-remove" aria-label={`Remove reminder: ${t?.label ?? (v.label || "New reminder")}`} onClick={() => remove(id)}>Remove</button>
         </div>
       ))}

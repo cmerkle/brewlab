@@ -413,6 +413,13 @@ export const GearSchema = z.object({
   /** This gear's own care: its interval for the maintenance set in Settings (left out = follow it, both null = off) and added reminders. Omit to keep. */
   care: GearCareOwnSchema.nullable().optional(),
   photo: gearPhoto,
+  /** What an accessory (type "other") is, and its link. These and the next three: omit to keep them. */
+  kind: z.string().trim().max(60, "The type must be at most 60 characters").nullable().optional(),
+  url: linkUrl,
+  acquiredDate: date,
+  price: optNum("price", "Price"),
+  /** The day it stopped being used; null = still used. */
+  retiredDate: date,
 });
 
 export const TastingSchema = z.object({

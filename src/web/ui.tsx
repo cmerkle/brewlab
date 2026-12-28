@@ -726,7 +726,8 @@ export function WaterInput({
 
 const CUSTOM_CHOICE = "__custom";
 /** A vocabulary choice with an editable custom value. */
-export function ChoiceField({ id, label, value, options, onChange }: { id: string; label: string; value: string; options: string[]; onChange: (v: string) => void }) {
+export function ChoiceField({ id, label, value, options, onChange, groupOf }: { id: string; label: string; value: string; options: string[]; onChange: (v: string) => void; /** Options under a heading of the list. */ groupOf?: (option: string) => string | undefined }) {
+  const groups = [...new Set(options.map((o) => groupOf?.(o)))].filter((g): g is string => g != null);
   const known = options.find((o) => o.toLowerCase() === value.trim().toLowerCase());
   const [custom, setCustom] = useState(Boolean(value.trim()) && !known);
   useEffect(() => { if (value.trim() && !known && options.length) setCustom(true); }, [value, known, options.length]);
@@ -736,7 +737,8 @@ export function ChoiceField({ id, label, value, options, onChange }: { id: strin
       else { setCustom(false); onChange(e.target.value); }
     }}>
       <option value="">Not set</option>
-      {options.map((o) => <option key={o} value={o}>{o}</option>)}
+      {options.filter((o) => !groupOf?.(o)).map((o) => <option key={o} value={o}>{o}</option>)}
+      {groups.map((g) => <optgroup key={g} label={g}>{options.filter((o) => groupOf!(o) === g).map((o) => <option key={o} value={o}>{o}</option>)}</optgroup>)}
       <option value={CUSTOM_CHOICE}>Custom…</option>
     </select>
     {custom && <input id={`${id}-custom`} aria-label={`${label} (your own)`} value={value} onChange={(e) => onChange(e.target.value)} placeholder={`Your own ${label.toLowerCase()}`} />}

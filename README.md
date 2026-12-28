@@ -112,6 +112,12 @@ Missing gear, or have a source for a grind range? Add it to your own Brewlab, th
 
 Brewlab decodes the CoffeeJSON payload embedded in a link on your server. Details in [docs/COFFEEJSON.md](docs/COFFEEJSON.md).
 
+## Accessories
+
+**Gear → Accessories** keeps the rest of your setup: kettle, scale, server, storage, puck prep tools, or any type you name. Each has a photo, brand, link, notes and care reminders. They're a record only, not part of recipes or brews.
+
+Grinders, brewers and accessories can also have the date you got them, what they cost, and **No longer used**, which folds them away and stops offering them for new recipes and brews. Insights shows what your gear cost and what you've spent on coffee, gear or both.
+
 ## Coffee filters
 
 **Gear → Filters** keeps the papers, cloths, metal filters and puck screens you brew with. Add them from a library, each with its product page, or enter your own.

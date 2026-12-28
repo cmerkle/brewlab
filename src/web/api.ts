@@ -156,6 +156,13 @@ export interface Gear {
   care?: GearCare | null;
   /** /uploads/gear-u<uid>-… */
   photo?: string | null;
+  /** An accessory's type and link (src/shared/gear.ts). */
+  kind?: string | null;
+  url?: string | null;
+  acquiredDate?: string | null;
+  price?: number | null;
+  /** The day it stopped being used: not offered for new brews and recipes. */
+  retiredDate?: string | null;
   builtin: boolean;
   category: string | null;
   catalogId: string | null;

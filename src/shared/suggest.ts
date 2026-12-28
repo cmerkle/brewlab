@@ -8,6 +8,7 @@ import { aidenRatioTrial } from "./aidenfit.js";
 import { basketOf, pulsesLogged } from "./aiden.js";
 import type { AidenWater } from "./aidenwater.js";
 import type { FiltersUsed } from "./coffeefilter.js";
+import type { AccessoryKind } from "./gear.js";
 import type { DrinkWord, MilkWord } from "./drinks.js";
 import { againstTarget, targetWords } from "./target.js";
 import { dialToValue, moveGrind, trialGrindMove, type GrinderLike, type Method } from "./grind.js";
@@ -36,6 +37,8 @@ export interface BrewVocab {
   sliders: SliderDef[];
   /** Milk drinks (src/shared/drinks.ts). */
   drinkMethods?: Method[];
+  /** Types of accessory in Gear. */
+  accessories?: AccessoryKind[];
   methodDrinks?: Partial<Record<Method, string>>;
   /** Where the coffee filter field asks for a place, isn't shown, or waits behind a button (src/shared/coffeefilter.ts). */
   filterPlaceMethods?: Method[];

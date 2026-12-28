@@ -426,6 +426,8 @@ function migrate(db: DB) {
   if (!has("gear_items", "coffeejsonId")) db.exec("ALTER TABLE gear_items ADD COLUMN coffeejsonId TEXT");
   // This gear's own care intervals ({ task: { amount, days } }); a task left out follows Settings.
   if (!has("gear_items", "photo")) db.exec("ALTER TABLE gear_items ADD COLUMN photo TEXT"); // /uploads/gear-u<uid>-…
+  // An accessory's kind and link; when any gear was bought, for how much and when it stopped being used (src/shared/gear.ts).
+  if (!has("gear_items", "kind")) db.exec("ALTER TABLE gear_items ADD COLUMN kind TEXT; ALTER TABLE gear_items ADD COLUMN url TEXT; ALTER TABLE gear_items ADD COLUMN acquiredDate TEXT; ALTER TABLE gear_items ADD COLUMN price REAL; ALTER TABLE gear_items ADD COLUMN retiredDate TEXT");
   if (!has("gear_items", "care")) db.exec("ALTER TABLE gear_items ADD COLUMN care TEXT");
   // The CoffeeJSON element a recipe or bag was opened from ({ raw, base }), sent on again when it's shared.
   if (!has("recipes", "coffeejson")) db.exec("ALTER TABLE recipes ADD COLUMN coffeejson TEXT");

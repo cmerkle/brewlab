@@ -195,7 +195,7 @@ function GearStep({ kind }: { kind: "brewer" | "grinder" }) {
       await load();
     });
   };
-  const yours = gear.filter((g) => (kind === "grinder" ? g.type === "grinder" : g.type !== "grinder"));
+  const yours = gear.filter((g) => (g.type === kind));
 
   return (
     <>

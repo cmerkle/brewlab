@@ -368,6 +368,15 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   The viewer follows the photo (brew + file), not its place in the list, and reopens after a reload (`useKeepForReload("photo")`, owner's
   choice 2026-12-21); short landscape puts the photo beside its caption.
   `tests/e2e/photo-library.mjs`.
+- **Accessories** (`src/shared/gear.ts`, `Accessories.tsx`, `GearOwned.tsx`; owner's choices 2026-12-28): `gear_items` of `type = "other"` with a `kind` (types are data: `accessories` in
+  catalog/brew-vocab.json, matched by alias on save, else your own text; `group` = one heading for several), `url` and notes (`details`). A record only: never in recipes, brews or their
+  charts, no library, no rating. Care counts days only. An old "Other" item without a kind can still be made a grinder or brewer; one with a kind can't change type. Grinders, brewers and
+  accessories (not filters) have `acquiredDate`, `price` (household currency) and `retiredDate`: a PUT without them keeps them, items files carry them only with personal details.
+  Retired gear (`inUse`) is folded away in Gear, has no care reminders and isn't offered for anything new (`offered(list, …picked)` keeps the one already picked); a new gear picker uses it.
+  Insights: `gearCost` (Setup: gear in use, any period) and `gearSpendEvents` (Overview's spending chart: Coffee / Gear / both, retired included, by date acquired); without a price or date =
+  left out and counted. The assistant sees and drafts all of it (`accessoryKinds` in the snapshot); a price it looked up needs `priceSource`, a page the search returned, else it's dropped, and the draft says
+  it isn't what was paid. *Apply all* (Assistant.tsx `applicable`) saves every change Apply would, one per item. What a reply offers is a list under its bubble
+  (`.assistant-offers`, owner's choice 2026-12-28): a row each with short Review / Apply / Confirm buttons whose `aria-label` says the rest; one filled button per row, or only *Apply all* when it shows. `tests/accessories.test.mjs`, `tests/e2e/accessories.mjs`.
 - **Milk drinks** (`src/shared/drinks.ts`, `DrinkFields` in Drink.tsx; owner-approved scope 2026-12-21: drink + milk amount + milk type, no
   steaming timer, foam scales or latte-art scores): recipes and brews have `drink`, `milkG`, `milkType` (text). The words are data
   (`catalog/brew-vocab.json` `drinks` (label, aliases, `milk`, a typical `milkG` shown only as a hint, never filled in), `milkTypes`,

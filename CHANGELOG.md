@@ -4,6 +4,12 @@
 
 - **Photos of your gear.** Add a photo to a grinder, brewer or filter in its editor. It shows on its card in Gear, and large with a tap when the card is open. Like bag
   photos, it's seen by whoever can see the gear, and kept with *Keep a copy of photos* and in exports with photos (#11).
+- **Accessories.** A new tab in Gear for your kettle, scale, server, storage and puck prep tools, or any type of your own: photo, brand, link, notes and care reminders
+  (a kettle can remind you to descale it) (#12).
+- **Date acquired, price and No longer used** for grinders, brewers and accessories. What you no longer use is folded away in Gear and isn't offered for new recipes and brews;
+  the ones that have it keep it. Exports leave these out unless you include personal details.
+- **What your gear cost** in Insights → Setup, by type. Overview's spending chart can show coffee, gear or both.
+- The assistant sees all of your gear and can add or change any of it. With web search on, ask it to look up prices for everything you own; *Apply all* saves several changes at once.
 - Text fields are the same height with the same corners everywhere, and a photo in an editor is taken off with a × in its corner.
 - The gear editor shows how many settings a grinder's step, min and max make, and refuses fewer than five.
 

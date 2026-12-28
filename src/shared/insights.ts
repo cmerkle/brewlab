@@ -440,6 +440,20 @@ export function spendEvents<T extends InsightBag>(bags: T[]) {
   return { events: ok.map((b) => ({ date: brewDate(b.purchaseDate!), value: b.price!, item: b })), skipped: bags.length - ok.length };
 }
 
+type OwnedGear = { price?: number | null; acquiredDate?: string | null; retiredDate?: string | null };
+/** Gear prices on the day it was acquired, also what's no longer used: the money was spent (without both: left out, and counted). */
+export function gearSpendEvents<T extends OwnedGear>(gear: T[]) {
+  const ok = gear.filter((g) => g.price != null && g.acquiredDate);
+  return { events: ok.map((g) => ({ date: brewDate(g.acquiredDate!), value: g.price!, item: g })), skipped: gear.length - ok.length };
+}
+export const spentIn = (events: InsightEvent<unknown>[], r: { from: Date; to: Date }) =>
+  Math.round(events.filter((e) => e.date >= r.from && e.date < r.to).reduce((a, e) => a + e.value, 0) * 100) / 100;
+/** What the gear still in use cost, by group, dearest first; gear without a price is left out, and counted. */
+export function gearCost<T extends OwnedGear>(gear: T[], group: (g: T) => string) {
+  const used = gear.filter((g) => !g.retiredDate), priced = used.filter((g) => g.price != null);
+  return { ...rankBy(priced, group, () => null, Infinity, (g) => g.price!), unpriced: used.length - priced.length, retired: gear.length - used.length };
+}
+
 /** One group in "What moves your ratings": its average, how far that is from yours, and how many rated cups. */
 export interface Driver { label: string; avg: number; diff: number; n: number }
 

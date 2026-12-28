@@ -1,3 +1,4 @@
+import { inUse } from "../../shared/gear";
 import { preGroundWords } from "../../shared/grindsize";
 import { useEffect, useRef, useState } from "react";
 import { api, type Bag } from "../api";
@@ -8,7 +9,7 @@ type ProposedRecipe = Omit<BrewPlan, "recipeId"> & { notes: string | null };
 
 export function RecommendBrew({ bag, onClose, onBrew }: { bag: Bag; onClose: () => void; onBrew: (plan: BrewPlan) => void }) {
   const { gear } = useData();
-  const brewers = gear.filter((g) => g.type === "brewer"), grinders = gear.filter((g) => g.type === "grinder");
+  const brewers = gear.filter((g) => g.type === "brewer" && inUse(g)), grinders = gear.filter((g) => g.type === "grinder" && inUse(g));
   const [selectedBrewers, setBrewers] = useState(() => brewers.map((g) => g.id));
   const [selectedGrinders, setGrinders] = useState(() => grinders.map((g) => g.id));
   const [notes, setNotes] = useState("");

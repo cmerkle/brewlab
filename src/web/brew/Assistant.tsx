@@ -15,6 +15,7 @@ import { hasUnscaledQuantities, scaleSteps, validateBrewPlan, type Step } from "
 import { CATEGORY_LABELS, type LibGear } from "../GearLibrary";
 import { BrewForm, type AssistantBrewDraft } from "./BrewLog";
 import { RecipeEditor } from "./Recipes";
+import { AccessoryEditor } from "./Accessories";
 import { GearEditor, type AssistantGearDraft } from "./Gear";
 import { BagForm, type AssistantBagDraft } from "./Stash";
 import { FilterEditor, useFilterCatalog, type AssistantFilterDraft } from "./Filters";
@@ -67,12 +68,12 @@ const hasValue = (v: unknown) => v != null && v !== "" && !(Array.isArray(v) && 
 const only = (d: Record<string, unknown>, keys: string[]) => Object.fromEntries(keys.filter((k) => hasValue(d[k])).map((k) => [k, d[k]]));
 
 /** The fields a change summary names, per kind, with how to show each value. */
-const FIELDS: Record<Kind, [key: string, label: string, unit?: "size" | "kind" | "g" | "temp" | "money" | "time" | "yesno" | "text" | "blend" | "elev" | "decaf" | "filters" | "material" | "color"][]> = {
+const FIELDS: Record<Kind, [key: string, label: string, unit?: "size" | "kind" | "g" | "temp" | "money" | "date" | "gear" | "time" | "yesno" | "text" | "blend" | "elev" | "decaf" | "filters" | "material" | "color"][]> = {
   brews: [["coffee", "Coffee"], ["recipeName", "Recipe"], ["brewerName", "Brewer"], ["grinderName", "Grinder"], ["grindSetting", "Grind"], ["preGround", "Pre-ground", "yesno"], ["grindSize", "Grind size", "size"], ["grindTimeSec", "Grind time", "time"], ["filters", "Filter", "filters"], ["doseG", "Coffee", "g"], ["waterG", "Water", "g"],
     ["tempC", "Temperature", "temp"], ["totalTimeSec", "Total time", "time"], ["rating", "Rating"], ["tasteTags", "Tasted"], ["processTags", "Went"], ["drink", "Drink"], ["milkG", "Milk", "g"], ["milkType", "Milk type"], ["drankMl", "You drank (ml)"], ["notes", "Notes", "text"]],
   recipes: [["name", "Name"], ["coffee", "Coffee"], ["brewerName", "Brewer"], ["grinderName", "Grinder"], ["method", "Grind category"], ["roastLevel", "Roast"], ["grindSetting", "Grind"], ["preGround", "Pre-ground", "yesno"], ["grindSize", "Grind size", "size"], ["grindTimeSec", "Grind time", "time"], ["filters", "Filter", "filters"],
     ["doseG", "Coffee", "g"], ["waterG", "Water", "g"], ["tempC", "Temperature", "temp"], ["targetSec", "Target time", "time"], ["drink", "Drink"], ["milkG", "Milk", "g"], ["milkType", "Milk type"], ["notes", "Notes", "text"]],
-  gear: [["name", "Name"], ["type", "Type"], ["category", "Kind", "kind"], ["brand", "Brand"], ["details", "Details", "text"], ["units", "Units"], ["burrs", "Burrs"], ["variants", "Version or sizes"], ["defaultMethod", "Grind category"], ["automatic", "Brews by itself", "yesno"]],
+  gear: [["name", "Name"], ["type", "Type", "gear"], ["kind", "Type"], ["acquiredDate", "Date acquired", "date"], ["price", "Price", "money"], ["retiredDate", "No longer used", "date"], ["url", "Link", "text"], ["category", "Kind", "kind"], ["brand", "Brand"], ["details", "Details", "text"], ["units", "Units"], ["burrs", "Burrs"], ["variants", "Version or sizes"], ["defaultMethod", "Grind category"], ["automatic", "Brews by itself", "yesno"]],
   bags: [["name", "Name"], ["roaster", "Roaster"], ["origin", "Origin"], ["processMethod", "Process"], ["decaffeination", "Decaffeination", "decaf"], ["variety", "Variety"], ["producer", "Producer"], ["elevationLow", "Elevation", "elev"], ["elevationHigh", "Elevation (top of the range)", "elev"], ["species", "Species"], ["components", "Blend", "blend"], ["roastLevel", "Roast"], ["preGround", "Pre-ground", "yesno"], ["grindSize", "Grind size", "size"], ["roastDate", "Roasted"], ["purchaseDate", "Bought"],
     ["tastingNotes", "Tasting notes"], ["amountG", "Bag size", "g"], ["price", "Price", "money"], ["url", "Link", "text"], ["notes", "Notes", "text"]],
   waters: [["name", "Name"], ["volume", "Volume"], ["volumeUnit", "Volume unit"], ["notes", "Notes", "text"]],
@@ -81,6 +82,8 @@ const FIELDS: Record<Kind, [key: string, label: string, unit?: "size" | "kind" |
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null) || ((a == null || a === "") && (b == null || b === ""));
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+const NO_GEAR_DRAFT: AssistantGearDraft = { name: null, type: null, brand: null, details: null, units: null, burrs: null, defaultMethod: null };
+
 /** The library entry a gear draft names, if any: the exact name (with or without the brand) first, then a containing one. */
 export function libraryMatch(draft: AssistantGearDraft, items: LibGear[]): LibGear | null {
   const name = norm(draft.name ?? ""), full = norm(`${draft.brand ?? ""} ${draft.name ?? ""}`);
@@ -110,7 +113,7 @@ function contextOf(m: Message): string {
 /** Conversation remains in memory; every draft opens the normal editor and every action is a button the person taps. */
 /** `search`: web search is available (provider supports it and the setting is on); `about`: what it was opened from. */
 export function Assistant({ onClose, search = false, about = null }: { onClose: () => void; search?: boolean; about?: AskFocus | null }) {
-  const { reload, act, brews, recipes, gear, bags, water, filters, settings } = useData();
+  const { reload, act, toast, brews, recipes, gear, bags, water, filters, settings } = useData();
   const filterCat = useFilterCatalog();
   const temp = useTemp(), elev = useElevation(), money = useMoney(), brewVocab = useBrewVocab();
   // The last conversation continues (kept on this device for `assistantKeepDays`; 0 = only while open).
@@ -331,7 +334,7 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
       // How the Aiden brews it rides alongside the form (the recipe editor's own fields for an Aiden).
       return { f, ...(d.aidenProfile ? { aiden: d.aidenProfile } : {}) };
     }
-    if (kind === "gear") return { f: { ...only(d, ["name", "type", "brand", "details", "units", "burrs", "variants", "defaultMethod", "automatic"]), ...(d.blade && !isBlade(was) ? { category: BLADE_GRINDER } : {}) } };
+    if (kind === "gear") return { f: { ...only(d, ["name", "type", "kind", "url", "acquiredDate", "price", "retiredDate", "brand", "details", "units", "burrs", "variants", "defaultMethod", "automatic"]), ...(d.blade && !isBlade(was) ? { category: BLADE_GRINDER } : {}) } };
     if (kind === "bags") return { f: only(d, ["name", "roaster", "origin", "processMethod", "decaffeination", "variety", "producer", "elevationLow", "elevationHigh", "species", "components", "roastLevel", "preGround", "grindSize", "roastDate", "purchaseDate", "tastingNotes", "amountG", "price", "url", "notes"]) };
     if (kind === "filters") return { f: only(d, ["name", "brand", "material", "color", "size", "shape", "packSize", "notes"]) };
     return { f: only(d, ["name", "baseId", "volume", "volumeUnit", "notes"]), ...(d.additives?.length ? { lines: d.additives.map((l: any) => ({ ...l, concentrateId: l.concentrateId ?? null })) } : {}) };
@@ -359,6 +362,8 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
       if (unit === "size") return sizeLabel(v) ?? "—";
       if (unit === "kind") return CATEGORY_LABELS[v as string]?.replace(/s$/, "") ?? String(v);
       if (unit === "yesno") return v ? "yes" : "no";
+      if (unit === "date") return fmtDate(v);
+      if (unit === "gear") return v === "other" ? "accessory" : String(v);
       if (unit === "money") return money.fmt(Number(v));
       if (unit === "time") return `${Math.floor(v / 60)}:${String(Math.round(v % 60)).padStart(2, "0")}`;
       return String(v);
@@ -426,9 +431,9 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
     return null;
   };
   /** One tap: the change saved through the same API its editor uses, with nothing but what the summary lists. */
-  const applyChange = (index: number, item: number, kind: Kind, d: any, was: any) => {
+  const applyChange = async (index: number, item: number, kind: Kind, d: any, was: any, quiet = false): Promise<boolean> => {
     const key = `apply:${index}:${item}:${kind}`;
-    if (running[key]) return;
+    if (running[key]) return false;
     setRunning((r) => ({ ...r, [key]: true }));
     const start = changes(kind, d, was), f: Record<string, any> = { ...start.f };
     for (const k of ["coffee", "notes", "recipeName", "url"]) if (k in f) f[k] = f[k] || null;
@@ -456,7 +461,27 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
       }
       markDone(index, keyOf(kind, item), { label: APPLIED[kind], value: f });
       await reload(RELOADS[kind]).catch(() => {});
-    }, APPLIED[kind]).finally(() => setRunning((r) => { const { [key]: _, ...rest } = r; return rest; }));
+    }, quiet ? undefined : APPLIED[kind]).finally(() => setRunning((r) => { const { [key]: _, ...rest } = r; return rest; }));
+  };
+
+  /** The change drafts of a reply that one tap can save, each to another item. */
+  const applicable = (index: number, m: Message) => {
+    const seen = new Set<string>();
+    return !m.drafts ? [] : KINDS.flatMap((kind) => (m.drafts![kind] as any[]).flatMap((d, item) => {
+      const was = target(kind, d), id = `${kind}:${was?.id}`;
+      if (!was || m.done?.[keyOf(kind, item)] || seen.has(id) || edits.current[editKey({ kind, index, item })] || needsReview(kind, d, was)) return [];
+      seen.add(id);
+      return [{ kind, item, d, was }];
+    }));
+  };
+  const [applyingAll, setApplyingAll] = useState(false);
+  const applyAll = async (index: number, m: Message) => {
+    if (applyingAll) return;
+    setApplyingAll(true);
+    let ok = 0;
+    for (const x of applicable(index, m)) if (await applyChange(index, x.item, x.kind, x.d, x.was, true)) ok++;
+    setApplyingAll(false);
+    if (ok) toast(`${ok} change${ok === 1 ? "" : "s"} saved`);
   };
 
   const cur = editing ? messages[editing.index]?.drafts?.[editing.kind][editing.item] as any : null;
@@ -473,7 +498,7 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
   } : null;
   const initial: Partial<Recipe> | undefined = editing?.kind === "recipes" && !was && cur ? { name: cur.name ?? "", brewerId: cur.brewerId, grinderId: cur.grinderId, inventoryId: cur.inventoryId, coffee: cur.inventoryId != null ? bagName(cur.inventoryId) ?? null : cur.coffee ?? null, method: cur.method, roastLevel: cur.roastLevel, doseG: cur.doseG ?? undefined, waterG: cur.waterG ?? undefined, tempC: cur.tempC, grindSetting: cur.grindSetting, preGround: cur.preGround ?? null, grindSize: cur.grindSize ?? null, grindTimeSec: cur.grindTimeSec ?? null, targetSec: cur.targetSec ?? null, drink: cur.drink ?? null, milkG: cur.milkG ?? null, milkType: cur.milkType ?? null, filters: cur.filters ?? null, notes: cur.notes, steps: cur.steps } : undefined;
 
-  const privacy = <details className="assistant-privacy small"><summary>What gets sent?</summary><p>Your last 20 messages and a short summary go to your AI provider: your gear and coffee filters, the bags in your Stash, your recipe names, your 5 latest brews and your Brew setup settings, plus the bag, recipe or brew you asked about. The assistant looks up anything else it needs (only what you can see in Brewlab) and each reply says what it looked at. It can't change anything: drafts are saved only when you choose Save, changes only when you tap Apply or Save, and actions only when you tap them. {keepDays > 0 ? `This conversation is kept on this device for ${keepDays === 1 ? "a day" : `${keepDays} days`} (Settings → AI & Discover), never on the server.` : "Conversations last only while open."} {search ? "When your records don't cover something, the assistant may search the web; pages it used are listed under its answer." : "The assistant does not search the web."}</p></details>;
+  const privacy = <details className="assistant-privacy small"><summary>What gets sent?</summary><p>Your last 20 messages and a short summary go to your AI provider: your gear (with dates and what you paid) and coffee filters, the bags in your Stash, your recipe names, your 5 latest brews and your Brew setup settings, plus the bag, recipe or brew you asked about. The assistant looks up anything else it needs (only what you can see in Brewlab) and each reply says what it looked at. It can't change anything: drafts are saved only when you choose Save, changes only when you tap Apply or Save, and actions only when you tap them. {keepDays > 0 ? `This conversation is kept on this device for ${keepDays === 1 ? "a day" : `${keepDays} days`} (Settings → AI & Discover), never on the server.` : "Conversations last only while open."} {search ? "When your records don't cover something, the assistant may search the web; pages it used are listed under its answer." : "The assistant does not search the web."}</p></details>;
   return <InsideAssistant.Provider value={true}>
     <FullScreen title="Brewlab assistant" onClose={close} footer={<div className="assistant-compose"><label className="sr-only" htmlFor="assistant-message">Message</label><textarea ref={input} id="assistant-message" rows={2} maxLength={4000} disabled={busy} enterKeyHint={enterSends() ? "send" : "enter"} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && enterSends()) { e.preventDefault(); void send(); } }} placeholder={focus ? `Ask about ${focus.label}…` : "Ask anything about your coffee…"} />{busy ? <button type="button" onClick={stop}>Stop</button> : <button type="button" className="primary" disabled={!text.trim()} onClick={send}>Send</button>}</div>}>
       <div className="assistant-chat" data-testid="assistant" role="log" aria-live="polite" aria-label="Conversation">
@@ -487,36 +512,47 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
             {!!m.lookups?.length && <p className="assistant-lookups muted small" data-testid="assistant-lookups">Looked at {m.lookups.join(", ")}</p>}
             {!!m.sources?.length && <div className="assistant-sources small"><span className="muted">Sources</span><ul>{m.sources.map((x, j) => { const url = httpUrl(x.url); return url ? <li key={j}><a href={url} target="_blank" rel="noopener noreferrer">{x.title}</a></li> : null; })}</ul></div>}
             {!!m.warnings?.length && <ul className="assistant-warnings muted small">{m.warnings.map((w, j) => <li key={j}>{w}</li>)}</ul>}
+          </div>
+          {(count > 0 || !!m.actions?.length) && <ul className="assistant-offers" data-testid="assistant-offers">
             {m.drafts && KINDS.flatMap((k) => m.drafts![k].map((d: any, j) => {
               const done = m.done?.[keyOf(k, j)];
-              if (done) return <p key={`${k}${j}`} className="assistant-saved small" role="status">✓ {done.label}{count > 1 && (d.name || d.coffee) ? `: ${d.name ?? d.coffee}` : ""}</p>;
+              if (done) return <li key={`${k}${j}`} className="assistant-saved small" role="status">✓ {done.label}{count > 1 && (d.name || d.coffee) ? `: ${d.name ?? d.coffee}` : ""}</li>;
               const label = draftLabel(k, d, count > 1);
-              if (!label) return <p key={`${k}${j}`} className="muted small">That {NOUN[k]} isn't loaded here, so the change can't be opened.</p>;
+              if (!label) return <li key={`${k}${j}`} className="muted small">That {NOUN[k]} isn't loaded here, so the change can't be opened.</li>;
+              const was: any = target(k, d), key = { kind: k, index: i, item: j }, lines = summary(k, d, was);
               const match = k === "gear" && d.editId == null && library ? libraryMatch(d, library) : null;
-              return <div key={`${k}${j}`} className="assistant-draft">
-                {match && <button className="assistant-review primary" onClick={() => fromLibrary(i, j, match)}>Review {match.name} from the library →</button>}
-                <button className="assistant-review" onClick={() => setEditing({ kind: k, index: i, item: j })}>{match ? "Review as custom gear" : label} →</button>
-                {k === "recipes" && d.editId == null && d.aidenProfile && <p className="assistant-changes small" data-testid="assistant-aiden">Set up for the Fellow Aiden</p>}
-                {(() => { const lines = summary(k, d, target(k, d)); return lines.length ? <ul className="assistant-changes small" data-testid="assistant-changes">{lines.map((l, n) => <li key={n}>{l}</li>)}</ul> : null; })()}
-                {(() => { const was = target(k, d); return was && needsReview(k, d, was) === CLEARS_DRINK
-                  ? <p className="muted small" data-testid="assistant-review-why">Open it to check: {drinkWords(was as { drink?: string | null; milkG?: number | null; milkType?: string | null }) || "the drink"} would be cleared, since the new method isn't espresso or moka.</p>
-                  : filterLeftOver(k, d, was) ? <p className="muted small" data-testid="assistant-review-why">{filterLeftOver(k, d, was)}</p> : null; })()}
-                {!!d.warnings?.length && <ul className="assistant-warnings muted small">{d.warnings.map((w: string, n: number) => <li key={n}>{w}</li>)}</ul>}
-                {(() => {
-                  // Edited in its editor already: those edits are saved there, not replaced by the suggestion.
-                  const was = target(k, d), key = { kind: k, index: i, item: j };
-                  if (!was || edits.current[editKey(key)] || needsReview(k, d, was)) return null;
-                  const many = summary(k, d, was).length > 1, name = k === "brews" ? null : (was as { name?: string }).name;
-                  return <button className="assistant-review primary" data-testid="assistant-apply" disabled={!!running[`apply:${i}:${j}:${k}`]} onClick={() => applyChange(i, j, k, d, was)}>{many ? "Apply these changes" : "Apply this change"}{count > 1 && name ? ` to ${name}` : ""}</button>;
-                })()}
-              </div>;
+              const title = was ? (k === "brews" ? `Brew of ${new Date(was.brewedAt).toLocaleDateString()}` : was.name) : (k === "brews" ? d.coffee ?? bagName(d.inventoryId) : match?.name ?? d.name) || `New ${NOUN[k]}`;
+              const why = was && needsReview(k, d, was) === CLEARS_DRINK
+                ? <>Open it to check: {drinkWords(was) || "the drink"} would be cleared, since the new method isn't espresso or moka.</> : filterLeftOver(k, d, was);
+              // Edited in its editor already: those edits are saved there, not replaced by the suggestion.
+              const apply = was && !edits.current[editKey(key)] && !needsReview(k, d, was);
+              const name = k === "brews" ? null : was?.name;
+              return <li key={`${k}${j}`}>
+                <div className="assistant-offer">
+                  <div className="assistant-offer-text"><strong>{title}</strong>
+                    {!was && title !== `New ${NOUN[k]}` && <span className="muted small">New {NOUN[k]}{match ? " · from the library" : ""}{k === "recipes" && d.aidenProfile ? <span data-testid="assistant-aiden"> · for the Fellow Aiden</span> : ""}</span>}
+                    {lines.length > 0 && <ul className="assistant-changes small" data-testid="assistant-changes">{lines.map((l, n) => <li key={n}>{l}</li>)}</ul>}
+                    {why && <p className="muted small" data-testid="assistant-review-why">{why}</p>}
+                    {!!d.warnings?.length && <ul className="assistant-warnings muted small">{d.warnings.map((w: string, n: number) => <li key={n}>{w}</li>)}</ul>}
+                  </div>
+                  <div className="assistant-offer-buttons">
+                    {match && <button aria-label="Review as custom gear" onClick={() => setEditing(key)}>As custom</button>}
+                    {match ? <button className="primary" aria-label={`Review ${match.name} from the library`} onClick={() => fromLibrary(i, j, match)}>Review</button>
+                      : <button className={apply || count > 1 ? "" : "primary"} aria-label={label} onClick={() => setEditing(key)}>Review</button>}
+                    {apply && <button className={applicable(i, m).length > 1 ? "" : "primary"} data-testid="assistant-apply" aria-label={`Apply ${lines.length > 1 ? "these changes" : "this change"}${count > 1 && name ? ` to ${name}` : ""}`}
+                      disabled={!!running[`apply:${i}:${j}:${k}`]} onClick={() => applyChange(i, j, k, d, was)}>Apply</button>}
+                  </div>
+                </div>
+              </li>;
             }))}
             {m.actions?.map((a, j) => {
               const done = m.done?.[keyOf("action", j)], label = actionLabel(a);
-              return done ? <p key={`a${j}`} className="assistant-saved small" role="status">✓ {done.label}</p>
-                : <button key={`a${j}`} className="assistant-review primary" data-testid="assistant-action" disabled={!!running[a.opId ?? `${i}:${j}`]} onClick={() => runAction(i, j, a, actionDone(a))}>{label}</button>;
+              return done ? <li key={`a${j}`} className="assistant-saved small" role="status">✓ {done.label}</li>
+                : <li key={`a${j}`} className="assistant-offer"><div className="assistant-offer-text"><strong>{label}</strong></div>
+                  <div className="assistant-offer-buttons"><button className="primary" data-testid="assistant-action" aria-label={`Confirm: ${label}`} disabled={!!running[a.opId ?? `${i}:${j}`]} onClick={() => runAction(i, j, a, actionDone(a))}>Confirm</button></div></li>;
             })}
-          </div></div>;
+            {applicable(i, m).length > 1 && <li className="assistant-offer-all"><button className="primary" data-testid="assistant-apply-all" disabled={applyingAll} onClick={() => void applyAll(i, m)}>Apply all {applicable(i, m).length} changes</button></li>}
+          </ul>}</div>;
         })}
         {busy && <div className="assistant-thinking" data-testid="assistant-status">{status ?? "Thinking…"}{search && !status ? " A web search can take a minute." : ""}</div>}
         {messages.length > 0 && <div className="row wrap assistant-tools">{privacy}<button type="button" className="link small" disabled={busy} onClick={startOver} data-testid="assistant-new">New conversation</button></div>}
@@ -526,7 +562,8 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
     {editing && cur && draftProps && <Fragment key={`${editKey(editing)}#${restarts}`}>
       {editing.kind === "brews" && <BrewForm brew={was ?? null} draft={was ? undefined : cur} {...draftProps} />}
       {editing.kind === "recipes" && (was ? <RecipeEditor recipe={was} {...draftProps} /> : initial && <RecipeEditor recipe={null} initial={initial} aidenDraft={cur.aidenProfile ?? null} onBrew={(plan, mode) => { setEditing(null); setBrewMode(mode ?? "timer"); setBrewing(plan); }} {...draftProps} />)}
-      {editing.kind === "gear" && <GearEditor item={was ?? null} template={was ? undefined : editing.template} draft={was || editing.template ? undefined : cur} {...draftProps} />}
+      {editing.kind === "gear" && ((cur.type ?? was?.type) === "other" && !editing.template) && <AccessoryEditor item={was ?? null} draft={was ? undefined : cur} {...draftProps} />}
+      {editing.kind === "gear" && ((cur.type ?? was?.type) !== "other" || editing.template) && <GearEditor item={was ?? null} template={was ? undefined : editing.template} draft={was ? undefined : editing.template ? { ...NO_GEAR_DRAFT, acquiredDate: cur.acquiredDate, price: cur.price, retiredDate: cur.retiredDate } : cur} {...draftProps} />}
       {editing.kind === "bags" && <BagForm bag={was ?? null} draft={was ? undefined : cur} {...draftProps} />}
       {editing.kind === "waters" && <WaterEditor water={was ?? null} draft={was ? undefined : cur} {...draftProps} />}
       {editing.kind === "filters" && <FilterEditor item={was ?? null} draft={was ? undefined : cur} {...draftProps} onSaved={(f) => { saved(f.id); setEditing(null); }} />}

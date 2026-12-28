@@ -357,6 +357,7 @@ export function collect(db: DB, now = new Date()): Family[] {
   /* ---------------- gear, recipes, water ---------------- */
   const count = (sql: string) => (db.prepare(sql).get() as { n: number }).n;
   add("gear_items", "Gear by type.", "gauge", ["grinder", "brewer", "other"].map((t) => ({ labels: { type: t }, value: count(`SELECT COUNT(*) n FROM gear_items WHERE type='${t}'`) })));
+  add("gear_cost", "What the gear still in use cost (its prices, in the household's currency), by type.", "gauge", ["grinder", "brewer", "other"].map((t) => ({ labels: { type: t }, value: (db.prepare("SELECT COALESCE(SUM(price), 0) n FROM gear_items WHERE type=? AND retiredDate IS NULL").get(t) as { n: number }).n })));
   one("coffee_filters", "Coffee filters in Gear (how many kinds, not how many are left).", count("SELECT COUNT(*) n FROM coffee_filters"));
   const papers = (db.prepare("SELECT * FROM coffee_filters ORDER BY name COLLATE NOCASE, id").all() as any[]).map((f) => filterRow(db, f)).filter((f) => f.left != null);
   add("filter_left", "How many of a coffee filter are left, for the ones being counted (Count what's left).", "gauge", papers.map((f) => ({ labels: { id: f.id, name: f.name, brand: f.brand }, value: f.left })));

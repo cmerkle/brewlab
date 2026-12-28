@@ -292,7 +292,7 @@ export function LineChart({ data, format, ariaLabel, height = 190, dayWord = "th
   const yOf = (v: number) => padT + plotH - (top ? (v / top) * plotH : 0);
   const line = data.map((d, i) => `${i ? "L" : "M"}${xOf(i).toFixed(1)},${yOf(d.value).toFixed(1)}`).join(" ");
   const area = n ? `${line} L${xOf(n - 1).toFixed(1)},${padT + plotH} L${xOf(0).toFixed(1)},${padT + plotH} Z` : "";
-  const labels = Math.max(2, Math.min(6, Math.floor(plotW / 70)));
+  const labels = Math.max(2, Math.min(6, Math.floor(plotW / (data.some((d) => d.label.length > 7) ? 95 : 70))));
   const labelIdx = n > 1 ? [...new Set(Array.from({ length: labels }, (_, k) => Math.round((k / (labels - 1)) * (n - 1))))] : [0];
   const indexAt = (clientX: number, el: Element) => {
     const x = clientX - el.getBoundingClientRect().left;

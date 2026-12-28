@@ -118,6 +118,16 @@ const PAGES = [
   { name: "dialog: Filter editor", hash: "brew/gear/filters", dialog: true, act: async (p) => {
     await p.locator("article").first().getByRole("button", { name: "Edit" }).click(); await p.locator("#fe-counting").check().catch(() => {});
   } },
+  { name: "Gear accessories", hash: "brew/gear/accessories", act: async (p) => {
+    await p.evaluate(async () => {
+      const send = (body) => fetch("/api/gear", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "other", ...body }) });
+      if ((await (await fetch("/api/gear")).json()).some((g) => g.type === "other")) return;
+      await send({ name: "Example Gooseneck Kettle with a long name", kind: "Kettle", brand: "Example Company", price: 165, acquiredDate: "2026-02-03", url: "https://example.com/kettle", details: "Hold at 94°C" });
+      await send({ name: "Example Tamper", kind: "Tamper", price: 45 }); await send({ name: "Example Scale", kind: "Scale", retiredDate: "2026-05-01" });
+    });
+    await p.reload(); await p.locator('[data-testid="accessories"] [data-testid="gear-toggle"]').first().click(); } },
+  { name: "dialog: Accessory editor", hash: "brew/gear/accessories", dialog: true, act: async (p) => {
+    await p.locator('[data-testid="accessories"]').getByRole("button", { name: "Edit" }).first().click(); await p.locator("#go-retired").click(); await p.locator("#go-retired-on").waitFor(); } },
   { name: "dialog: Brewer editor filters", hash: "brew/gear/brewers", dialog: true, act: async (p) => {
     await p.locator("article").first().getByRole("button", { name: "Edit" }).click(); await p.getByTestId("ge-fits-add").click();
     await p.getByTestId("ge-fits").scrollIntoViewIfNeeded();
@@ -488,7 +498,7 @@ async function navChecks(p, v) {
     const issues = [];
     const tabbar = document.documentElement.classList.contains("tabbar");
     if (tabbar !== touch) issues.push(`wrong layout: ${tabbar ? "tab bar" : "top nav"} on a ${touch ? "touch" : "desktop"} screen`);
-    const want = { "#/brew/recipes": ["New recipe"], "#/brew/stash": ["Add a bag"], "#/brew/log": ["Log a brew manually"], "#/brew/gear/grinders": ["Add gear"], "#/brew/gear/brewers": ["Add gear"], "#/brew/gear/filters": ["Add gear"] }[location.hash] ?? [];
+    const want = { "#/brew/recipes": ["New recipe"], "#/brew/stash": ["Add a bag"], "#/brew/log": ["Log a brew manually"], "#/brew/gear/grinders": ["Add gear"], "#/brew/gear/brewers": ["Add gear"], "#/brew/gear/filters": ["Add gear"], "#/brew/gear/accessories": ["Add gear"] }[location.hash] ?? [];
     for (const label of want)
       if (!document.querySelector(`.head-actions button[aria-label="${label}"]`)) issues.push(`title-bar button "${label}" missing`);
     const nav = document.querySelector(".nav");

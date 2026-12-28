@@ -34,7 +34,7 @@ import { freshnessAge } from "../shared/stash.js";
 import { fold } from "../shared/filters.js";
 import { METHODS, METHOD_LABELS, contactDial, convertSetting, fmtGrind, type Method } from "../shared/grind.js";
 import { ROASTER_NOTE_INTENSITY } from "../shared/roaster-notes.js";
-import { PERIODS, periodRange, inRange, kpis, rankBy, bestRated, brewBag, brewDate, dayKey, gramsOf, brewsMade, cupsDrank, byValue, usesInRange, type InsightUse, type Period } from "../shared/insights.js";
+import { PERIODS, periodRange, inRange, gearSpendEvents, spentIn, kpis, rankBy, bestRated, brewBag, brewDate, dayKey, gramsOf, brewsMade, cupsDrank, byValue, usesInRange, type InsightUse, type Period } from "../shared/insights.js";
 import { caffeineShareMg } from "../shared/caffeine.js";
 import { decafWords } from "../shared/decaffeination.js";
 import { timelineDiffs, timelineLines } from "../shared/timeline.js";
@@ -158,7 +158,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
     estimatedCaffeineFullBrewMg: Math.round(b.caffeineMg),
   };
   const bladeFields = (x: any) => ({ ...(x.grindSize ? { grindSize: x.grindSize } : {}), ...(x.grindTimeSec != null ? { grindTimeSec: x.grindTimeSec } : {}) });
-  const gearBrief = (g: any) => ({ id: g.id, name: g.name, brand: g.brand, type: g.type, units: g.units, defaultMethod: g.defaultMethod, ...(g.variants?.length ? { variants: g.variants } : {}),
+  const gearBrief = (g: any) => ({ id: g.id, name: g.name, brand: g.brand, type: g.type, units: g.units, defaultMethod: g.defaultMethod, ...(g.variants?.length ? { variants: g.variants } : {}), ...(g.type === "other" ? { accessory: g.kind ?? true } : {}), ...(g.acquiredDate ? { acquiredOn: g.acquiredDate } : {}), ...(g.price != null ? { pricePaid: g.price } : {}), ...(g.retiredDate ? { noLongerUsedSince: g.retiredDate } : {}),
     ...(g.type === "brewer" && g.profiles === AIDEN_PROFILES ? { takesAidenProfiles: true } : g.type === "brewer" && g.automatic ? { brewsByItself: true } : {}),
     ...(g.type === "brewer" && g.filterFits?.length ? { takesFilters: g.filterFits.map((x: any) => shapeLabel(x.fit)) } : {}),
     ...(isBlade(g) ? { bladeGrinder: true } : g.type === "grinder" ? { dial: { min: g.grindRanges?.min ?? null, max: g.grindRanges?.max ?? null },
@@ -183,7 +183,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
     const stash = visibleRows(db, uid, "stash", { where: "finishedDate IS NULL", order: STASH_ORDER, limit: 60 }).map((r: any) => inventoryRow(db, r, uid));
     const bagCounts = visibleRows(db, uid, "stash", { cols: "SUM(finishedDate IS NULL) open, SUM(finishedDate IS NOT NULL) done" })[0] ?? {};
     return {
-      gear: gearRows.slice(0, 100).map(gearBrief),
+      gear: [...gearRows].sort((a: any, b: any) => Number(a.type === "other") - Number(b.type === "other")).slice(0, 300).map(gearBrief), accessoryKinds: (loadBrewVocab().vocab.accessories ?? []).map((k) => k.label),
       filters: filters().slice(0, 60).map(filterBrief),
       stash: (() => { const rated = ratedOf(stash.map((b: any) => b.id)); return stash.map((b: any) => bagBrief(b, rated)); })(),
       recipes: visibleRecipes(db, uid, 100).map((r: any) => ({ id: r.id, name: r.name, brewerName: r.brewerName, method: r.method, ...(r.aidenProfile ? { aidenProfile: true } : {}) })),
@@ -318,6 +318,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
         const g: any = gearRows.find((x: any) => x.id === a.id);
         if (!g) return { label: "gear", result: { error: "No gear with that id is visible to this person." } };
         const { ownerId, createdAt, updatedAt, builtin, catalogVersion, espressoCapable, photo, ...rest } = g;
+        if (g.type === "other") return { label: `gear: ${g.name}`, result: { ...gearBrief(g), notes: g.details, url: g.url, care: g.care } };
         return { label: `gear: ${g.name}`, result: { ...rest, ...(g.type === "brewer" ? { takesFilters: g.filterFits?.map((x: any) => ({ shape: shapeLabel(x.fit), ...(x.methods?.length ? { onlyFor: x.methods } : {}) })) ?? null,
           yourFiltersThatFit: filters().filter((f) => filterFitsBrewer(f.fits, g) === true).map((f) => ({ id: f.id, name: f.name })) } : {}) } };
       },
@@ -336,7 +337,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
     },
     {
       name: "brew_stats",
-      description: "Insights over a period: brews made, coffee drunk (the person’s share), Use coffee taps, average rating for cups drunk, average ratio for brews made, bags finished and spend. Coffee groups give counts of brews made, grams drunk or taken with Use coffee, and ratings of cups drunk. Gear, recipe and filter groups use brews made and their full doses. Best-rated groups use cups drunk.",
+      description: "Insights over a period: brews made, coffee drunk (the person’s share), Use coffee taps, average rating for cups drunk, average ratio for brews made, bags finished and what was spent on bags (spent) and on gear (gearSpent: by the day acquired; gear without a price or date is left out). Coffee groups give counts of brews made, grams drunk or taken with Use coffee, and ratings of cups drunk. Gear, recipe and filter groups use brews made and their full doses. Best-rated groups use cups drunk.",
       input: z.object({ period: z.enum(Object.keys(PERIODS) as [Period, ...Period[]]).default("30d"), from: day.optional().describe("overrides period"), to: day.optional().describe("inclusive; alone: the period ending that day"),
         groupBy: z.enum(["coffee", "roaster", "origin", "processMethod", "roastLevel", "brewer", "grinder", "recipe", "method", "filter"]).default("coffee").describe("filter = coffee filter: a brew with two counts under each, and brews that don't say theirs are left out") }),
       run: (a) => {
@@ -370,7 +371,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
         const rated = inRange(drank, r).filter((b) => b.rating != null).map((b) => ({ bag: brewBag(b, byId as any), key: keyOf(b) as string | null, filters: filterNames(b.filters), rating: b.rating as number }));
         const ratedItems: any[] = by === "filter" ? perFilter(rated) : gearGroup || by === "coffee" ? rated.map((x) => ({ ...x, value: x.key })) : byValue(rated, by);
         const day = (d: Date) => localDayOf(d.toISOString());
-        return { label: "brew stats", result: { from: day(r.from), toExclusive: day(r.to), totals: kpis(made, all as any, r, uses, drank),
+        return { label: "brew stats", result: { from: day(r.from), toExclusive: day(r.to), totals: { ...kpis(made, all as any, r, uses, drank), gearSpent: spentIn(gearSpendEvents(gearRows as any[]).events, r) },
           groupedBy: by, groups: rankBy(items, (x) => x.value, (x) => x.rating, 15, (x) => x.grams, (x) => x.count, (x) => x.src)
             .rows.map(({ label, count, value, avgRating, rated, other }) => ({ label, count, grams: Math.round(value * 10) / 10, avgRating, rated, other })),
           bestRated: bestRated(ratedItems, (x) => x.value, (x) => x.rating, 2, 5).map((x) => ({ label: x.label, avgRating: x.avgRating, rated: x.rated })) } };

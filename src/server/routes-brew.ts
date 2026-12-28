@@ -36,6 +36,7 @@ import { imageKind, uidOf } from "./auth.js";
 import { BREW_PHOTO_PATH, GEAR_PHOTO_PATH, MAX_BREW_PHOTOS } from "../shared/brew-photos.js";
 import { visibleRow, visibleRows, sharingOf, recipeScope } from "./sharing.js";
 import { getSettings } from "./settings.js";
+import { accessoryKind } from "../shared/gear.js";
 import { fmtMoney, priceFromWords, currencyCode, type PriceFrom } from "../shared/money.js";
 import { settlePrice, convertPrice, currentRates } from "./rates.js";
 import { aidenWaterText, basketAt, fitAidenWater } from "../shared/aidenwater.js";
@@ -480,7 +481,7 @@ export function brewRouter(db: DB) {
     if (!p.success) return bad(res, firstError(p.error));
     const g = p.data;
     const was = id ? visibleRow(db, uidOf(req), "gear", id) : null;
-    if (was && was.type !== "other" && g.type !== was.type) return bad(res, `${was.name} is a ${was.type}. A grinder can't become a brewer or the other way round: add it as new gear.`);
+    if (was && (was.type !== "other" || was.kind) && g.type !== was.type) return bad(res, `${was.name} is ${was.type === "other" ? "an accessory" : `a ${was.type}`}. One kind of gear can't become another: add it as new gear.`);
     const oddFit = g.filterFits?.find((x) => !filterShapes().some((s) => s.id === x.fit));
     if (oddFit) return bad(res, `Unknown filter shape "${oddFit.fit}"`);
     let ranges = g.grindRanges ?? null;
@@ -529,7 +530,11 @@ export function brewRouter(db: DB) {
       rangeInfo: blade ? null : g.type === "grinder" && g.rangeInfo !== undefined ? j(cleanRangeInfo(g.rangeInfo, ranges)) : undefined,
       care: g.care && Object.keys(g.care).length ? j(g.care) : null,
       photo: g.photo ?? null,
+      // Left out (an older client): kept.
+      kind: g.type !== "other" ? null : g.kind === undefined ? was?.kind ?? null : accessoryKind(g.kind, loadBrewVocab().vocab.accessories ?? []),
+      ...Object.fromEntries((["url", "acquiredDate", "price", "retiredDate"] as const).map((k) => [k, ((k === "url" ? !("url" in (req.body ?? {})) : g[k] === undefined) ? was?.[k] : g[k] === "" ? null : g[k]) ?? null])) as { url: string | null; acquiredDate: string | null; price: number | null; retiredDate: string | null },
     };
+    if (row.acquiredDate && row.retiredDate && row.retiredDate < row.acquiredDate) return bad(res, "It can't have stopped being used before you got it. Check the two dates.");
     let oldPhoto: string | null = null; // what this save may replace
     if (id) {
       const previous = visibleRow(db, uidOf(req), "gear", id);
@@ -549,7 +554,7 @@ export function brewRouter(db: DB) {
       db.prepare(
         `UPDATE gear_items SET name=@name, type=@type, brand=@brand, details=@details, units=@units, burrs=@burrs, espressoCapable=@espressoCapable,
          variants=CASE WHEN @keepVariants THEN variants ELSE @variants END, grindRanges=@grindRanges, defaultMethod=@defaultMethod, automatic=CASE WHEN @keepAutomatic THEN automatic ELSE @automatic END, profiles=CASE WHEN @keepProfiles THEN profiles ELSE @profiles END, coffeejsonId=CASE WHEN @keepCj THEN coffeejsonId ELSE @coffeejsonId END, filterFits=CASE WHEN @keepFits THEN filterFits ELSE @filterFits END, category=COALESCE(@category, category), updatedAt=@updatedAt,
-         care=CASE WHEN @keepCare THEN care ELSE @care END, photo=@photo, rangeInfo=CASE WHEN @keepInfo THEN rangeInfo ELSE @rangeInfo END WHERE id=@id`,
+         care=CASE WHEN @keepCare THEN care ELSE @care END, photo=@photo, kind=@kind, url=@url, acquiredDate=@acquiredDate, price=@price, retiredDate=@retiredDate, rangeInfo=CASE WHEN @keepInfo THEN rangeInfo ELSE @rangeInfo END WHERE id=@id`,
       ).run({ ...row, rangeInfo: row.rangeInfo ?? null, keepInfo: row.rangeInfo === undefined && g.type === "grinder" ? 1 : 0, keepAutomatic: g.automatic == null && g.type === "brewer" && previous.type === "brewer" ? 1 : 0, keepProfiles: g.profiles === undefined && g.type === "brewer" ? 1 : 0, keepCj: g.coffeejsonId === undefined ? 1 : 0, keepFits: g.filterFits === undefined && g.type === "brewer" ? 1 : 0, keepCare: g.care === undefined ? 1 : 0,
         // A grinder's version is cleared with []: null or nothing is a client from before grinders had one.
         keepVariants: g.type === "grinder" && previous.type === "grinder" && g.variants == null ? 1 : 0, id });
@@ -563,8 +568,8 @@ export function brewRouter(db: DB) {
       while (db.prepare("SELECT 1 FROM gear_items WHERE id=? UNION ALL SELECT 1 FROM meta WHERE key=?").get(newId, `gear-gone:${newId}`)) newId = `${base}-${n++}`;
       id = newId;
       db.prepare(
-        `INSERT INTO gear_items (id, name, type, brand, details, units, burrs, espressoCapable, variants, grindRanges, rangeInfo, defaultMethod, automatic, profiles, coffeejsonId, filterFits, category, care, photo, builtin, ownerId, createdAt, updatedAt)
-         VALUES (@id, @name, @type, @brand, @details, @units, @burrs, @espressoCapable, @variants, @grindRanges, @rangeInfo, @defaultMethod, @automatic, @profiles, @coffeejsonId, @filterFits, @category, @care, @photo, 0, @ownerId, @createdAt, @updatedAt)`,
+        `INSERT INTO gear_items (id, name, type, brand, details, units, burrs, espressoCapable, variants, grindRanges, rangeInfo, defaultMethod, automatic, profiles, coffeejsonId, filterFits, category, care, photo, kind, url, acquiredDate, price, retiredDate, builtin, ownerId, createdAt, updatedAt)
+         VALUES (@id, @name, @type, @brand, @details, @units, @burrs, @espressoCapable, @variants, @grindRanges, @rangeInfo, @defaultMethod, @automatic, @profiles, @coffeejsonId, @filterFits, @category, @care, @photo, @kind, @url, @acquiredDate, @price, @retiredDate, 0, @ownerId, @createdAt, @updatedAt)`,
       ).run({ ...row, rangeInfo: row.rangeInfo ?? null, id, ownerId: uidOf(req), createdAt: t });
     }
     if (oldPhoto && oldPhoto !== row.photo) removeUpload(db, oldPhoto);
@@ -1540,6 +1545,9 @@ export function brewRouter(db: DB) {
         `Write the answer as plain text: short paragraphs, and lists as lines starting with "- ". No Markdown emphasis, headings, tables or links. In the answer text, give temperatures in ${units.temperature} and water in ${units.water}. Today is ${todayLocal()}.`,
         `Drafts: brews (brew logs), recipes, gear, bags (coffee), waters (water recipes) and filters (coffee filters, which aren't gear drafts). Only propose drafts when the person asks to add or change something; several are fine when they ask for several (for example two brews); there's no limit on how many: asked for ten recipes, give all ten. To change something that already exists, set editId to its id and fill only the fields to change, leaving the rest null or empty: a brew only when it's in the person's own log (editable), a recipe only when it's their own (not one with an owner), gear, bags, waters and filters they can see. For a quick change to a bag use actions instead of a draft: use_coffee with grams for coffee used without logging a brew, set_remaining with grams for how much is left (back to full = the bag size), finish_bag when a bag is empty, open_bag / unopen_bag (opened by mistake), unfinish_bag (a finished bag back to the Stash), freeze_bag / thaw_bag (now); the person confirms each with a tap. A change to an existing item is a draft with editId; the person reviews it or applies it with a tap, so never say it is done. When you prepare a new draft, fill every field you can from the conversation and the records: link the bag, brewer, grinder and recipe by id (a coffee that isn't in the Stash goes by name in coffee, inventoryId null) and copy what they imply (the bag's name; a recipe's dose, water, temperature, grind and steps; a grinder's units; a known bag's roaster, origin, process, roast level and tasting notes), and carry over everything the person said (rating, taste, notes, price, link, amounts). Leave a field null or empty only when nothing supports a value: do not invent missing values, ask for clarification when names are ambiguous, and use only ids you were given or looked up. Do not invent grinder ranges or specifications. A brewer draft needs defaultMethod, the grind category it brews with (one of: ${METHODS.join(", ")}). Dates are YYYY-MM-DD and never in the future; a bag bought today has purchaseDate today. For coffee words use Brewlab's own when one fits: roast levels ${vocab.roastLevels.map((l) => l.label).join(", ")}; processes ${vocab.processes.join(", ")} (decaffeination is its own field, not a process: ${Object.keys(DECAFFEINATION_METHODS).join(", ")}; keep the original process, e.g. Washed with swiss-water); species ${vocab.species.join(", ")} (a blend is a bag with components, each with its own origin, process, species and share); origins ${vocab.origins.join(", ")} (a blend may list its origins in its notes). An espresso or moka brew or recipe may say what it was made into: drinks ${(brewVocab.drinks ?? []).map((d) => d.label).join(", ")}; milks ${(brewVocab.milkTypes ?? []).map((m) => m.label).join(", ")}; milk in grams; never for other methods. A grind setting must be on the grinder's own dial (within dial min/max) and for a method it can grind; use methodRanges when present, otherwise leave grindSetting null. To move a setting between grinders use convert_grind.`,
         `Brews have scales (where the cup landed between two words, stops 1 to 5, 3 = the middle): ${loadBrewVocab().vocab.sliders.filter((s) => !s.retired).map((s) => `${s.id} = ${s.label} (1 ${s.low}${s.middle ? `, 3 ${s.middle}` : ""}, 5 ${s.high}${s.kind === "dialIn" ? `; aim ${s.target === "high" ? "5" : "3"}` : ""})`).join("; ")}. Lookups show a brew's answers in words. In a brew draft, put what the person says about how the cup brewed or tasted on these scales (for example "a bit sour" = extraction 2, "way too strong" = strength 5) and keep other taste words as tasteTags. For a coffee's dialing in (what to brew next, its best cup, how each setting went against the rating or a scale (outcome: e.g. what made cups sour = extraction), the latest cup against the previous and the best, what changed cup to cup, where recent cups landed) call dial_in; it weighs the cups like the coffee page (Same setup = the latest cup's brewer and grinder, when 4+). For a bag's use (coffee used, cups left, cost per cup, usual recipe) call get_bag.`,
+        `Gear of type other is an accessory (a kettle, scale, tamper …): kept as a record, never part of a brew or recipe. Gear with noLongerUsedSince is retired: don't suggest it for new brews or recipes. When the person says they got, paid for or stopped using something, use a gear draft with acquiredDate, price or retiredDate. You can add any gear and change any piece they can see, one draft each, as many as they ask for. ${web
+          ? "When they ask you to look up or fill in what their gear costs, search for each piece (all of it if they say all, leaving out what already has a pricePaid unless they ask to replace it) and give a draft with editId, price, priceCurrency and priceSource (the page): the current new price from the maker or a well-known shop, for the same model and version. Say these are today's prices, not what they paid, and name the ones you found no price for. Never give a price from memory."
+          : "You can't look prices up without web search: say so, and never give a price from memory."}`,
         "Coffee can be bought ground: a bag marked preGround (with its grindSize) has no grinder or grind setting, so leave both null for its brews, never suggest a different grind for it, and mention it when its size doesn't suit the method. A recipe can be for ground coffee too (preGround with grindSize, no grinder); left null, it goes by its coffee. For a new bag or recipe set preGround only when the person or the page says so.",
         "A grinder marked bladeGrinder has no dial, ranges or burrs: its brews and recipes have grindSize (how coarse it looks) and grindTimeSec (seconds it ran) in place of grindSetting, both optional. Never work a time out from another grinder's setting or from a dose, and never convert to or from one; use the times in its own brews, and advise grinding a little longer (finer) or shorter (coarser), in pulses with a shake between.",
         "Coffee filters (papers, cloths, metal filters, puck screens) are in the snapshot, and coffee_filters has more on them. A brew or recipe says which it used in filter; without that it isn't recorded, which is not the same as \"No filter\". In a brew or recipe draft, set filters by id when the person names one of theirs or the recipe it follows has one, leave it null when not said, and set noFilter true only when they say it was made without one. For a new filter, look for it with coffee_filters (library: true) and give its libraryId and size when it's there; otherwise fill only what's known. How many are left is worked out from the brews and only the person sets it: point them to the filter's editor in Gear, Filters (Count what's left, or add a pack). Say one filter runs faster or tastes better than another only from the person's own cups (compared in coffee_filters, or brew_troubleshoot), never from general knowledge as a fact, and don't change a grind for a filter by itself.",
@@ -1588,7 +1596,7 @@ export function brewRouter(db: DB) {
         const known = new Set([...(found.sources ? [] : found.urls), ...typed.map((u) => normUrl(u)).filter((u): u is string => !!u)]);
         // Prices the draft gives in another currency become the household's, before the checks see them (the note goes on the draft).
         const home = settings.currency, priceNotes = new Map<object, string>();
-        for (const d of out.bags) {
+        for (const d of [...out.bags, ...out.gear]) {
           if (d.price == null) { d.priceCurrency = null; continue; }
           const from = d.priceCurrency == null ? home : currencyCode(d.priceCurrency);
           const c = from && from !== home ? await convertPrice(d.price, from, home) : null;
@@ -1597,7 +1605,7 @@ export function brewRouter(db: DB) {
           d.priceCurrency = null;
         }
         const warnings = checkAssistantDrafts(out, uid, gearRows, { known, grounded: !!found.sources });
-        for (const d of out.bags) { const note = priceNotes.get(d); if (note) (d as any).warnings = [...((d as any).warnings ?? []), note]; }
+        for (const d of [...out.bags, ...out.gear]) { const note = priceNotes.get(d); if (note) (d as any).warnings = [...((d as any).warnings ?? []), note]; }
         // An empty answer would leave an empty turn the next request refuses (messages need text).
         if (!out.answer.trim()) out.answer = out.bags.length + out.brews.length + out.recipes.length + out.gear.length + out.waters.length + out.filters.length + out.actions.length ? "Here's a draft for you to review." : "I don't have an answer for that.";
         const payload = { ...out, warnings, lookups };
@@ -1734,10 +1742,21 @@ export function brewRouter(db: DB) {
     out.gear = each(out.gear, (d) => {
       const was = d.editId != null ? gearRows.find((g) => g.id === d.editId) : null;
       if (d.editId != null && !was) { warn("A change to gear you can't see was left out."); return false; }
-      if (was && was.type !== "other" && d.type && d.type !== was.type) {
-        warn(`${was.name} stays a ${was.type}: a grinder can't become a brewer or the other way round.`);
+      if (was && (was.type !== "other" || was.kind) && d.type && d.type !== was.type) {
+        warn(`${was.name} stays ${was.type === "other" ? "an accessory" : `a ${was.type}`}: one kind of gear can't become another.`);
         d.type = null;
         if (Object.entries(d).every(([k, v]) => k === "editId" || k === "warnings" || v == null || v === "" || (Array.isArray(v) && !v.length))) return false;
+      }
+      if ((d.type ?? was?.type) !== "other") d.kind = null;
+      for (const k of ["acquiredDate", "retiredDate"] as const) if (!pastDay(d[k])) { d[k] = null; warn(`The date ${k === "acquiredDate" ? "it was acquired" : "it stopped being used"} wasn't a valid past day, so it was left empty.`); }
+      const link = httpUrl(d.url), page = normUrl(link);
+      if (d.url && !(page && (pages.known.has(page) || page === normUrl(was?.url)))) { d.url = null; warn("The link wasn't a page the search found, so it was left empty."); }
+      else d.url = link;
+      // A looked-up price keeps only with a page the search found, and says it isn't what was paid.
+      const from = d.priceSource ? httpUrl(d.priceSource) : null, shop = normUrl(from);
+      if (d.price != null && d.priceSource) {
+        if (pages.grounded || (shop && pages.known.has(shop))) warn(`Price found ${from ? `at ${new URL(from).hostname.replace(/^www\./, "")}` : "online"}: change it if you paid something else.`);
+        else { d.price = null; warn("The price wasn't from a page the search found, so it was left empty."); }
       }
       return true;
     });

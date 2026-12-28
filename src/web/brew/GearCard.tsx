@@ -8,6 +8,7 @@ import { useState } from "react";
 import { exportItem } from "../ItemsTransfer";
 import { GearCareLines } from "./GearCare";
 import { useFilterCatalog } from "./Filters";
+import { useOwnedRows } from "./GearOwned";
 
 /**
  * A card that opens: a name and one line about it; a tap anywhere on it shows the rest (owner's choice 2026-12-26: Gear's cards were a
@@ -43,7 +44,7 @@ export function FoldCard({ name, summary, testId, onEdit, menu, picture, always,
 /** A piece of gear, folded to its name and one line. */
 export function GearCard({ gear: g, photos, onEdit }: { gear: Gear; /** Something in the list has a photo. */ photos: boolean; onEdit: () => void }) {
   const { recipes } = useData();
-  const shapes = useFilterCatalog();
+  const shapes = useFilterCatalog(), owned = useOwnedRows();
   const used = recipes.filter((r) => r.brewerId === g.id || r.grinderId === g.id).length;
   const usedWords = used ? `${used} recipe${used > 1 ? "s" : ""}` : null;
   const ranges = Object.keys(g.grindRanges?.methods ?? {}).length;
@@ -66,6 +67,7 @@ export function GearCard({ gear: g, photos, onEdit }: { gear: Gear; /** Somethin
     ...(!grinder && g.defaultMethod ? [["Brews as", METHOD_LABELS[g.defaultMethod]] as [string, string]] : []),
     ...(g.variants?.length ? [[grinder ? "Version" : "Variants", g.variants.join(", ")] as [string, string]] : []),
     ...(usedWords ? [["Used by", usedWords] as [string, string]] : []),
+    ...owned(g),
   ];
   return (
     <FoldCard name={g.name} summary={summary} testId={`gear-${g.id}`} onEdit={onEdit}

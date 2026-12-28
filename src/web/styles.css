@@ -1319,21 +1319,28 @@ html:not(.tabbar) .shell > nav.tabs { max-width: 1100px; margin-left: auto; marg
 .assistant-speaker { color: var(--muted); font-size: var(--fs-small); font-weight: 600; }
 .assistant-bubble { max-width: min(88%, 640px); padding: 12px 16px; border-radius: var(--card-radius); background: var(--surface); overflow-wrap: anywhere; }
 .assistant-message.user .assistant-bubble { background: var(--fill-2); color: var(--text); }
-.assistant-review { display: block; margin-top: 12px; }
+/* What a reply offers, under its bubble: a row each, with small buttons beside it (below it when they don't fit). */
+.assistant-offers { list-style: none; margin: 4px 0 0; padding: 0 14px; width: min(100%, 640px); background: var(--surface-2); border-radius: var(--card-radius); overflow-wrap: anywhere; }
+.assistant-offers > li { padding: 12px 0; }
+.assistant-offers > li + li { border-top: 1px solid var(--line); }
+.assistant-offer { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px 12px; }
+.assistant-offer-text { flex: 1 1 150px; min-width: 0; display: grid; gap: 2px; }
+.assistant-offer-buttons { display: flex; gap: 8px; }
+.assistant-offer-buttons > button { padding-inline: 14px; }
+.assistant-offer-all > button { width: 100%; }
 .assistant-thinking { color: var(--muted); }
 .assistant-lookups { margin: 8px 0 0; }
 .assistant-about { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; padding: 8px 12px; background: var(--fill); border-radius: var(--radius); }
 .assistant-about strong { overflow-wrap: anywhere; min-width: 0; }
 .assistant-about button { margin-left: auto; }
-.assistant-draft { display: flex; flex-direction: column; align-items: flex-start; }
 .assistant-sources { margin-top: 10px; }
 .assistant-sources ul { margin: 4px 0 0; padding-left: 18px; }
 .assistant-sources a { overflow-wrap: anywhere; }
 .assistant-tools { justify-content: space-between; align-items: baseline; gap: 12px; }
 .assistant-warnings { margin: 10px 0 0; padding-left: 18px; }
-.assistant-changes { margin: 6px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
-.assistant-draft .assistant-warnings { margin-top: 4px; }
-.assistant-saved { margin: 12px 0 0; color: var(--muted); font-weight: 600; }
+.assistant-changes { margin: 0; padding: 0; list-style: none; color: var(--muted); overflow-wrap: anywhere; }
+.assistant-offers .assistant-warnings { margin: 4px 0 0; padding: 0; list-style: none; }
+.assistant-saved { color: var(--muted); font-weight: 600; }
 .assistant-welcome .assistant-privacy { margin-top: 16px; }
 .assistant-compose { display: flex; align-items: center; gap: 8px; width: 100%; max-width: 760px; margin: 0 auto; }
 .assistant-compose textarea { flex: 1 1 auto; min-width: 0; resize: vertical; max-height: 35vh; }
@@ -2256,3 +2263,11 @@ html.tabbar .toggles button { padding-inline: 8px; }
 /* A quiet heading stays quiet in a card's header too. */
 .card > header h3.eyebrow { font-size: var(--fs-small); font-weight: 500; }
 .grind-percent > p { margin: 0; }
+
+/* Gear → Accessories' headings, and what's no longer used folded away. */
+.gear-group + .gear-group { margin-top: 20px; }
+.retired-gear { margin-top: 20px; }
+.retired-gear > summary { padding: 12px 0; cursor: pointer; font-weight: 600; }
+.fold-card a.accessory-link { align-self: flex-start; justify-self: start; }
+.retired-gear:not([open]) > :not(summary) { display: none; } /* Chromium lays a closed <details> out, which adds empty scrolling */
+.accessory-notes { white-space: pre-line; }

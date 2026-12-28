@@ -275,8 +275,8 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
 /** Gear the instance owns, in the shape the recipe renderer needs. */
 /** The gear one person can brew with (all of it while gear is shared). The seed's is the admin's. */
 export function ownedGear(db: DB, uid = 1): OwnedGear[] {
-  const own = householdSettings(db).sharing.gear ? "" : " WHERE ownerId=?";
-  return (db.prepare(`SELECT id, catalogId, name, type, category, units, grindRanges, profiles FROM gear_items${own}`).all(...(own ? [uid] : [])) as any[]).map((g) => ({
+  const own = householdSettings(db).sharing.gear ? "" : " AND ownerId=?";
+  return (db.prepare(`SELECT id, catalogId, name, type, category, units, grindRanges, profiles FROM gear_items WHERE retiredDate IS NULL${own}`).all(...(own ? [uid] : [])) as any[]).map((g) => ({
     ...g,
     grindRanges: g.grindRanges ? JSON.parse(g.grindRanges) : null,
   }));

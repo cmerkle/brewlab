@@ -24,6 +24,7 @@ import { reopenFor, useKeepForReload, type Reopen } from "../reopen";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, type Brew, type Recipe } from "../api";
 import { useData, useDemo, useOneOpen, NumInput, WaterInput, Field, FullScreen, ErrorBox, getPref, setPref, useAction, SearchInput, Glyph, useTemp, TempInput, useVocab, confirmDiscard, fmtRating, relativeDayLabel, fmtTime, Menu, AutoTextarea, TimeInput } from "../ui";
+import { inUse, offered } from "../../shared/gear";
 import { GrinderSwitcher, grindFor, grindLabel, methodOf, useGrinders } from "../grindui";
 import { ScaleDialog, planFromRecipe, type BrewPlan } from "./ScaleDialog";
 import { fmtG, fmtRatio, ratioOf, RATIO_TOGGLES, scaleSteps, scaleStepTimes, timeFactor, hasTimeText, hasUnscaledQuantities, incompleteWaterTarget, noWaterTargets, validateBrewPlan, type Step } from "../../shared/brew";
@@ -200,7 +201,7 @@ export function RecipeCard({ r, brews = [], onBrew, onEdit, onEditGrinder }: { r
   const prefKey = `grinder.recipe.${r.id}`;
   // Only a grinder picked here is remembered; otherwise the recipe's own, also after it's edited.
   const [picked, setGrinderIdRaw] = useState<string | null>(() => getPref<string | null>(prefKey, null));
-  const grinderId = picked && gear.some((g) => g.id === picked) ? picked : r.grinderId;
+  const grinderId = picked && gear.some((g) => g.id === picked && inUse(g)) ? picked : r.grinderId;
   const setGrinderId = (id: string) => {
     setGrinderIdRaw(id);
     setPref(prefKey, id);
@@ -346,14 +347,14 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
   const grinders = gear.filter((g) => g.type === "grinder");
   const [f, setF] = useState(() => ({
     name: source?.name ?? "",
-    brewerId: (initial ? initial.brewerId ?? null : source?.brewerId ?? brewers[0]?.id ?? null) as string | null,
+    brewerId: (initial ? initial.brewerId ?? null : source?.brewerId ?? brewers.find(inUse)?.id ?? null) as string | null,
     brewerName: source?.brewerName ?? null,
     method: (source?.method ?? null) as Method | null,
     coffee: source?.coffee || (source?.inventoryId != null ? bags.find((b) => b.id === source.inventoryId)?.name ?? "" : ""),
     doseG: (initial ? initial.doseG ?? null : source?.doseG ?? 20) as number | null,
     waterG: (initial ? initial.waterG ?? null : source?.waterG ?? 320) as number | null,
     tempC: (initial ? initial.tempC ?? null : source?.tempC ?? 93) as number | null,
-    grinderId: (initial ? initial.grinderId ?? null : source?.grinderId ?? grinders[0]?.id ?? null) as string | null,
+    grinderId: (initial ? initial.grinderId ?? null : source?.grinderId ?? grinders.find(inUse)?.id ?? null) as string | null,
     grinderName: source?.grinderName ?? null,
     grindSetting: source?.grindSetting ?? null as number | null,
     grindSecondary: source?.grindSecondary ?? "",
@@ -578,7 +579,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
           <Field label="Brewer" htmlFor="re-brewer">
             <select id="re-brewer" value={f.brewerId ?? ""} onChange={(e) => pickBrewer(e.target.value || null)}>
               {(!f.brewerId || brewerMissing) && <option value="">{f.brewerName ?? "None"}{brewerMissing ? " (removed)" : ""}</option>}
-              {brewers.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              {offered(brewers, f.brewerId, source?.brewerId).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
           </Field>
           {isAiden ? <Field label="Brew" htmlFor="re-aiden-kind" hint={cold ? "Uses the Aiden's own Cold Brew profile (in Guided Brew), so there's nothing to send." : undefined}>
@@ -626,7 +627,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
               setGrindMessage(choice?.warning ?? choice?.message ?? (choice?.converted ? "Estimated from the previous grinder; dial in to taste." : "Enter a setting for this grinder."));
               setF((x) => ({ ...x, grinderId: id, grinderName: choice?.grinderName ?? null, grindSetting: choice?.setting ?? null, grindSize: toBlade ? usualSize(brewVocab, effMethod) : null, grindTimeSec: null, grindSecondary: secondary })); }}>
               {(!f.grinderId || !grinders.some((g) => g.id === f.grinderId)) && <option value="">{f.grinderName ?? "None"}</option>}
-              {grinders.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+              {offered(grinders, f.grinderId, source?.grinderId).map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
             </select>
           </Field>
           {!isAiden && category}

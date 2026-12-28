@@ -19,7 +19,6 @@ Ideas for later releases. Nothing here is promised or dated; what has shipped is
 
 ## Espresso
 
-- **Puck prep gear.** Add your WDT tool, distributor, tamper, dosing funnel and the like in Gear, next to grinders, brewers and filters. Puck screens stay with the filters.
 - **Puck prep steps.** Espresso recipes can list how the puck is prepared (WDT, distribute, tamp) before the shot, with the tool used for each. Brew setup shows the steps, and the log keeps what you did.
 - **Shot settings.** Pre-infusion time and pressure as fields of espresso recipes and brews. CoffeeJSON recipes that have them would fill them in; today they go to the notes.
 

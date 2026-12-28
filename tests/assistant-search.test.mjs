@@ -90,3 +90,21 @@ test("assistant searches the web when the provider can and the setting allows", 
   assert.match(request.input, /You cannot look anything up online/);
   assert.deepEqual(off.body.sources, [], "sources are dropped when search didn't run");
 });
+
+test("looked-up gear prices keep only with a page the search found, and say they aren't what was paid", async () => {
+  await call("PUT", "/api/settings", { assistantWebSearch: true });
+  const kettle = (await call("POST", "/api/gear", { type: "other", name: "Example Kettle", kind: "Kettle" })).body, scale = (await call("POST", "/api/gear", { type: "other", name: "Example Scale", kind: "Scale" })).body;
+  const was = { bags: reply.bags, gear: reply.gear, sources: reply.sources };
+  const draft = (o) => ({ editId: null, name: null, type: null, brand: null, details: null, units: null, burrs: null, defaultMethod: null, ...o });
+  searched = ["https://shop.example/kettle"];
+  Object.assign(reply, { bags: [], sources: [{ title: "Kettle", url: "https://shop.example/kettle" }], gear: [draft({ editId: kettle.id, price: 165, priceCurrency: "USD", priceSource: "https://shop.example/kettle" }),
+    draft({ editId: scale.id, price: 80, priceCurrency: "USD", priceSource: "https://shop.example/remembered" }), draft({ name: "Example Tamper", type: "other", kind: "Tamper", price: 40 })] });
+  const { gear } = (await call("POST", "/api/assistant", { messages: [{ role: "user", text: "Look up prices for all my gear" }] })).body;
+  assert.match(request.input, /search for each piece/);
+  assert.equal(gear[0].price, 165);
+  assert.match(gear[0].warnings.join(" "), /Price found at shop\.example: change it if you paid something else/);
+  assert.equal(gear[1].price, null);
+  assert.match(gear[1].warnings.join(" "), /wasn't from a page the search found/);
+  assert.deepEqual([gear[2].price, gear[2].kind, gear[2].warnings], [40, "Tamper", []], "a price the person stated needs no page");
+  Object.assign(reply, was);
+});

@@ -11,6 +11,8 @@ import { AutoTextarea, Switch, useTabRow, ListFields, copyText, useData, ListTex
 import { FiltersTab, FitFields, useFilterCatalog } from "./Filters";
 import { GearCard } from "./GearCard";
 import { GearPhotoField } from "./GearPhoto";
+import { OwnedFields, ownedBody, ownedForm, UsedThenRetired } from "./GearOwned";
+import { AccessoriesTab, AccessoryEditor } from "./Accessories";
 import type { FilterFit } from "../../shared/coffeefilter";
 import { settingCount, tooFewSettings, METHODS, METHOD_LABELS, CATEGORY_METHOD, AUTOMATIC_KINDS, validateRanges, type Method, type GrindRanges } from "../../shared/grind";
 import { estimateRanges, estimateNoteFor, type EstimateRules } from "../../shared/estimate";
@@ -19,8 +21,7 @@ const TYPES = [
   { id: "grinder", slug: "grinders", label: "Grinders" },
   { id: "brewer", slug: "brewers", label: "Brewers" },
   { id: "filter", slug: "filters", label: "Filters" },
-  // Retired type: older installs may still hold some; shown only then, so they can be removed.
-  { id: "other", slug: "other", label: "Other" },
+  { id: "other", slug: "accessories", label: "Accessories" },
 ] as const;
 
 /** The Gear page's tabs (`#/brew/gear/<tab>`), and the piece of gear being edited (`…/edit_<id>`; "_" is never in an id). */
@@ -30,12 +31,12 @@ export const gearEditArg = (id: string) => `edit_${id}`;
 export const gearTabHref = (t: GearSection) => `#/brew/gear/${TYPES.find((x) => x.id === t)!.slug}`;
 /** What the address says: a tab, or a piece of gear on its own tab (a link from before the tabs has its bare id); else the tab last used on this device. */
 function gearRoute(arg: string, gear: GearT[]): { tab: GearSection; editId: string | null } {
-  const shown = (t: GearSection | undefined) => (t && (t !== "other" || gear.some((g) => g.type === "other")) ? t : null);
+  if (arg === "other") arg = "accessories"; // the tab's address before 0.27
   const named = TYPES.find((t) => t.slug === arg);
   // Filters are their own table (Filters.tsx), so `filter` is never a gear item's type.
   const item = named || !arg ? undefined : gear.find((g) => g.id === (arg.startsWith("edit_") ? arg.slice(5) : arg));
   const last = TYPES.find((t) => t.id === getPref<string>(GEAR_TAB_PREF, "grinder"));
-  return { tab: shown(named?.id) ?? shown(item?.type) ?? shown(last?.id) ?? "grinder", editId: item?.id ?? null };
+  return { tab: named?.id ?? item?.type ?? last?.id ?? "grinder", editId: item?.id ?? null };
 }
 
 export function GearTabs({ active }: { active: string }) {
@@ -46,7 +47,7 @@ export function GearTabs({ active }: { active: string }) {
   return (
     <nav className="tabs" aria-label="Gear sections" data-testid="gear-tabs" ref={nav}>
       {/* Views of one page, like Insights' tabs: switching replaces the history entry, so Back leaves Gear. */}
-      {TYPES.filter((t) => t.id !== "other" || gear.some((g) => g.type === "other")).map((t) => <a key={t.id} href={gearTabHref(t.id)} className={tab === t.id ? "on" : ""}
+      {TYPES.map((t) => <a key={t.id} href={gearTabHref(t.id)} className={tab === t.id ? "on" : ""}
         aria-current={tab === t.id ? "page" : undefined} data-testid={`gear-tab-${t.slug}`}
         onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); location.replace(gearTabHref(t.id)); }}>
         {t.label}{due(t.id) && <><span className="tab-dot" aria-hidden="true" /><span className="sr-only"> (gear care due)</span></>}</a>)}
@@ -57,9 +58,9 @@ export function GearTabs({ active }: { active: string }) {
 /** The title bar's + on Gear: for what the tab holds. (A Brewlab JSON file has no filters.) */
 export function GearAddMenu({ active, onImport }: { active: string; onImport: () => void }) {
   const { gear } = useData();
-  const t = gearRoute(active, gear).tab, what = t === "other" ? "grinder" : t;
+  const t = gearRoute(active, gear).tab, what = t === "other" ? "accessory" : t;
   return <Menu label="Add gear" icon="plus" primary items={[
-    { label: `New ${what}…`, onClick: () => fireAction("add-custom-gear"), testId: "add-blank" }, { label: `${what[0].toUpperCase()}${what.slice(1)} library…`, onClick: () => fireAction("add-gear"), testId: "add-new" },
+    { label: `New ${what}…`, onClick: () => fireAction("add-custom-gear"), testId: "add-blank" }, ...(t === "other" ? [] : [{ label: `${what[0].toUpperCase()}${what.slice(1)} library…`, onClick: () => fireAction("add-gear"), testId: "add-new" }]),
     { label: "Import Brewlab JSON…", onClick: onImport, testId: "add-import" },
   ]} />;
 }
@@ -76,7 +77,7 @@ export function Gear({ arg }: { arg: string }) {
   const [picking, setPicking] = useState(false);
   const kind: GearTab = tab === "brewer" ? "brewer" : "grinder";
   const [blank, setBlank] = useState<GearTab>(kind);
-  useAction("add-gear", () => { if (tab !== "filter") setPicking(true); }); // Filters.tsx has its own
+  useAction("add-gear", () => { if (tab === "other") setEditing("new"); else if (tab !== "filter") setPicking(true); }); // Filters.tsx has its own
   useAction("add-custom-gear", () => { if (tab === "filter") return; setBlank(kind); setEditing("new"); });
   // A brewer just added (library or custom): offer the library's recipes and filters for it.
   const [offer, setOffer] = useState<BrewerOffer | null>(null);
@@ -104,28 +105,33 @@ export function Gear({ arg }: { arg: string }) {
       if (g) setEditing(g);
     }
   }, [editId, gear]);
+  const [convert, setConvert] = useState(false); // an old "Other" item opened as the grinder or brewer it is
   const close = () => {
     setEditing(null);
+    setConvert(false);
     if (arg && !TYPES.some((t) => t.slug === arg)) setLand(tab); // opened by a link to this piece: on to its tab
   };
   return (
     <div className="stack">
       {tab === "filter" && <FiltersTab />}
-      {TYPES.filter((t) => t.id === tab && t.id !== "filter").map((t) => {
+      {tab === "other" && <AccessoriesTab onEdit={setEditing} onAdd={() => setEditing("new")} />}
+      {TYPES.filter((t) => t.id === tab && t.id !== "filter" && t.id !== "other").map((t) => {
         const items = gear.filter((g) => g.type === t.id);
         return (
           <section key={t.id}>
             <h2 className="sr-only">{t.label}</h2>
             {loaded && items.length === 0 && <div className="card"><p>No {t.label.toLowerCase()} yet.</p>
               <div className="row wrap"><button className="primary" onClick={() => setPicking(true)}>Add from the library</button></div></div>}
-            <div className="cards gear-cards">
-              {items.map((g) => <GearCard key={g.id} gear={g} photos={items.some((x) => x.photo)} onEdit={() => setEditing(g)} />)}
-            </div>
+            <UsedThenRetired items={items}>{(list) => <div className="cards gear-cards">
+              {list.map((g) => <GearCard key={g.id} gear={g} photos={items.some((x) => x.photo)} onEdit={() => setEditing(g)} />)}
+            </div>}</UsedThenRetired>
           </section>
         );
       })}
       {picking && <LibraryPicker kind={kind} onClose={() => setPicking(false)} onCustom={() => { setPicking(false); setBlank(kind); setEditing("new"); }} onAdded={(g) => void added(g)} />}
-      {editing && <GearEditor item={editing === "new" ? null : editing} startType={blank} onClose={close} onCreated={(g) => void added(g)} />}
+      {editing && !convert && (editing === "new" ? tab === "other" : editing.type === "other")
+        ? <AccessoryEditor item={editing === "new" ? null : editing} onClose={close} onCreated={(g) => void added(g)} onConvert={() => setConvert(true)} />
+        : editing && <GearEditor item={editing === "new" ? null : editing} startType={blank} onClose={close} onCreated={(g) => void added(g)} />}
       {offer && <LibraryRecipes brewer={offer} onClose={() => setOffer(null)} onDone={() => { setOffer(null); setPicking(false); }} />}
     </div>
   );
@@ -133,9 +139,9 @@ export function Gear({ arg }: { arg: string }) {
 
 type RangeForm = Partial<Record<Method, { low: number | null; high: number | null }>>;
 
-export type AssistantGearDraft = { name: string | null; type: GearT["type"] | null; brand: string | null; details: string | null; units: string | null; burrs: string | null; variants?: string[] | null; defaultMethod: Method | null; automatic?: boolean | null; /** A blade grinder (no dial). */ blade?: boolean | null };
+export type AssistantGearDraft = { kind?: string | null; url?: string | null; acquiredDate?: string | null; price?: number | null; retiredDate?: string | null; name: string | null; type: GearT["type"] | null; brand: string | null; details: string | null; units: string | null; burrs: string | null; variants?: string[] | null; defaultMethod: Method | null; automatic?: boolean | null; /** A blade grinder (no dial). */ blade?: boolean | null };
 /**
- * `template`: a library entry (GET /api/catalog/gear/:id) to start from: its specs, cited ranges and their source are
+ * `template`: a library entry (with `draft`: only its date, price and no longer used) (GET /api/catalog/gear/:id) to start from: its specs, cited ranges and their source are
  * filled in, and Save installs it from the library (linked, so library updates still apply), then saves any changes.
  */
 export function GearEditor({ item, startType = "grinder", template, onClose, draft, onSaved, onCreated, resume, onEdit, warnings, aiEdit, changes, onDiscard }: { item: GearT | null; /** A blank one's type (the tab it was added from). */ startType?: "grinder" | "brewer"; template?: GearT; onClose: () => void; draft?: AssistantGearDraft; onSaved?: () => void; /** A new item, once saved. */ onCreated?: (g: GearT) => void } & DraftProps) {
@@ -175,6 +181,7 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
     direction: base?.direction ?? "coarser-up" as "coarser-up" | "finer-up",
     care: careForm(src?.care),
     photo: src?.photo ?? null as string | null,
+    ...ownedForm(item ?? draft),
     ...((resume?.f ?? {}) as {}),
     // Edits kept by a version before 0.26 have them as one text with commas.
     ...(typeof resume?.f?.variants === "string" ? { variants: resume.f.variants.split(",").map((s: string) => s.trim()).filter(Boolean) as string[] } : {}),
@@ -306,6 +313,7 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
       variants: f.type === "brewer" || (f.type === "grinder" && (f.variants.some((v: string) => v.trim()) || src?.variants)) ? f.variants.map((s: string) => s.trim()).filter(Boolean) : null,
       defaultMethod: f.type === "brewer" ? f.defaultMethod : null, automatic: f.type === "brewer" ? f.automatic : null, profiles: f.type === "brewer" ? f.profiles : null, grindRanges,
       category: f.category || null,
+      ...ownedBody(f, item),
       ...(f.photo !== (src?.photo ?? null) ? { photo: f.photo } : {}),
       // Unchanged: left as it is (library gear keeps following the library's id until you set one).
       ...(f.type === "brewer" && JSON.stringify(f.filterFits) !== JSON.stringify(src?.filterFits ?? []) ? { filterFits: f.filterFits.filter((x: FilterFit) => x.fit) } : {}),
@@ -356,7 +364,7 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
         {/* A library entry opened from an assistant draft (it has the draft's props) says so too; its specs and ranges are
             the library's, not the model's. */}
         {(draft || aiEdit || (template && onEdit)) && <AiDraftNote onDiscard={onDiscard} warnings={warnings} changes={aiEdit ? changes : undefined}
-          text={aiEdit ? AI_EDIT_NOTE : draft ? "AI-generated draft. Check the details before saving; grinder ranges are left for you to enter." : "Suggested by the assistant and filled in from the Brewlab library, with its cited ranges. Check the details before saving."} />}
+          text={aiEdit ? AI_EDIT_NOTE : draft && !template ? "AI-generated draft. Check the details before saving; grinder ranges are left for you to enter." : "Suggested by the assistant and filled in from the Brewlab library, with its cited ranges. Check the details before saving."} />}
         <div className="group">
           <Field label="Name" htmlFor="ge-name"><AutoTextarea singleLine id="ge-name" value={f.name} onChange={(e) => set("name", e.target.value)} /></Field>
           {askType && <Field label="Type" htmlFor="ge-type">
@@ -553,6 +561,7 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
           <input id="ge-coffeejson" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="none" value={f.coffeejsonId} onChange={(e) => set("coffeejsonId", e.target.value)} />
         </Field>
         </div>
+        <OwnedFields value={f} onChange={(p) => setF((x) => ({ ...x, ...p }))} />
         <CareFields type={f.type} category={f.category} value={f.care} onChange={(v) => set("care", v)} />
         <ErrorBox error={error} />
         {item && (

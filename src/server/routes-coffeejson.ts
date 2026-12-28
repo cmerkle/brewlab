@@ -1,6 +1,7 @@
 // CoffeeJSON (src/shared/coffeejson.ts, docs/COFFEEJSON.md): open what someone sent, share a recipe or a bag.
 // All of it only reads: opening returns drafts for the bag and recipe editors (nothing is saved until the person saves),
 // sharing returns the document and its link. Nothing here calls out, so the online demo can use them too.
+import { inUse } from "../shared/gear.js";
 import type { UsedFilter } from "../shared/coffeefilter.js";
 import { versionMatch } from "../shared/variants.js";
 import { loadBrewVocab } from "./catalog.js";
@@ -88,7 +89,7 @@ const LANG = /^[A-Za-z]{1,8}(-[A-Za-z0-9]{1,8})*$/;
 export function coffeeJsonRouter(db: DB) {
   const r = express.Router();
   const bad = (res: Response, msg: string, code = 400, kind?: string) => res.status(code).json({ error: msg, ...(kind ? { kind } : {}) });
-  const myGear = (req: Request): Grinder[] => visibleRows(db, uidOf(req), "gear", { order: "name" }).map(gearRow);
+  const myGear = (req: Request): Grinder[] => visibleRows(db, uidOf(req), "gear", { order: "name" }).filter((g: any) => inUse(g)).map(gearRow);
   /** The library's grinder for a CoffeeJSON id: the version the sender names, else the first (whose version is then said). */
   const libraryGrinder = (id: string, variant: string | null): Grinder | null => {
     const all = loadCatalog().gear.filter((g) => g.type === "grinder" && g.coffeejsonId === id);

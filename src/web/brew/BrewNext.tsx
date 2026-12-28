@@ -6,6 +6,7 @@ import type { Bag, Recipe } from "../api";
 import { Switch, CardHead, NumInput, useData, useVocab } from "../ui";
 import { effectiveWindow } from "../../shared/coffee";
 import { freshnessAge, type RestState } from "../../shared/stash";
+import { inUse } from "../../shared/gear";
 import { brewNext, stashLow } from "../../shared/brewnext";
 
 export function BrewNextCard({ onBrew, onChoose }: { onBrew: (bag: Bag, recipe: Recipe) => void; onChoose: (bag: Bag) => void }) {
@@ -22,7 +23,7 @@ export function BrewNextCard({ onBrew, onChoose }: { onBrew: (bag: Bag, recipe: 
       return { id: b.id, name: b.name, status: b.status, remainingG: b.remainingG, roastLevel: b.roastLevel, grindSize: b.preGround ? b.grindSize : null, rest, frozen: age.frozen,
         daysToPeakEnd: w && day != null ? w.peakEnd - day : null, daysToRest: w && day != null ? w.rest - day : null };
     });
-    return { picks: brewNext(next, brews, recipes.map((r) => ({ ...r, method: methodOf(r, gear) })), 3, words), low: stashLow(bags, brews, settings.brewNext.lowDays, now) };
+    return { picks: brewNext(next, brews, recipes.filter((r) => gear.every((g) => g.id !== r.brewerId || inUse(g))).map((r) => ({ ...r, method: methodOf(r, gear) })), 3, words), low: stashLow(bags, brews, settings.brewNext.lowDays, now) };
   }, [bags, brews, recipes, vocab, settings, gear, words]);
   if (!settings.brewNext.enabled || (!picks.length && !low)) return null;
   const shown = more ? picks : picks.slice(0, 1);

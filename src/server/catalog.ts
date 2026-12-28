@@ -742,13 +742,16 @@ const BrewVocabSchema = z.object({
   drinks: z.array(z.object({ label: z.string().min(1).max(40), aliases: z.array(z.string().min(1).max(40)).optional(), milk: z.boolean().optional(),
     milkG: z.number().positive().max(1000).optional() }).refine((d) => d.milk || d.milkG == null, "milkG is for milk drinks")).max(40).default([]),
   milkTypes: z.array(z.object({ label: z.string().min(1).max(40), aliases: z.array(z.string().min(1).max(40)).optional() })).max(40).default([]),
+  accessoriesAbout: z.string().optional(),
+  accessories: z.array(z.object({ label: z.string().min(1).max(40), plural: z.string().min(1).max(40), aliases: z.array(z.string().min(1).max(40)).optional(), group: z.string().min(1).max(40).optional(),
+    icon: z.enum(["kettle", "scale", "server", "storage", "tool"]) }).strict()).max(40).default([]),
   grindSizesAbout: z.string().optional(),
   grindSizesSources: z.array(z.url({ protocol: /^https$/ })).min(1).optional(),
   grindSizes: z.array(z.object({ id: z.enum(GRIND_SIZES), suits: z.string().min(1).max(60), looks: z.string().min(1).max(60) })).max(GRIND_SIZES.length).default([]),
   sizesFor: z.partialRecord(z.enum(METHODS), z.array(z.enum(GRIND_SIZES)).min(1).max(GRIND_SIZES.length)).default({}),
 }).superRefine((v, ctx) => {
   if (v.grindSizes.length && !v.grindSizesSources) ctx.addIssue({ code: "custom", path: ["grindSizesSources"], message: "grind sizes need a source" });
-  for (const k of ["taste", "process", "drinks", "milkTypes"] as const) {
+  for (const k of ["taste", "process", "drinks", "milkTypes", "accessories"] as const) {
     const seen = new Set<string>();
     for (const w of v[k]) for (const n of [w.label, ...(w.aliases ?? [])].map((x) => x.toLowerCase())) {
       if (seen.has(n)) ctx.addIssue({ code: "custom", path: [k], message: `"${n}" is listed twice` });
@@ -785,12 +788,13 @@ const GearCareSchema = z.object({
   about: z.string().optional(),
   version: z.number().int().positive(),
   tasks: z.array(z.object({
-    id: CareTaskId.refine((id) => !id.startsWith(OWN_TASK), "Ids starting with own- are for reminders people name themselves"), label: z.string().min(1).max(60), global: z.literal(true).optional(), type: z.enum(["grinder", "brewer"]),
-    categories: z.array(z.enum(CATEGORIES)).min(1).optional(), unit: z.enum(["g", "brews"]),
+    id: CareTaskId.refine((id) => !id.startsWith(OWN_TASK), "Ids starting with own- are for reminders people name themselves"), label: z.string().min(1).max(60), global: z.literal(true).optional(), type: z.enum(["grinder", "brewer", "other"]),
+    categories: z.array(z.string().min(1).max(40)).min(1).optional(), unit: z.enum(["g", "brews"]),
     amount: careNumber(CARE_LIMITS.amount), days: careNumber(CARE_LIMITS.days),
     info: z.string().max(400).optional(), source: z.string().regex(/^https:\/\/\S+$/).optional(),
   }).strict().refine((t) => (t.unit === "g") === (t.type === "grinder"), "Grinders count grams, brewers count brews")),
-}).refine((c) => new Set(c.tasks.map((t) => t.id)).size === c.tasks.length, "Two care tasks have the same id");
+}).refine((c) => c.tasks.every((t) => t.type === "other" ? t.amount == null : (t.categories ?? []).every((k) => (CATEGORIES as readonly string[]).includes(k))), "A task's categories are kinds of gear; an accessory's are its types, and it counts days only")
+  .refine((c) => new Set(c.tasks.map((t) => t.id)).size === c.tasks.length, "Two care tasks have the same id");
 let gearCareCache: { tasks: CareTask[]; error: string | null } | null = null;
 export function loadGearCare(dir = CATALOG_DIR, fresh = false): { tasks: CareTask[]; error: string | null } {
   if (gearCareCache && !fresh && dir === CATALOG_DIR) return gearCareCache;

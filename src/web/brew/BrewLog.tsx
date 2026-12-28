@@ -1,3 +1,4 @@
+import { offered } from "../../shared/gear";
 import { GrindInput } from "./GrindInput";
 import { BladeFields, GroundFields, beansChange, bladeValue, groundValue, type GroundValue } from "./GrindFields";
 import { byBlade, isBlade } from "../../shared/blade";
@@ -717,7 +718,7 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
           <Field label="Brewer" htmlFor="bl-brewer">
             <select id="bl-brewer" value={f.brewerId ?? ""} onChange={(e) => { const id = e.target.value || null; setF((x) => ({ ...x, brewerId: id, aidenBasket: null, aidenProgram: null })); }}>
               <option value="">{f.brewerName && !f.brewerId ? f.brewerName : "None"}</option>
-              {brewers.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              {offered(brewers, f.brewerId, brew?.brewerId).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
           </Field>
         {aidenHot && <AidenBasketPick recipe={{ waterG: itsWater, ratio: itsRatio, basket: itsBasket }} onChange={setAidenAmounts} idPrefix="bl" />}
@@ -741,7 +742,7 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
               const own = brew && id === brew.grinderId, its = !brew && !now ? recipes.find((r) => r.id === f.recipeId) : null;
               setF((x) => ({ ...x, grinderId: id, grindSecondary: own ? brew.grindSecondary ?? "" : "", ...bladeValue(own ? brew : null), grindSetting: own ? brew.grindSetting ?? null : its && id ? grindFor(its, id, grinders, gear).setting : null })); }}>
               <option value="">{f.grinderName && !f.grinderId ? f.grinderName : "None"}</option>
-              {grinders.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+              {offered(grinders, f.grinderId, brew?.grinderId).map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
             </select>
           </Field>
           {blade ? <BladeFields idPrefix="bl" value={bladeValue(f)} onChange={(v) => setF((x) => ({ ...x, ...v }))} grinderId={f.grinderId} method={itsMethod ?? brew?.method ?? pickedRecipe?.method ?? null} doseG={held.dose} />
