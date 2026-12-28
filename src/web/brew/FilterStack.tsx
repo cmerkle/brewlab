@@ -3,7 +3,10 @@
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { useData } from "../ui";
 import type { CoffeeFilter } from "../api";
-import type { FiltersUsed, UsedFilter } from "../../shared/coffeefilter";
+import { asksPlace, type FiltersUsed, type UsedFilter } from "../../shared/coffeefilter";
+import type { Method } from "../../shared/grind";
+import { methodOf } from "../grindui";
+import { useBrewVocab } from "./Advice";
 
 type Look = Pick<CoffeeFilter, "material" | "color">;
 /** The filter's own look; one that's gone (or isn't shared with you) is drawn as white paper. */
@@ -46,9 +49,11 @@ function CoffeeArt() {
 
 const Grip = () => <svg className="stack-grip" viewBox="0 0 8 16" width="8" height="16" aria-hidden="true">{[3, 8, 13].flatMap((y) => [2, 6].map((x) => <circle key={`${x}-${y}`} cx={x} cy={y} r="1.2" />))}</svg>;
 
-/** Drawn when there's something to see: more than one filter, or one on top; else null (its name says it). */
-export const stackOf = (l: FiltersUsed | undefined): UsedFilter[] | null =>
-  l?.some((f) => f.place) && (l.some((f) => f.place === "top") || l.reduce((n, f) => n + f.n, 0) > 1) ? l : null;
+/** Always drawn where a filter can go over or under the coffee, one filter too (owner's choice 2026-12-27); null elsewhere (its name says it). */
+export function useStack(x: { filters?: FiltersUsed; method: Method | null; brewerId: string | null }): UsedFilter[] | null {
+  const { gear } = useData(), vocab = useBrewVocab();
+  return x.filters?.length && asksPlace(methodOf(x, gear), vocab) ? x.filters : null;
+}
 /** A brew's or recipe's stack, to look at. */
 export function FilterStackView({ filters }: { filters: UsedFilter[] }) {
   const { filters: all } = useData();

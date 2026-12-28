@@ -102,7 +102,7 @@ try {
   assert.equal(await picked("#bl-filter"), "Renamed Mesh");
   await page.getByRole("button", { name: "Back" }).first().click(); await gone();
 
-  // An opened recipe draws a stack, and names a single filter.
+  // An opened espresso recipe draws its stack, one filter too; a pour-over names it.
   const { id: _r, ...base2 } = recipe;
   const drawn = await send("POST", "/recipes", { ...base2, name: "Drawn shot", method: "espresso", filters: [{ id: paper.id, n: 2 }, { id: mesh.id, place: "top" }] });
   const plainOne = await send("POST", "/recipes", { ...base2, name: "One paper", method: "espresso", filters: [{ id: paper.id }] });
@@ -114,8 +114,20 @@ try {
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/recipe-stack.png` }).catch(() => {});
   const single = page.getByTestId(`recipe-${plainOne.id}`);
   await single.getByTestId("recipe-toggle").click();
-  assert.equal(await single.getByTestId("filter-stack-view").count(), 0);
-  assert.match(await single.getByTestId("recipe-filter").innerText(), new RegExp(paper.name));
+  assert.deepEqual((await single.getByTestId("filter-stack-view").locator("li").allInnerTexts()).map((t) => t.trim()), ["Coffee", paper.name]);
+  const cone = await send("POST", "/recipes", { ...base2, name: "One cone", method: "pourover", filters: [{ id: paper.id }] });
+  await go("brew/recipes");
+  await page.getByTestId(`recipe-${cone.id}`).getByTestId("recipe-toggle").click();
+  assert.match(await page.getByTestId(`recipe-${cone.id}`).getByTestId("recipe-filter").innerText(), new RegExp(paper.name));
+  assert.equal(await page.getByTestId(`recipe-${cone.id}`).getByTestId("filter-stack-view").count(), 0);
+  // Edited in the editor, a favorite stays one.
+  await page.getByTestId(`recipe-${cone.id}`).getByRole("button", { name: "Add to favorites" }).click();
+  await page.getByTestId(`recipe-${cone.id}`).getByRole("button", { name: "Remove from favorites" }).waitFor();
+  if (!await page.getByTestId(`recipe-${cone.id}`).getByRole("button", { name: "Edit", exact: true }).count()) await page.getByTestId(`recipe-${cone.id}`).getByTestId("recipe-toggle").click();
+  await page.getByTestId(`recipe-${cone.id}`).getByRole("button", { name: "Edit", exact: true }).click();
+  await page.fill("#re-name", "One cone, edited");
+  await page.getByRole("button", { name: /^Save/ }).first().click(); await gone();
+  assert.equal((await send("GET", "/recipes")).find((r) => r.id === cone.id).favorite, true, "still a favorite");
 
   // Espresso: the filters are a stack with the coffee in it. It starts under the coffee; dragging, a tap and the arrow keys move it.
   const { id: _id, ...plain } = recipe;

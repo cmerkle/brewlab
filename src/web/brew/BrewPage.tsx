@@ -9,7 +9,7 @@ import { Photo, BrewPhotos } from "./BrewPhotos";
 // are changed in Details & rating (the Rate button), the brew itself in Edit; nothing here can be left unsaved.
 import { useMemo } from "react";
 import { api, type Brew } from "../api";
-import { FilterStackView, stackOf } from "./FilterStack";
+import { FilterStackView, useStack } from "./FilterStack";
 import { basketAt } from "../../shared/aidenwater";
 import { useData, useVocab, Stars, Menu, fmtDate, fmtTime, fmtRating } from "../ui";
 import { METHOD_LABELS } from "../../shared/grind";
@@ -181,7 +181,7 @@ function BrewGear({ b }: { b: Brew }) {
   // On an Aiden the method is which basket it went in, so that's what it says.
   const at = basketAt(b.waterG, basketOf(b.waterG, b.method), settings.aidenWater);
   const basket = brewer?.profiles === AIDEN_PROFILES && b.method !== "coldbrew" ? `${BASKETS[at]} basket` : null;
-  const stacked = stackOf(b.filters);
+  const stacked = useStack(b);
   const rows: [string, string | null, string | null][] = [
     ["Brewer", b.brewerName, basket ?? (b.method && b.method !== usual ? METHOD_LABELS[b.method] : null)],
     ["Recipe", b.recipeName, null],
@@ -198,7 +198,7 @@ function BrewGear({ b }: { b: Brew }) {
     <section className="card brew-section" aria-label="Brewed with">
       <dl className="rows">
         {shown.map(([k, v, note]) => <div key={k}><dt>{k}</dt><dd>{v}{note && <span className="muted"> · {note}</span>}</dd></div>)}
-        {stacked && <div className="rows-stack"><dt>Filters</dt><dd><FilterStackView filters={stacked} /></dd></div>}
+        {stacked && <div className="rows-stack"><dt>{stacked.length > 1 || stacked[0].n > 1 ? "Filters" : "Filter"}</dt><dd><FilterStackView filters={stacked} /></dd></div>}
       </dl>
     </section>
   );

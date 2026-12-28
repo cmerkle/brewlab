@@ -773,9 +773,11 @@ export function brewRouter(db: DB) {
   r.put("/recipes/:id", (req, res) => {
     const id = Number(req.params.id);
     if (!db.prepare("SELECT 1 FROM recipes WHERE id=? AND userId=?").get(id, uidOf(req))) return bad(res, "Recipe not found", 404);
-    const existing = db.prepare("SELECT grinderId, grindSecondary, preGround, grindSize, grindTimeSec, targetSec, drink, milkG, milkType, filters FROM recipes WHERE id=?").get(id) as { grinderId: string | null; preGround: number | null; grindSize: string | null; grindTimeSec: number | null; grindSecondary: string | null; filters: string | null; targetSec: number | null; drink: string | null; milkG: number | null; milkType: string | null };
+    const existing = db.prepare("SELECT favorite, grinderId, grindSecondary, preGround, grindSize, grindTimeSec, targetSec, drink, milkG, milkType, filters FROM recipes WHERE id=?").get(id) as { favorite: number; grinderId: string | null; preGround: number | null; grindSize: string | null; grindTimeSec: number | null; grindSecondary: string | null; filters: string | null; targetSec: number | null; drink: string | null; milkG: number | null; milkType: string | null };
     // An older client (or an items file) that doesn't send the target time or the drink keeps the recipe's.
     const keepTarget = {
+      // The star has its own button (PATCH …/favorite): the editor doesn't send it.
+      ...(req.body?.favorite === undefined ? { favorite: existing.favorite === 1 } : {}),
       ...(req.body?.targetSec === undefined ? { targetSec: existing.targetSec } : {}),
       ...(req.body?.filters === undefined ? { filters: readFilters(existing.filters) } : {}),
       ...Object.fromEntries((["drink", "milkG", "milkType"] as const).filter((k) => req.body?.[k] === undefined).map((k) => [k, existing[k]])),

@@ -11,7 +11,7 @@ import { CoffeeField } from "./CoffeeField";
 import { AIDEN_START, BASKETS, BASKET_METHOD, recipeFingerprint, type AidenBasket, sameProfile, type AidenProfile } from "../../shared/aiden";
 import { asAidenRecipe, withProgram } from "../../shared/aidenfit";
 import { httpUrl } from "../../shared/url";
-import { FilterStackView, stackOf } from "./FilterStack";
+import { FilterStackView, useStack } from "./FilterStack";
 import { AidenAmountFields, AidenBasketPick, AidenFitNotes, AidenProgramFields, AidenSendSheet, aidenCold, ImportBrewLink, onAiden, useAidenBrewers, takesAidenProfile } from "./AidenProfile";
 import { CoffeeJsonFlow, ShareCoffeeJson } from "./CoffeeJson";
 import { exportItem } from "../ItemsTransfer";
@@ -214,7 +214,7 @@ export function RecipeCard({ r, brews = [], onBrew, onEdit, onEditGrinder, start
   const bag = bags.find((b) => b.id === r.inventoryId);
   const espresso = methodOf(r, gear) === "espresso";
   const usual = gear.find((g) => g.id === r.brewerId)?.defaultMethod;
-  const method = r.method !== usual ? r.method : null;
+  const method = r.method !== usual ? r.method : null, stacked = useStack(r);
   const grinder = gear.find((g) => g.id === r.grinderId)?.name ?? r.grinderName;
   const choice = grindFor(r, grinderId, grinders, gear);
   // For ground coffee (its own, or its bag's): no grinder or setting. With only the bag ground, the recipe keeps its own for another coffee.
@@ -289,7 +289,7 @@ export function RecipeCard({ r, brews = [], onBrew, onEdit, onEditGrinder, start
             {r.roastLevel && <div><dt>Roast</dt><dd>{r.roastLevel}</dd></div>}
             {(r.coffee || bag) && <div><dt>Coffee</dt><dd>{bag ? `${bag.name} (from Stash)` : r.coffee}</dd></div>}
             {r.waterName && <div data-testid="recipe-water"><dt>Water</dt><dd>{r.waterName}{r.waterId == null ? " (removed)" : ""}</dd></div>}
-            {stackOf(r.filters) ? <div className="rows-stack" data-testid="recipe-filter"><dt>Filters</dt><dd><FilterStackView filters={r.filters!} /></dd></div>
+            {stacked ? <div className="rows-stack" data-testid="recipe-filter"><dt>{stacked.length > 1 || stacked[0].n > 1 ? "Filters" : "Filter"}</dt><dd><FilterStackView filters={stacked} /></dd></div>
               : r.filters && <div data-testid="recipe-filter"><dt>Filter</dt><dd>{filtersWords(r.filters)}</dd></div>}
           </dl>}
           {!ground && <GrinderSwitcher recipe={r} value={grinderId} onChange={setGrinderId} idPrefix={`rc${r.id}`} onEditGrinder={onEditGrinder} />}
