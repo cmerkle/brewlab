@@ -36,6 +36,8 @@
   /* Corners: the only sizes (4px or less for ticks, bars and marks). tests/style.test.mjs holds this file to these. */
   --gap-lines: 4px; --gap-parts: 12px; --gap-cards: 12px; /* lines that belong together; parts of a card; card to card */
   --radius-small: 6px; --radius-control: 10px; --radius: 14px; --card-radius: 22px; --radius-pill: 999px;
+  /* Every text field and picker box is this tall, with --radius corners. */
+  --field-h: 44px;
   /* The filter stack's drawings: what the things are made of, the same in both modes. */
   --bed: #6b4226; --bed-dark: #3f2413; --bed-top: #7d5030; --bed-light: #a87648;
   --paper-white: #f6f3ec; --paper-white-edge: #cfc9bd; --paper-natural: #d3ae7c; --paper-natural-edge: #a5804f;
@@ -393,7 +395,7 @@ ul.plain, ul.log { list-style: none; padding: 0; margin: 0; display: flex; flex-
 .label-row { justify-content: space-between; gap: 8px; }
 input, select, textarea {
   width: 100%; min-width: 0; max-width: 100%; font: inherit; color: var(--text); background: var(--fill);
-  border: 1px solid transparent; border-radius: var(--radius-control); padding: 9px 12px; min-height: 44px;
+  border: 1px solid transparent; border-radius: var(--radius); padding: 9px 12px; min-height: var(--field-h);
 }
 /* Every picker has the same arrow, not each browser's own. */
 select { -webkit-appearance: none; appearance: none; background: var(--fill) var(--chevron) no-repeat right 12px center / 11px 7px; padding-right: 30px; }
@@ -530,7 +532,7 @@ button.pour-btn { flex: none; width: 48px; height: 48px; min-height: 48px; paddi
 button.pour-btn:disabled { opacity: .4; }
 /* The grind setting: − number +, one step of the grinder a tap. */
 .grind-input { display: flex; align-items: center; gap: 0; min-width: 0; }
-.grind-input > input { flex: 1 1 0; min-width: 0; width: 72px; max-width: 72px; min-height: 36px; padding: 6px 4px; border-radius: var(--radius); text-align: center; }
+.grind-input > input { flex: 1 1 0; min-width: 0; width: 72px; max-width: 72px; padding-inline: 4px; text-align: center; }
 /* Plain and muted, like the × beside a field (owner's choice 2026-12-28); a fill only while pressed or pointed at. */
 button.dial-btn { flex: none; width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: 50%; border: 0; font-size: var(--fs-title-2); line-height: 1;
   background: none; color: var(--muted); touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
@@ -633,7 +635,11 @@ ul.link-list .link-ico svg { width: 18px; height: 18px; }
 .gear-thumb.none { display: grid; place-items: center; background: var(--fill); color: var(--muted); }
 .gear-thumb.none svg { width: 20px; height: 20px; }
 .bag-photo { max-width: 160px; max-height: 160px; border-radius: var(--radius-control); object-fit: cover; }
-.photo-row { display: flex; align-items: flex-end; gap: 12px; }
+/* A photo you can take off: × in its corner, a small dark disc in a full-size tap area. */
+.photo-box { position: relative; display: block; width: fit-content; max-width: 100%; }
+.photo-box > img { display: block; }
+.photo-box > .photo-x { position: absolute; top: 0; right: 0; width: 44px; height: 44px; min-height: 44px; padding: 0; border: 0; background: none; display: grid; place-items: center; }
+.photo-x > span { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: rgba(0, 0, 0, .6); box-shadow: 0 0 0 1px rgba(255, 255, 255, .25); color: #ffffff; font-size: var(--fs-card-title); font-weight: 600; line-height: 1; }
 .card.bag > header { align-items: flex-start; flex-wrap: nowrap; }
 .card.bag > header .status { flex: 0 0 auto; }
 .nudges { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -1034,13 +1040,15 @@ div.group > .field > label, div.group > .field > .label-info, div.group > .field
 }
 div.group > .field > .label-row > label, div.group > .field > .label-info > label { font-size: var(--fs-body); font-weight: 400; color: var(--text); }
 div.group > .field > input, div.group > .field > select, div.group > .field > .date-clear, div.group > .field > .with-suffix, div.group > .switcher > select {
-  flex: 1 1 0; width: auto; min-width: 0; margin-left: auto; min-height: 36px; padding-top: 6px; padding-bottom: 6px; border-radius: var(--radius); text-align: right;
+  flex: 1 1 0; width: auto; min-width: 0; margin-left: auto; text-align: right;
 }
 div.group > .field > input { max-width: 260px; }
 /* A box sits --box-inset from the card's edge on every side, with the corner that follows the card's (22 - 8 = 14px: --radius). */
 div.group { --box-inset: 8px; }
 div.group > .field > :is(input:not(.switch), .with-suffix, .date-clear, .list-entry, .elev-range, .seg) { margin-right: calc(var(--box-inset) - 16px); }
 div.group > .field > textarea, div.group > .field > .list-line, div.group > .tag-field > :has(> input) { width: calc(100% + 32px - 2 * var(--box-inset)); max-width: none; margin-left: calc(var(--box-inset) - 16px); margin-right: calc(var(--box-inset) - 16px); }
+/* The same room above and below a box as beside it. */
+div.group > .field:has(> :is(input:not(.switch), .with-suffix, .date-clear, .list-entry, .elev-range, .grind-input)) { padding-block: var(--box-inset); }
 div.group > .field > .list-entry { flex: 1 1 0; max-width: 260px; margin-left: auto; }
 /* Elevation: low – high (optional) and the unit, together where a value goes. */
 .elev-range { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
@@ -1051,14 +1059,14 @@ div.group > .field > .list-entry { flex: 1 1 0; max-width: 260px; margin-left: a
 .elev-band input { width: 6.5em; text-align: right; }
 .elev-band .unit { color: var(--muted); }
 div.group > .field > .elev-range { flex: 1 1 0; max-width: 260px; margin-left: auto; }
-div.group > .field > .elev-range > input { min-height: 36px; padding: 6px 8px; border-radius: var(--radius); text-align: right; }
+div.group > .field > .elev-range > input { padding-inline: 8px; text-align: right; }
 .elev-range { gap: 4px; }
 /* On the narrowest phones the low–high pair goes under its label, full width. */
 @media (max-width: 359px) { div.group > .field:has(> .elev-range) { flex-wrap: wrap; } div.group > .field > .elev-range { flex-basis: 100%; max-width: none; margin-left: 0; } }
-div.group > .field > .list-entry > input { min-height: 36px; padding-top: 6px; padding-bottom: 6px; border-radius: var(--radius); text-align: right; }
+div.group > .field > .list-entry > input { text-align: right; }
 /* Numbers get a compact box; the g/oz switch sits beside the Water label. */
 div.group > .field > input.num, div.group > .field > .with-suffix { flex: 1 1 0; max-width: 128px; }
-div.group > .field > .with-suffix input { min-height: 36px; padding-top: 6px; padding-bottom: 6px; border-radius: var(--radius); text-align: right; }
+div.group > .field > .with-suffix input { text-align: right; }
 div.group > .field > .label-row { justify-content: flex-start; gap: 10px; }
 div.group input[type="date"]::-webkit-date-and-time-value { text-align: right; }
 /* Pickers read as a value with a chevron, like an iOS pop-up button. */
@@ -1071,7 +1079,6 @@ div.group > .field > select:focus-visible, div.group > .switcher > select:focus-
 div.group > .field > select, div.group > .switcher > select { flex: 1 1 0; max-width: none; }
 div.group > .field > .label-info { justify-content: flex-start; gap: 6px; }
 div.group > .field > .date-clear { flex: 1 1 0; max-width: 280px; }
-div.group > .field > .date-clear input { min-height: 36px; padding-top: 6px; padding-bottom: 6px; border-radius: var(--radius); }
 /* Anything after the value (hints, an ⓘ's panel, the "your own" text box, warnings) takes a line of its own. */
 div.group > .field > :is(.hint, .info-panel, .note), div.group > .switcher > :not(label, select) { flex: 1 0 100%; max-width: none; }
 div.group > .field > :is(input, select, .seg) + input { flex: 1 0 calc(100% + 32px - 2 * var(--box-inset)); max-width: none; }
@@ -1160,14 +1167,13 @@ div.group > .field.filter-more { padding-block: var(--box-inset); }
 div.group > .list-fields:has(> .small-btn:last-child) { padding-bottom: 12px; }
 div.group > .field:has(> textarea), div.group > .tag-field { flex-direction: column; align-items: stretch; padding-bottom: var(--box-inset); }
 div.group > .field:has(> textarea) > label, div.group > .tag-field > label { min-height: 40px; max-width: none; }
-div.group > .field > textarea { border-radius: var(--radius); }
 div.group > .tag-field .tag-chips { margin-top: 2px; }
 div.group > .toggles { padding-top: 8px; padding-bottom: 10px; }
 div.group > .hint, div.group > .note { padding-top: 8px; padding-bottom: 10px; font-size: var(--fs-secondary); border-radius: 0; background: none; }
 .grouped > .who-drank { background: var(--surface); border-radius: var(--card-radius); padding: 8px 16px 10px; }
 .grouped > .import-fold > section.import { background: none; padding: 0; }
 /* A block that isn't rows (the gear editor's range table, estimates) sits on a card of its own. */
-.grouped > .image-picker, .grouped > .photo-row { background: var(--surface); border-radius: var(--card-radius); padding: 12px 16px; }
+.grouped > .image-picker, .grouped > .photo-card { background: var(--surface); border-radius: var(--card-radius); padding: 12px 16px; }
 .fs-body > .ratio-calculator { width: 100%; max-width: 540px; }
 .grouped > .panel { background: var(--surface); border-radius: var(--card-radius); padding: 12px 16px; }
 .grouped > details { padding: 0 4px; }
@@ -1204,7 +1210,6 @@ div.group > .cols .seg button { padding: 0 7px; font-size: var(--fs-label); }
 div.group > .cols .label-row { height: auto; min-height: 28px; flex-wrap: wrap; justify-content: flex-start; gap: 4px 6px; }
 div.group > .cols .field > label, div.group > .cols .label-info { height: auto; min-height: 28px; }
 div.group > .cols .label-info { display: flex; align-items: center; gap: 4px; }
-div.group > .cols input { min-height: 40px; }
 /* Columns share rows (label · ⓘ panel · box · hint), so the boxes line up whatever is above or below them: a wrapped
    label or a hint under one box no longer shifts the others. Browsers without subgrid keep the bottoms aligned. */
 @supports (grid-template-rows: subgrid) {
@@ -1252,7 +1257,7 @@ div.group > button.link { padding-left: 16px; padding-right: 16px; }
 /* Already a full-height row: its ::before is the hairline, not the wider tap area text links get. */
 div.group > button.link::before { inset: 0 0 auto 16px; }
 /* Pickers in columns look like the number boxes beside them. */
-div.group > .cols select { -webkit-appearance: none; appearance: none; background: var(--fill) var(--chevron) no-repeat right 12px center / 11px 7px; padding-right: 30px; min-height: 40px; }
+div.group > .cols select { -webkit-appearance: none; appearance: none; background: var(--fill) var(--chevron) no-repeat right 12px center / 11px 7px; padding-right: 30px; }
 /* Text (names, links) gets two thirds of a row; numbers keep their compact box. */
 
 div.group input.invalid { border-color: transparent; color: var(--danger); box-shadow: inset 0 0 0 1px var(--danger); }
@@ -2193,6 +2198,7 @@ input[type="radio"]:checked { border-color: var(--accent); background: radial-gr
 .finding-details { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 4px; }
 .photo-thumb-btn { padding: 0; margin: 0; border: 0; background: none; min-height: 0; border-radius: var(--radius-control); cursor: zoom-in; flex: none; }
 .brew-photos { display: grid; grid-template-columns: repeat(auto-fit, minmax(88px, 120px)); gap: 10px; }
+.brew-photos .photo-box { width: 100%; }
 .brew-photos img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: var(--radius-control); }
 .brew-photos .photo-thumb-btn { display: block; width: 100%; }
 .photo-large { display: block; max-width: 100%; max-height: calc(100dvh - 140px); margin: 0 auto; border-radius: var(--radius); object-fit: contain; }

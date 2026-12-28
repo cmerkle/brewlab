@@ -4,7 +4,7 @@ import { preGroundWords, sizeFits, sizeRange } from "../../shared/grindsize";
 import { GroundFields, groundValue } from "./GrindFields";
 import type { PriceFrom } from "../../shared/money";
 import { BrewNextCard } from "./BrewNext";
-import { Photo } from "./BrewPhotos";
+import { Photo, RemovablePhoto } from "./BrewPhotos";
 import { ImagePicker } from "./ImagePicker";
 import { BLEND_ORIGIN, MAX_COMPONENTS, blendWords, varietySuggestions, summaryOf, isBlend, componentsProblem, pctTotal, tidyComponents, unstatedWords, type Component } from "../../shared/composition";
 import { DECAFFEINATION_METHODS, decafBadge, separateDecaffeination, type Decaffeination } from "../../shared/decaffeination";
@@ -1049,10 +1049,7 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
           </details>
         )}
         {f.photo ? (
-          <div className="photo-row">
-            <Photo className="bag-photo" src={f.photo} alt="Bag photo" />
-            <button className="link danger" onClick={() => set("photo", null)}>Remove photo</button>
-          </div>
+          <div className="photo-card"><RemovablePhoto className="bag-photo" src={f.photo} alt="Bag photo" onRemove={() => set("photo", null)} /></div>
         ) : null}
         <div className="group">
           {text("name", "Name")}{text("roaster", "Roaster")}

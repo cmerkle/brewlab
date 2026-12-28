@@ -421,6 +421,9 @@ function auditInPage({ isDialog, deviceW, deviceH }) {
       if (box.matches("input, textarea") && b.width > c.width * .85 && !box.nextElementSibling?.matches(".row-x") && Math.abs(left - right) > 3) corner(`box ${Math.round(left)}px from the card's left but ${Math.round(right)}px from its right`, box);
       if (side < 1 || end < 1 || side >= cardR || end >= cardR) continue;
       if (box.matches("button") && side >= 14 && Math.abs((b.top - c.top) - (c.bottom - b.bottom)) < 2) continue; // centred beside the text
+      if (box.matches("button")) { // centred in its own row, beside a name that takes two lines
+        const row = box.parentElement.getBoundingClientRect(); if (row.height > b.height + 20 && Math.abs((b.top - row.top) - (row.bottom - b.bottom)) < 2) continue;
+      }
       if (Math.abs(side - end) > 4.5) corner(`box ${Math.round(side)}px from the card's side but ${Math.round(end)}px from its end`, box);
       else if (r < b.height / 2 - 1 && (side < 14 ? Math.abs(r - (cardR - side)) > 4 : r > 14.5)) corner(`box corner ${r}px, ${Math.round(side)}px inside a ${cardR}px one`, box);
     }

@@ -14,6 +14,14 @@ function PhotoImage({ fallback, onError, ...props }: ImgHTMLAttributes<HTMLImage
   return <img {...props} onError={(e) => { setMissing(true); onError?.(e); }} />;
 }
 
+/** A photo in an editor, with the × that takes it off in its corner. */
+export function RemovablePhoto({ src, alt, className, label = "Remove photo", onRemove, disabled }: { src: string; alt: string; className?: string; label?: string; onRemove: () => void; disabled?: boolean }) {
+  return <div className="photo-box">
+    <Photo className={className} src={src} alt={alt} />
+    <button type="button" className="photo-x" aria-label={label} onClick={onRemove} disabled={disabled}><span aria-hidden="true">×</span></button>
+  </div>;
+}
+
 export function BrewPhotoFields({ id, photos, onChange, onProcessing, disabled }: {
   id: string; photos: string[]; onChange: (photos: string[]) => void;
   onProcessing: (busy: boolean) => void; disabled: boolean;
@@ -23,9 +31,8 @@ export function BrewPhotoFields({ id, photos, onChange, onProcessing, disabled }
   return (
     <section className="group stack" aria-label="Brew photos">
       {photos.length > 0 && <ul className="plain brew-photos" data-testid="brew-photo-fields">
-        {photos.map((photo, i) => <li key={photo} className="stack tight">
-          <Photo src={photo} alt={`Brew photo ${i + 1}`} />
-          <button type="button" className="link danger small" aria-label={`Remove photo ${i + 1}`} onClick={() => onChange(photos.filter((p) => p !== photo))} disabled={disabled}>Remove</button>
+        {photos.map((photo, i) => <li key={photo}>
+          <RemovablePhoto src={photo} alt={`Brew photo ${i + 1}`} label={`Remove photo ${i + 1}`} onRemove={() => onChange(photos.filter((p) => p !== photo))} disabled={disabled} />
         </li>)}
       </ul>}
       {photos.length < MAX_BREW_PHOTOS && <ImagePicker id={id} label={photos.length ? "Add another photo" : "Add photos"}
