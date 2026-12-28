@@ -1083,6 +1083,7 @@ div.group > .field > .stars, div.group > .field > .link { margin-left: auto; }
 div.group > .field > .label-row { flex: 1 1 auto; }
 /* A row that only says something: the label, then its value at the right. */
 div.group > .field.static-row { justify-content: space-between; }
+:is(.field, .switcher, .group)[tabindex="-1"]:focus { outline: none; } /* focusField: only holds the place */
 .static-row > .label { font-size: var(--fs-body); font-weight: 400; color: var(--text); flex: none; }
 .static-row > .muted { min-width: 0; text-align: right; overflow-wrap: anywhere; }
 /* Long inputs stack: label above, the box below. */

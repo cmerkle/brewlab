@@ -2,7 +2,7 @@
 // intervals and the Settings card.
 import { useEffect, useRef, useState } from "react";
 import { api, type Gear } from "../api";
-import { Switch, CardHead, ErrorBox, Field, FullScreen, Info, NumInput, fmtDate, useData } from "../ui";
+import { Switch, CardHead, ErrorBox, Field, focusField, FullScreen, Info, NumInput, fmtDate, useData } from "../ui";
 import { RangeBar } from "../cards";
 import { dayKey } from "../../shared/insights";
 import { httpUrl } from "../../shared/url";
@@ -160,7 +160,7 @@ export function CareFields({ type, category, kind, value, onChange }: Kind & { v
     set(key, { mode: "own", amount: t?.amount ?? null, days: t?.days ?? null, ...(t ? {} : { label: "" }) });
     requestAnimationFrame(() => document.getElementById(`ge-care-${key}${t ? "-days" : "-label"}`)?.focus());
   };
-  const remove = (id: string) => { const next = { ...value }; delete next[id]; onChange(next); document.getElementById("ge-care-add")?.focus(); };
+  const remove = (id: string) => { const next = { ...value }; delete next[id]; onChange(next); focusField(document.getElementById("ge-care-add")); };
   const mode = (main && value[main.id]?.mode) ?? "settings";
   const usual = main && careInterval(main, null, settings.gearCare.intervals);
   return (

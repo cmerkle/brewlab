@@ -796,6 +796,13 @@ export function Info({ about, children }: { about: string; children: React.React
   return <>{button}{panel}</>;
 }
 
+/** Focus a field from code. iOS opens a picker that gets the focus, so on a touch screen the row around it takes it instead. */
+export function focusField(el: HTMLElement | null | undefined, options?: FocusOptions) {
+  const row = el instanceof HTMLSelectElement && !matchMedia("(pointer: fine)").matches ? el.closest<HTMLElement>(".field, .switcher, .group") : null;
+  if (row) row.tabIndex = -1;
+  (row ?? el)?.focus(options);
+}
+
 export function Field({ label, htmlFor, children, hint, info }: { label: string; htmlFor?: string; children: React.ReactNode; hint?: React.ReactNode; info?: React.ReactNode }) {
   const { button, panel } = useInfo(label, info);
   return (

@@ -3,7 +3,7 @@ import { useState } from "react";
 import type { CoffeeFilter } from "../api";
 import { isLow, leftWords, asksPlace, placeFor, filterField, filterFitsBrewer, filtersKey, filtersWords, MAX_USED, startFilters, tidyFilters, type FiltersUsed, type FilterStart, type UsedFilter } from "../../shared/coffeefilter";
 import type { Method } from "../../shared/grind";
-import { Field, useData } from "../ui";
+import { Field, focusField, useData } from "../ui";
 import { FilterStack } from "./FilterStack";
 import { useBrewVocab } from "./Advice";
 import { FilterEditor, FilterLibrary } from "./Filters";
@@ -56,7 +56,7 @@ export function FilterSelect({ id, value, onChange, brewerId, method, note, when
   const lines: UsedFilter[] = (value ?? []).flatMap((f) => Array.from({ length: f.n }, () => ({ ...f, n: 1, place: placeFor(method, vocab, f.place) })));
   const save = (l: UsedFilter[]) => onChange(l.length ? tidyFilters(l) : null);
   // The row turns into a block (or back), so what had the focus may be gone.
-  const refocus = (box: string) => requestAnimationFrame(() => { if (!document.activeElement || document.activeElement === document.body) document.getElementById(box)?.focus(); });
+  const refocus = (box: string) => requestAnimationFrame(() => { if (!document.activeElement || document.activeElement === document.body) focusField(document.getElementById(box)); });
   const put = (i: number, f: UsedFilter) => { setExtra(false); 
     if (i < lines.length) return save(lines.map((x, j) => (j === i ? f : x)));
     // A new one goes right under the coffee.

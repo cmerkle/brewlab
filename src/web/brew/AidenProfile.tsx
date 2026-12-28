@@ -4,7 +4,7 @@
 // a brewer that takes Aiden profiles (gear `profiles`). Sending goes through Fellow's private service (src/server/fellow.ts).
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, type Gear, type Recipe } from "../api";
-import { Switch, copyText, useData, useDemo, useTemp, cToF, FullScreen, Field, NumInput, TimeInput, CardHead } from "../ui";
+import { Switch, copyText, useData, useDemo, useTemp, cToF, FullScreen, Field, focusField, NumInput, TimeInput, CardHead } from "../ui";
 import {
   AIDEN_PROFILES, AIDEN_LIMITS, BASKETS, BASKET_METHOD, basketTemps, bothBaskets, eitherBasket, basketWords, basketOf, maxDose, pulseCount, recipeFingerprint, resizeTemps, recipeFromProfile, sameProfile, aidenProfileText, basketTemp,
   type AidenProfile, type AidenBasket, type RecipeAiden,
@@ -512,7 +512,7 @@ export function AidenSendSheet({ recipe, onClose, onSent, run = null, auto = fal
   useEffect(() => {
     const el = reveal && sheet.current?.querySelector<HTMLElement>(`[data-reveal="${reveal.what}"]`);
     if (!el) return;
-    if (reveal.what === "connect" || reveal.what === "device") el.querySelector<HTMLElement>("input, select")?.focus({ preventScroll: true });
+    if (reveal.what === "connect" || reveal.what === "device") focusField(el.querySelector<HTMLElement>("input, select"), { preventScroll: true });
     el.scrollIntoView({ block: "center" });
   }, [reveal]);
   const openConnect = () => { wanted.current = true; setConnecting(true); setReveal({ what: "connect" }); };

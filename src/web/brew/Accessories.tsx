@@ -1,7 +1,7 @@
 // Gear → Accessories: kettles, scales, puck prep tools and whatever else you own. A record only: brews and recipes don't use them.
 import { useState } from "react";
 import { api, type Gear } from "../api";
-import { AutoTextarea, asSuggestions, ChoiceField, ErrorBox, Field, FullScreen, ListTextInput, Menu, useData, useDiscardGuard, useUsedValues } from "../ui";
+import { AutoTextarea, asSuggestions, ChoiceField, ErrorBox, Field, focusField, FullScreen, ListTextInput, Menu, useData, useDiscardGuard, useUsedValues } from "../ui";
 import { httpUrl } from "../../shared/url";
 import { accessoryGroups, accessoryIcon, ownKinds, type AccessoryKind } from "../../shared/gear";
 import { exportItem } from "../ItemsTransfer";
@@ -74,7 +74,7 @@ export function AccessoryEditor({ item, onClose, onCreated, onConvert, draft, on
     if (saving) return;
     setError(null);
     if (!f.name.trim()) { setError("Give it a name."); document.getElementById("ae-name")?.focus(); return; }
-    if (!f.kind.trim()) { setError("Choose what type it is, or Custom to enter your own."); document.getElementById(document.getElementById("ae-kind-custom") ? "ae-kind-custom" : "ae-kind")?.focus(); return; }
+    if (!f.kind.trim()) { setError("Choose what type it is, or Custom to enter your own."); focusField(document.getElementById("ae-kind-custom") ?? document.getElementById("ae-kind")); return; }
     const own = JSON.stringify(f.care) === JSON.stringify(careForm(item?.care)) ? null : careFromForm(f.care, { type: "other", category: "", kind: f.kind }, care.tasks);
     if (own && "error" in own) return setError(own.error);
     setSaving(true);
