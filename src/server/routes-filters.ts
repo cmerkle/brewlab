@@ -7,7 +7,7 @@ import { markEdited } from "./routes-brew.js";
 import { type DB, nowIso } from "./db.js";
 import { FilterSchema, FilterPackSchema, firstError, PastBrewsSchema } from "./schemas.js";
 import { loadBrewVocab, loadFilterCatalog, filterFromCatalog } from "./catalog.js";
-import { asksPlace, colorOf, countable, readFilters, tidyFilters, type FilterPlace, type FiltersUsed } from "../shared/coffeefilter.js";
+import { placeFor, colorOf, countable, readFilters, tidyFilters, type FilterPlace, type FiltersUsed } from "../shared/coffeefilter.js";
 
 const bad = (res: Response, msg: string, code = 400) => res.status(code).json({ error: msg });
 const fitsOf = (v: unknown): string[] => {
@@ -25,14 +25,14 @@ export function keepFilterUse(db: DB, uid: number) {
       WHERE b.userId=? AND b.filters IS NOT NULL AND b.brewedAt > ? AND json_extract(f.value, '$.id') = ?) WHERE id=?`).run(uid, f.stockFrom, f.id, f.id);
 }
 
-/** A recipe's or brew's filters as saved (`kept`: what it already has, whose links stay even when the filter isn't shared with this person any more): linked ones by their name now, the rest by the name they came with; a place only where the method asks. */
+/** A recipe's or brew's filters as saved (`kept`: what it already has, whose links stay even when the filter isn't shared with this person any more): linked ones by their name now, the rest by the name they came with; a place only where the method asks, under the coffee when it doesn't say. */
 export function filterValues(db: DB, uid: number, raw: { id?: number | null; name?: string | null; n?: number; place?: FilterPlace | null }[] | null | undefined, method: string | null, kept: FiltersUsed = null): string | null {
   if (raw == null) return null;
   const vocab = loadBrewVocab().vocab;
   return JSON.stringify(tidyFilters(raw.map((f) => {
     const own = f.id != null ? visibleRow(db, uid, "filters", f.id) as { id: number; name: string } | undefined : undefined;
     const was = !own && f.id != null ? kept?.find((k) => k.id === f.id) : undefined;
-    return { id: own?.id ?? was?.id ?? null, name: own?.name ?? was?.name ?? f.name ?? "", n: f.n ?? 1, place: method == null || asksPlace(method, vocab) ? f.place ?? null : null };
+    return { id: own?.id ?? was?.id ?? null, name: own?.name ?? was?.name ?? f.name ?? "", n: f.n ?? 1, place: method == null ? f.place ?? null : placeFor(method, vocab, f.place) };
   })));
 }
 /** Renamed (or, without `name`, deleted) filter `id`: every recipe and brew that used it follows; a deleted one leaves its name. */

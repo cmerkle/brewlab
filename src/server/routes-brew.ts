@@ -42,7 +42,7 @@ import { aidenWaterText, basketAt, fitAidenWater } from "../shared/aidenwater.js
 import { notifyAfterBrew } from "./notify.js";
 import type { Advice, AdviceChange } from "../shared/suggest.js";
 import { filterRow, filterValues } from "./routes-filters.js";
-import { asksPlace, colorOf, filterField, filterFitsBrewer, filtersKey, filtersWords, readFilters, tidyFilters, type FiltersUsed } from "../shared/coffeefilter.js";
+import { placeFor, colorOf, filterField, filterFitsBrewer, filtersKey, filtersWords, readFilters, tidyFilters, type FiltersUsed } from "../shared/coffeefilter.js";
 import { usedFilter } from "../shared/filtertime.js";
 import { keptProgram, type TrialRecipe, changedTrialFields, recipeEditsFromTrial, sameTrialPours, sameTrialSetup } from "../shared/brew-trial.js";
 import { asTrial, grinderOf, makeSuggestion, visibleSuggestionFor, pendingFor } from "./advice.js";
@@ -1642,7 +1642,7 @@ export function brewRouter(db: DB) {
         if (!own && f.name.trim()) warn(`${f.name.trim()} isn't in your filters, so only its name is kept. Add it in Gear → Filters to link it.`);
         const fits = own && brewer ? filterFitsBrewer(JSON.parse(own.fits || "[]"), brewer, method) : null;
         if (fits === false) warn(`${own!.name} isn't a shape ${brewer.name} takes. Check it's the one you mean.`);
-        return [{ id: own?.id ?? null, name: own?.name ?? f.name, n: f.n ?? 1, place: asksPlace(method, filterVocab) ? f.place ?? null : null }];
+        return [{ id: own?.id ?? null, name: own?.name ?? f.name, n: f.n ?? 1, place: placeFor(method, filterVocab, f.place) }];
       }));
       d.filters = kept.length ? kept : null;
     };

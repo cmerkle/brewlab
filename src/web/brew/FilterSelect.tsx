@@ -1,7 +1,7 @@
 // The coffee filter field: one component in the recipe editor, Brew setup, Save to Brew Log and Log a brew / Edit brew.
 import { useState } from "react";
 import type { CoffeeFilter } from "../api";
-import { isLow, leftWords, asksPlace, filterField, filterFitsBrewer, filtersKey, filtersWords, MAX_USED, startFilters, tidyFilters, type FiltersUsed, type FilterPlace, type FilterStart, type UsedFilter } from "../../shared/coffeefilter";
+import { isLow, leftWords, asksPlace, placeFor, filterField, filterFitsBrewer, filtersKey, filtersWords, MAX_USED, startFilters, tidyFilters, type FiltersUsed, type FilterPlace, type FilterStart, type UsedFilter } from "../../shared/coffeefilter";
 import type { Method } from "../../shared/grind";
 import { Field, useData } from "../ui";
 import { useBrewVocab } from "./Advice";
@@ -53,12 +53,12 @@ export function FilterSelect({ id, value, onChange, brewerId, method, note, when
 
   const place = asksPlace(method, vocab);
   // Two of the same filter are one saved line with a count, and two lines here.
-  const lines: UsedFilter[] = (value ?? []).flatMap((f) => Array.from({ length: f.n }, () => ({ ...f, n: 1 }))).slice(0, MAX_USED);
+  const lines: UsedFilter[] = (value ?? []).flatMap((f) => Array.from({ length: f.n }, () => ({ ...f, n: 1, place: placeFor(method, vocab, f.place) }))).slice(0, MAX_USED);
   const save = (l: UsedFilter[]) => onChange(l.length ? tidyFilters(l) : null);
   // The row turns into a block (or back), so what had the focus may be gone.
   const refocus = (box: string) => requestAnimationFrame(() => { if (!document.activeElement || document.activeElement === document.body) document.getElementById(box)?.focus(); });
   const put = (i: number, f: UsedFilter) => { setExtra(false); save(i < lines.length ? lines.map((x, j) => (j === i ? f : x)) : [...lines, f]); };
-  function picked(i: number, f: CoffeeFilter) { put(i, { id: f.id, name: f.name, n: 1, place: place ? lines[i]?.place ?? null : null }); }
+  function picked(i: number, f: CoffeeFilter) { put(i, { id: f.id, name: f.name, n: 1, place: placeFor(method, vocab, lines[i]?.place) }); }
   const drop = (i: number) => { if (i >= lines.length) setExtra(false); else save(lines.filter((_, j) => j !== i)); refocus(id); };
   const fits = filters.filter((f) => brewer && filterFitsBrewer(f.fits, brewer, method) === true), rest = filters.filter((f) => !fits.includes(f));
   const options = (l: CoffeeFilter[]) => l.map((f) => <option key={f.id} value={f.id}>{f.name}</option>);
@@ -101,8 +101,7 @@ export function FilterSelect({ id, value, onChange, brewerId, method, note, when
                 {picker(i)}
                 <button type="button" className="row-x" aria-label={`Remove ${rows > 1 ? ORDER[i].toLowerCase() : "filter"}`} onClick={() => drop(i)}>×</button>
                 {place && line && <div className="seg big" role="group" aria-label={`Where ${line.name} is`} id={`${id}-${i + 1}-place`}>
-                  {/* Tapping the chosen one again clears it: where it goes doesn't have to be recorded. */}
-                  {PLACES.map(([p, label]) => <button key={p} type="button" className={line.place === p ? "on" : ""} aria-pressed={line.place === p} onClick={() => put(i, { ...line, place: line.place === p ? null : p })}>{label}</button>)}
+                  {PLACES.map(([p, label]) => <button key={p} type="button" className={line.place === p ? "on" : ""} aria-pressed={line.place === p} onClick={() => put(i, { ...line, place: p })}>{label}</button>)}
                 </div>}
               </div>
             );

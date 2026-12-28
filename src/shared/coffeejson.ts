@@ -246,7 +246,7 @@ export function recipeBase(r: {
   };
 }
 /** What a recipe's filters are compared by: names, counts and places, never ids. */
-const filterBase = (l: FiltersUsed) => JSON.stringify((l ?? []).map((f) => [f.name, f.n, f.place]));
+const filterBase = (l: FiltersUsed) => JSON.stringify((l ?? []).map((f) => [f.name, f.n, f.place === "top" ? "top" : null]));
 /** A RecipeBase milk value back as fields. */
 const milkOf = (key: string) => { const [drink, milkG, milkType] = JSON.parse(key) as [string | null, number | null, string | null]; return { drink, milkG, milkType }; };
 /** The drink and milk as a RecipeBase value ("" when none, which a base kept before milk drinks also reads as). */

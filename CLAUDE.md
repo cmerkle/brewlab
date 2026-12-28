@@ -708,7 +708,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   whether you have a size comes from your own list. Seed: `filters.json` (`{id, library, size}` or written out); a reseed keeps a brewer's own `filterFits`. `color` is for paper only (`colorOf`; owner, 2026-12-27) and is white / natural, not bleached: several makers call their white paper bleach-free.
   `tests/filters.test.mjs`, `tests/e2e/filters.mjs`.
   **On recipes and brews** (`filters` JSON, `UsedFilter[]` ≤ `MAX_USED`; owner-approved plan 2026-12-26): three states, NULL = not recorded, `[]` = No filter,
-  a list = `{id, name, n, place}` (`place` top/bottom only for `filterPlaceMethods`). `filterValues` (routes-filters.ts) names them server-side; renaming a filter
+  a list = `{id, name, n, place}` (`place` top/bottom only for `filterPlaceMethods`: always set there, under the coffee by default (`placeFor`; owner's choice 2026-12-27); older ones without one read as bottom, and only "(top)" is written out). `filterValues` (routes-filters.ts) names them server-side; renaming a filter
   updates every recipe and brew with it in the same transaction, deleting keeps the name with a null id. A PUT without `filters` keeps what's there.
   One field, `FilterSelect`, a card of its own right after the recipe and brewer (owner, 2026-12-27; each filter is a block with its × and where it goes; one filter
   without a place is a plain row) (recipe editor, Brew setup, Save to Brew Log, Log a brew / Edit brew); which methods ask, offer it quietly or never is data

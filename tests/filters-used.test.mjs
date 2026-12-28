@@ -40,9 +40,12 @@ test("three states, and what a list can hold", async () => {
     assert.deepEqual([unsaid.filters, none.filters], [null, []]);
     const with1 = await call("POST", "/api/brews", { ...brew, filters: [{ id: paper.id, place: "top" }] });
     assert.deepEqual(with1.filters, [{ id: paper.id, name: "Example Cone", n: 1, place: null }], "named by the server; no place on a pour-over");
+    const under = await call("POST", "/api/brews", { ...brew, method: "aeropress", filters: [{ id: paper.id }, { id: paper.id, place: "bottom" }] });
+    assert.deepEqual(under.filters, [{ id: paper.id, name: "Example Cone", n: 2, place: "bottom" }], "under the coffee unless it says otherwise");
+    assert.equal(C.filtersKey([{ id: 1, name: "A", n: 1, place: null }]), C.filtersKey([{ id: 1, name: "A", n: 1, place: "bottom" }]));
     const shot = await call("POST", "/api/brews", { ...brew, method: "espresso", filters: [{ id: paper.id, place: "bottom" }, { id: paper.id, place: "bottom" }, { name: "Mesh screen", place: "top" }] });
     assert.deepEqual(shot.filters, [{ id: paper.id, name: "Example Cone", n: 2, place: "bottom" }, { id: null, name: "Mesh screen", n: 1, place: "top" }]);
-    assert.equal(C.filtersWords(shot.filters), "2 × Example Cone (bottom), Mesh screen (top)");
+    assert.equal(C.filtersWords(shot.filters), "2 × Example Cone, Mesh screen (top)");
     await assert.rejects(call("POST", "/api/brews", { ...brew, filters: Array(4).fill({ name: "x" }) }), /At most 3 filters/);
     // An older client's edit leaves them; null clears them.
     assert.equal((await call("PUT", `/api/brews/${shot.id}`, { rating: 4 })).filters.length, 2);

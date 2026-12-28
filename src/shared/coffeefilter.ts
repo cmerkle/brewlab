@@ -79,15 +79,15 @@ export const filterNames = (raw: unknown): string[] | null => {
   const l = readFilters(raw);
   return l && (l.length ? [...new Set(l.map((f) => f.name))] : [NO_FILTER]);
 };
-/** "Hario V60 02", "2 × Paper disc (bottom), Puck screen (top)", "No filter"; null when not recorded. */
+/** "Hario V60 02", "2 × Paper disc, Puck screen (top)" (under the coffee goes without saying), "No filter"; null when not recorded. */
 export const filtersWords = (raw: unknown): string | null => {
   const l = readFilters(raw);
-  return l && (l.map((f) => `${f.n > 1 ? `${f.n} × ` : ""}${f.name}${f.place ? ` (${f.place})` : ""}`).join(", ") || NO_FILTER);
+  return l && (l.map((f) => `${f.n > 1 ? `${f.n} × ` : ""}${f.name}${f.place === "top" ? " (top)" : ""}`).join(", ") || NO_FILTER);
 };
 /** Equal for the same filters in any order; null when not recorded. By name: a rename reaches every brew, and a deleted filter keeps its name. */
 export const filtersKey = (raw: unknown): string | null => {
   const l = readFilters(raw);
-  return l && JSON.stringify(l.map((f) => `${nameKey(f.name)}|${f.n}|${f.place ?? ""}`).sort());
+  return l && JSON.stringify(l.map((f) => `${nameKey(f.name)}|${f.n}|${f.place === "top" ? "top" : ""}`).sort());
 };
 /** Whether two brews used the same filters as far as both say: one that isn't recorded counts as the same, so earlier brews stay comparable. */
 export const sameFilters = (a: unknown, b: unknown): boolean => {
@@ -98,6 +98,8 @@ export const sameFilters = (a: unknown, b: unknown): boolean => {
 /** The words that decide how the filter field behaves (catalog/brew-vocab.json). */
 export interface FilterVocab { filterPlaceMethods?: Method[]; filterNoMethods?: Method[]; filterBuiltInMethods?: Method[] }
 export const asksPlace = (method: string | null | undefined, v: FilterVocab | null | undefined) => (v?.filterPlaceMethods ?? []).includes(method as Method);
+/** Where a filter sits: under the coffee unless said otherwise (owner's choice 2026-12-27); null for a method that doesn't ask. */
+export const placeFor = (method: string | null | undefined, v: FilterVocab | null | undefined, place: FilterPlace | null | undefined): FilterPlace | null => (asksPlace(method, v) ? place ?? "bottom" : null);
 /** hidden: brewed without one (Turkish). quiet: the brewer usually has its own filter, so the field waits behind "Add a filter". */
 export function filterField(method: string | null | undefined, brewer: { filterFits?: FilterFit[] | null } | null | undefined, v: FilterVocab | null | undefined): "hidden" | "quiet" | "shown" {
   if ((v?.filterNoMethods ?? []).includes(method as Method)) return "hidden";
@@ -118,7 +120,7 @@ export function startFilters(o: {
   mine: readonly { id: number; name: string; fits: string[] }[]; brewer: { id: string; filterFits?: FilterFit[] | null } | null; method: Method | null; planMethod?: Method | null; vocab: FilterVocab | null | undefined;
 }): FilterStart {
   const usable = (l: FiltersUsed | undefined): l is UsedFilter[] => l != null && l.every((f) => f.id != null && o.mine.some((m) => m.id === f.id));
-  const here = (l: UsedFilter[]) => tidyFilters(l.map((f) => ({ ...f, place: asksPlace(o.method, o.vocab) ? f.place : null })));
+  const here = (l: UsedFilter[]) => tidyFilters(l.map((f) => ({ ...f, place: placeFor(o.method, o.vocab, f.place) })));
   const field = filterField(o.method, o.brewer, o.vocab);
   if (field === "hidden") return { filters: null, why: null };
   const moved = o.planMethod !== undefined && o.planMethod !== o.method && otherBasketOnly(o.plan, o.mine, o.brewer, o.method);
@@ -128,5 +130,5 @@ export function startFilters(o: {
     .reduce<{ brewedAt: string; filters?: FiltersUsed } | null>((m, b) => (!m || b.brewedAt > m.brewedAt ? b : m), null);
   if (usable(last?.filters)) return { filters: here(last!.filters!), why: "last" };
   const fit = field === "shown" && !(o.vocab?.filterBuiltInMethods ?? []).includes(o.method as Method) ? o.mine.filter((f) => filterFitsBrewer(f.fits, o.brewer!, o.method) === true) : [];
-  return fit.length === 1 ? { filters: [{ id: fit[0].id, name: fit[0].name, n: 1, place: null }], why: "only" } : { filters: null, why: null };
+  return fit.length === 1 ? { filters: [{ id: fit[0].id, name: fit[0].name, n: 1, place: placeFor(o.method, o.vocab, null) }], why: "only" } : { filters: null, why: null };
 }
