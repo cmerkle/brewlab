@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.26.3
+
+- The gear editor shows how many settings a grinder's step, min and max make, and refuses fewer than five.
+
 ## 0.26.2
 
 - Menus (⋯ and +), suggestion lists and the column picker are lighter than the page in dark mode and have an outline, so they're easier to see (#10).

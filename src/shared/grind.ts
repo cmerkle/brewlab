@@ -217,9 +217,13 @@ function withinDial(g: GrinderLike, value: number, step: number): number {
   return valueToDial(g, Math.max(lo, Math.min(hi, Math.round(value / step))) * step);
 }
 
-/** Whether a dial's numbers leave fewer than three settings: a step typed as the number of clicks, or a min equal to the max. */
-export const tooFewSettings = (r: Pick<GrindRanges, "step" | "min" | "max"> | null | undefined): boolean =>
-  r?.max != null && (r.step ? (r.max - (r.min ?? 0)) / r.step < 2 - 1e-6 : r.min != null && r.min >= r.max);
+type DialNumbers = Pick<GrindRanges, "step" | "min" | "max"> | null | undefined;
+/** How many settings a dial has from its min to its max (0 when none given); null without a step or a max. */
+export const settingCount = (r: DialNumbers): number | null =>
+  r?.step && r.max != null ? Math.max(0, Math.floor((r.max - (r.min ?? 0)) / r.step + 1e-6) + 1) : null;
+
+/** Fewer than five settings, or a max not above the min: no grinder's dial (the library's shortest has 16), so a number was mistyped. */
+export const tooFewSettings = (r: DialNumbers): boolean => (r?.min != null && r.max != null && r.min >= r.max) || (settingCount(r) ?? 5) < 5;
 
 /** The step a setting moves by; null without one, or when the numbers can't be right (any setting can then be typed). */
 const usableStep = (g: GrinderLike | null | undefined): number | null => {

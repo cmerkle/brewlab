@@ -11,7 +11,7 @@ import { AutoTextarea, Switch, useTabRow, ListFields, copyText, useData, ListTex
 import { FiltersTab, FitFields, useFilterCatalog } from "./Filters";
 import { GearCard } from "./GearCard";
 import type { FilterFit } from "../../shared/coffeefilter";
-import { tooFewSettings, METHODS, METHOD_LABELS, CATEGORY_METHOD, AUTOMATIC_KINDS, validateRanges, type Method, type GrindRanges } from "../../shared/grind";
+import { settingCount, tooFewSettings, METHODS, METHOD_LABELS, CATEGORY_METHOD, AUTOMATIC_KINDS, validateRanges, type Method, type GrindRanges } from "../../shared/grind";
 import { estimateRanges, estimateNoteFor, type EstimateRules } from "../../shared/estimate";
 
 const TYPES = [
@@ -267,7 +267,7 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
       if (f.secondaryEnabled && !f.secondaryLabel.trim()) return setError("Name the secondary adjustment, such as Micro setting.");
       if (tooFewSettings(f)) return setError(f.min != null && f.max != null && f.min >= f.max
         ? "The physical max must be higher than the physical min."
-        : `A step of ${Math.round(f.step! * 1000) / 1000} leaves almost no settings up to ${f.max}. Step is the size of one click or mark, usually 1.`);
+        : `A step of ${Math.round(f.step! * 1000) / 1000} leaves only ${settingCount(f)} setting${settingCount(f) === 1 ? "" : "s"} up to ${f.max}. Step is the size of one click or mark, usually 1.`);
       if (f.safeMin != null && f.safeMax != null && f.safeMin > f.safeMax) return setError("The safe operating minimum must not exceed the maximum.");
       if (f.contactDial != null && ((f.min != null && f.contactDial < f.min) || (f.max != null && f.contactDial > f.max))) return setError("The burr contact point must be on the dial (between the physical min and max).");
       if (f.safeMin != null && f.max != null && f.safeMin > f.max) return setError("The safe operating minimum must not exceed the physical maximum.");
@@ -394,6 +394,7 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
               <Field label="Physical min" htmlFor="ge-min"><NumInput id="ge-min" value={f.min} onChange={(n) => set("min", n)} decimals={2} /></Field>
               <Field label="Physical max" htmlFor="ge-max"><NumInput id="ge-max" value={f.max} onChange={(n) => set("max", n)} decimals={2} /></Field>
             </div>
+            {settingCount(f) != null && !(f.min != null && f.min >= f.max!) && <p className={tooFewSettings(f) ? "note small" : "hint"} data-testid="ge-count" aria-live="polite">{settingCount(f)} setting{settingCount(f) === 1 ? "" : "s"}, from {f.min ?? 0} to {f.max}</p>}
             <Field label="Stepless" htmlFor="ge-stepless" info="The dial also stops between the steps, so a setting you type is kept as it is. The step is then how far − and + move, and what suggestions round to.">
               <Switch id="ge-stepless" checked={f.stepless} onChange={(v) => set("stepless", v)} aria-label="Stepless" />
             </Field>
