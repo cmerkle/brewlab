@@ -217,18 +217,28 @@ function withinDial(g: GrinderLike, value: number, step: number): number {
   return valueToDial(g, Math.max(lo, Math.min(hi, Math.round(value / step))) * step);
 }
 
+/** Whether a dial's numbers leave fewer than three settings: a step typed as the number of clicks, or a min equal to the max. */
+export const tooFewSettings = (r: Pick<GrindRanges, "step" | "min" | "max"> | null | undefined): boolean =>
+  r?.max != null && (r.step ? (r.max - (r.min ?? 0)) / r.step < 2 - 1e-6 : r.min != null && r.min >= r.max);
+
+/** The step a setting moves by; null without one, or when the numbers can't be right (any setting can then be typed). */
+const usableStep = (g: GrinderLike | null | undefined): number | null => {
+  const r = g ? effectiveRanges(g) : null;
+  return r?.step && !tooFewSettings(r) ? r.step : null;
+};
+
 /**
  * A typed setting as the grinder can be set (owner's choice 2026-12-27): the nearest step inside the physical min and max; as typed on a
  * stepless one, inside them; untouched without a step.
  */
 export function snapDial(g: GrinderLike | null | undefined, dial: number): number {
-  const step = g ? effectiveRanges(g)?.step : null;
+  const step = usableStep(g);
   return !g || !step || !Number.isFinite(dial) ? dial : withinDial(g, dialToValue(g, dial), step);
 }
 
 /** One step up (1) or down (-1) the numbers; null when there's no step or it's at the end of the dial. From between two steps: the next one. */
 export function stepDial(g: GrinderLike | null | undefined, dial: number | null, by: 1 | -1): number | null {
-  const step = g ? effectiveRanges(g)?.step : null;
+  const step = usableStep(g);
   if (!g || !step || dial == null || !Number.isFinite(dial)) return null;
   const at = dialToValue(g, dial), ticks = at / step;
   const to = effectiveRanges(g)?.stepless ? at + by * step : (by > 0 ? Math.floor(ticks + 1e-6) + 1 : Math.ceil(ticks - 1e-6) - 1) * step;
@@ -236,7 +246,7 @@ export function stepDial(g: GrinderLike | null | undefined, dial: number | null,
   return Math.sign(dialToValue(g, out) - at) === by ? out : null;
 }
 
-export const hasDialStep = (g: GrinderLike | null | undefined): boolean => !!g && !!effectiveRanges(g)?.step;
+export const hasDialStep = (g: GrinderLike | null | undefined): boolean => usableStep(g) != null;
 
 /** Round an automatic recommendation to a usable setting inside known operating limits. */
 export function safeRecommendedDial(g: GrinderLike, value: number): number | null {

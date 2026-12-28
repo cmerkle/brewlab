@@ -47,6 +47,8 @@
   --corr-neg: #017ca8;
   /* numbers on the answer-spread shades, stops 1–5 (palette() distInk) */
   --dist-ink-1: #241a13; --dist-ink-2: #241a13; --dist-ink-3: #241a13; --dist-ink-4: #241a13; --dist-ink-5: #ffffff;
+  /* What opens over a page (⋯ and + menus, suggestions, pickers): lighter than any card, with an outline (tests/theme.test.mjs). */
+  --pop: #ffffff; --pop-line: color-mix(in srgb, var(--text) 18%, var(--surface));
   --control-line: color-mix(in srgb, var(--muted) 80%, var(--surface)); /* the outline of something to tap that isn't picked: 3:1 on cards */
   --chart-track: #efe7de;
   color-scheme: light;
@@ -86,6 +88,7 @@
   --corr-neg: #35a0d9;
   --dist-ink-1: #f3ece5; --dist-ink-2: #f3ece5; --dist-ink-3: #f3ece5; --dist-ink-4: #ffffff; --dist-ink-5: #1d1916;
   --chart-track: #2a241e;
+  --pop: color-mix(in srgb, var(--text) 11%, var(--surface)); --pop-line: color-mix(in srgb, var(--text) 28%, var(--surface));
   color-scheme: dark;
 }
 
@@ -599,15 +602,14 @@ div.group > .field > .grind-input { flex: 0 0 auto; margin-left: auto; margin-ri
 .icon-btn { padding: 6px 12px; min-height: 40px; line-height: 1; display: inline-grid; place-items: center; }
 .menu { position: relative; }
 .menu .icon-btn { border: 0; background: none; }
-/* ⋯ menus look like iOS context menus: a blurred panel, regular-weight rows split by hairlines. */
-.menu-pop { position: absolute; right: 0; top: 100%; z-index: 30; min-width: 240px; max-width: calc(100vw - 32px); background: var(--surface-2); /* opaque: a blur nested in the title bar's own let the page show through */ border: 0; border-radius: var(--radius); box-shadow: 0 12px 40px rgba(0,0,0,.28); display: flex; flex-direction: column; padding: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
+/* ⋯ menus look like iOS context menus: an opaque panel, lighter than the cards, regular-weight rows split by hairlines. */
+.menu-pop { position: absolute; right: 0; top: 100%; z-index: 30; min-width: 240px; max-width: calc(100vw - 32px); background: var(--pop); /* opaque: a blur nested in the title bar's own let the page show through */ border: 1px solid var(--pop-line); border-radius: var(--radius); box-shadow: 0 12px 40px rgba(0,0,0,.28); display: flex; flex-direction: column; padding: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
 .menu-pop.up { top: auto; bottom: 100%; }
 .menu-pop > button { flex-shrink: 0; }
-:root:not([data-theme="dark"]) .menu-pop { background: #ffffff; }
 .menu-pop button { border: 0; border-radius: 0; text-align: left; background: none; color: var(--text); font-weight: 400; font-size: var(--fs-body); padding: 11px 16px; min-height: 44px; }
-.menu-pop button + button { border-top: .5px solid var(--line); }
+.menu-pop button + button { border-top: .5px solid var(--pop-line); }
 .menu-pop button.starts-part { border-top: 6px solid var(--bg); }
-.menu-pop button.danger { color: var(--danger); }
+.menu-pop button.danger { color: color-mix(in srgb, var(--danger) 88%, var(--text)); } /* 4.5:1 on --pop in every theme */
 .menu-pop button:hover, .menu-pop button:focus-visible { background: var(--fill); outline: none; }
 a.button { display: inline-flex; align-items: center; min-height: 40px; padding: 8px 16px; border: 1px solid transparent; border-radius: var(--radius-pill); background: var(--fill); color: var(--tint); text-decoration: none; font-weight: 600; font-size: var(--fs-control); }
 ul.link-list { list-style: none; margin: 0; padding: 0; }
@@ -824,7 +826,7 @@ code.cmd { display: block; margin: 4px 0 6px; max-width: 100%; font-size: var(--
 /* A list typed as text (ListTextInput): its suggestions float under the box, so the row keeps its height. */
 .list-entry { position: relative; min-width: 0; }
 .list-entry > input { width: 100%; }
-.list-entry > .tag-suggest { position: absolute; top: 100%; left: 0; right: 0; z-index: 5; box-shadow: 0 8px 24px rgb(0 0 0 / .35); background: var(--surface-2); }
+.list-entry > .tag-suggest { position: absolute; top: 100%; left: 0; right: 0; z-index: 5; box-shadow: 0 8px 24px rgb(0 0 0 / .35); background: var(--pop); border: 1px solid var(--pop-line); }
 .tag-suggest li { padding: 10px 12px; min-height: 44px; display: flex; align-items: center; border-radius: var(--radius-control); cursor: pointer; overflow-wrap: anywhere; }
 .tag-suggest li:hover, .tag-suggest li.on { background: var(--fill); }
 
@@ -957,7 +959,7 @@ code.cmd { display: block; margin: 4px 0 6px; max-width: 100%; font-size: var(--
 /* Chromium keeps a closed <details>' contents laid out (only hidden): take the list out of the layout until it opens. */
 .col-picker:not([open]) > .col-picker-pop { display: none; }
 .col-picker > summary::-webkit-details-marker { display: none; }
-.col-picker-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 5; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-control); padding: 8px 12px; display: grid; grid-template-columns: repeat(2, minmax(0, max-content)); gap: 0 18px; width: max-content; max-width: min(360px, calc(100vw - 48px)); box-shadow: 0 8px 24px rgb(0 0 0 / .25); }
+.col-picker-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 5; background: var(--pop); border: 1px solid var(--pop-line); border-radius: var(--radius-control); padding: 8px 12px; display: grid; grid-template-columns: repeat(2, minmax(0, max-content)); gap: 0 18px; width: max-content; max-width: min(360px, calc(100vw - 48px)); box-shadow: 0 8px 24px rgb(0 0 0 / .25); }
 .col-picker-pop > button { grid-column: 1 / -1; justify-self: start; margin-top: 4px; }
 .col-picker-pop .toggle-row { padding: 4px 0; }
 .stash-table th { padding: 0; }
