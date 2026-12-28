@@ -33,6 +33,23 @@ try {
   ok(r[0][0][0] > r[0][1][0] + 40, "an open card doesn't leave a tall empty one beside it");
   await snap("gear-open");
 
+  // Recipes are one column on a touch screen: opening one leaves every card as wide as it was.
+  for (const width of [390, 930]) {
+    await page.setViewportSize({ width, height: 700 });
+    await page.goto("/#/brew/recipes");
+    await page.getByTestId("recipe-toggle").first().waitFor();
+    const widths = () => page.locator(".recipe-rows > .card:visible").evaluateAll((l) => [...new Set(l.map((c) => Math.round(c.getBoundingClientRect().width)))]);
+    const closed = await widths(), n = await page.getByTestId("recipe-toggle").count();
+    for (let i = 0; i < n; i++) {
+      await page.getByTestId("recipe-toggle").nth(i).click();
+      assert.deepEqual(await widths(), closed, `recipe ${i + 1} open at ${width}px`);
+      if (!i) await snap(`recipe-open-${width}`);
+      await page.getByTestId("recipe-toggle").nth(i).click();
+    }
+    ok(closed.length === 1, `${n} recipes keep their width when opened (${closed[0]}px of ${width})`);
+  }
+  await page.setViewportSize({ width: 930, height: 700 });
+
   await page.goto("/#/brew/insights/setup");
   await page.getByRole("button", { name: "Donut", exact: true }).click();
   const card = (title) => page.locator(".insight-card", { has: page.getByRole("heading", { name: title, exact: true }) });

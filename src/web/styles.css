@@ -1931,7 +1931,9 @@ ul.rows > li > :last-child { min-width: 0; text-align: right; white-space: norma
 /* A card that opens (gear): name and one line, the rest on a tap anywhere on it. */
 /* Cards side by side are the same height; while one is open the others keep their own, or the one beside it would be a tall empty card. */
 .gear-cards > .card, .recipe-rows > .card { align-self: stretch; }
-:is(.gear-cards, .recipe-rows):has(> .card.open) > .card { align-self: start; }
+.gear-cards:has(> .card.open) > .card { align-self: start; }
+/* Recipes are only side by side on a computer: in one column (flex) this would shrink each card to its text. */
+@media (hover: hover) and (pointer: fine) and (min-width: 900px) { html:not(.tabbar) .recipe-rows:has(> .card.open) > .card { align-self: start; } }
 .gear-cards > .fold-card { display: flex; flex-direction: column; }
 .gear-cards:not(:has(> .card.open)) > .fold-card > header { flex: 1; }
 .gear-cards:not(:has(> .card.open)) .fold-title { align-self: start; }
