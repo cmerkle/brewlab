@@ -50,7 +50,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   `syncGearWithLibrary`) converts what was saved, once; `fromThirds` also reads older items files, unfinished brews (`grindUnitVersion` < 3), queued
   brews (`exactGrind`) and text like "5.1" for such a grinder. Legacy text is converted by `normalizeGrindSettings` (startup, seed, restore) and the API schema.
 - **Entering a grind** is always `GrindInput` (owner's choice 2026-12-27; Brew setup, the log, Log a brew / Edit brew, the recipe editor, the converter):
-  − / + move one step (`stepDial`; hold to repeat, ↑/↓ too), typing goes to the nearest step inside the physical min/max (`snapDial`), as you type, so a
+  − / + (`dial-btn`: plain and muted like `row-x`, owner's choice 2026-12-28) move one step (`stepDial`; hold to repeat, ↑/↓ too), typing goes to the nearest step inside the physical min/max (`snapDial`), as you type, so a
   Save straight from the field has it. `grindRanges.stepless` (gear editor *Stepless*, library data; missing = stepped, filled in by
   `syncGearWithLibrary`, yours kept) keeps what's typed. A field must be typable on a phone's number pad (no "/"): *Step* takes 0.33 as exactly 1/3 and 0.17 as 1/6 (`fractionOf`). No step = a plain number. A saved setting between the steps stays until it's changed.
 - **Dose nudge** (`doseGrindMove`, `settings.doseNudge`): on by default for rapid, pour-over and batch.

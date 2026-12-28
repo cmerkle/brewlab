@@ -51,7 +51,7 @@ export function GrindInput({ id, value, onChange, grinder }: { id: string; value
   };
   return (
     <span className="grind-input">
-      <HoldButton className="step-btn" label="Grind setting: one step down" testId={`${id}-less`} disabled={less == null} onStep={() => step(less)}>−</HoldButton>
+      <HoldButton className="dial-btn" label="Grind setting: one step down" testId={`${id}-less`} disabled={less == null} onStep={() => step(less)}>−</HoldButton>
       <input id={id} className="num" type="text" inputMode="decimal" autoComplete="off" value={typed ?? show(value, grinder)}
         onFocus={(e) => e.target.select()} // "5⅓" is replaced as a whole
         onBlur={() => setTyped(null)}
@@ -67,7 +67,7 @@ export function GrindInput({ id, value, onChange, grinder }: { id: string; value
           const n = parseFloat(t);
           onChange(Number.isNaN(n) ? null : snapDial(grinder, n));
         }} />
-      <HoldButton className="step-btn" label="Grind setting: one step up" testId={`${id}-more`} disabled={more == null} onStep={() => step(more)}>+</HoldButton>
+      <HoldButton className="dial-btn" label="Grind setting: one step up" testId={`${id}-more`} disabled={more == null} onStep={() => step(more)}>+</HoldButton>
       <span className="sr-only" aria-live="polite">{said}</span>
     </span>
   );

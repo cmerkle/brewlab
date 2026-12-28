@@ -526,13 +526,15 @@ button.pour-btn { flex: none; width: 48px; height: 48px; min-height: 48px; paddi
   background: var(--surface-2); color: var(--text); border: 0; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 button.pour-btn:disabled { opacity: .4; }
 /* The grind setting: − number +, one step of the grinder a tap. */
-.grind-input { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.grind-input { display: flex; align-items: center; gap: 0; min-width: 0; }
 .grind-input > input { flex: 1 1 0; min-width: 0; width: 72px; max-width: 72px; min-height: 36px; padding: 6px 4px; border-radius: var(--radius); text-align: center; }
-button.step-btn { flex: none; width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: 50%; border: 0; font-size: var(--fs-glyph); font-weight: 600; line-height: 1;
-  background: var(--fill); color: var(--text); touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-button.step-btn:disabled { opacity: .4; }
+/* Plain and muted, like the × beside a field (owner's choice 2026-12-28); a fill only while pressed or pointed at. */
+button.dial-btn { flex: none; width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: 50%; border: 0; font-size: var(--fs-title-2); line-height: 1;
+  background: none; color: var(--muted); touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+button.dial-btn:active:not(:disabled) { background: var(--fill); color: var(--text); }
+button.dial-btn:disabled { opacity: .35; }
 div.group > .field:has(> .grind-input) > label { flex: 1 1 0; }
-div.group > .field > .grind-input { flex: 0 0 auto; margin-left: auto; margin-right: calc(var(--box-inset) - 16px); }
+div.group > .field > .grind-input { flex: 0 0 auto; margin-left: auto; margin-right: calc(var(--box-inset) - 20px); }
 /* Brew timer: the clock and the current step stay put; only the step list scrolls (and follows the
    brew). On a screen too short for even that, the body scrolls as a whole again. */
 .fs-body.pinned { display: flex; flex-direction: column; }
