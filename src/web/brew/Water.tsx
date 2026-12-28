@@ -4,7 +4,7 @@ import { httpUrl } from "../../shared/url";
 import { exportItem } from "../ItemsTransfer";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type WaterCatalog, type WaterRecipe, type WaterTemplate } from "../api";
-import { Switch, useData, Field, FullScreen, ErrorBox, NumInput, useAction, Info, useInfo, useShared, Menu, useDiscardGuard } from "../ui";
+import { AutoTextarea, Switch, useData, Field, FullScreen, ErrorBox, NumInput, useAction, Info, useInfo, useShared, Menu, useDiscardGuard } from "../ui";
 import { AiDraftNote, AI_EDIT_NOTE, useReportEdits, type DraftProps } from "./AiDraft";
 import {
   AMOUNT_UNITS, CONCENTRATE_UNITS, VOLUME_UNITS, VOLUME_LABELS, hardness, unitsFor, fmtPpm, fmtAmount, fmtVolume,
@@ -244,7 +244,7 @@ export function WaterEditor({ water, onClose, draft, onSaved, resume, onEdit, wa
       <div className="stack form grouped" data-testid="water-form">
         {(draft || aiEdit) && <AiDraftNote onDiscard={onDiscard} text={aiEdit ? AI_EDIT_NOTE : "AI-generated draft. Check the amounts before saving; strengths come from Brewlab's library."} warnings={warnings} changes={aiEdit ? changes : undefined} />}
         <div className="group">
-        <Field label="Name" htmlFor="wr-name"><input id="wr-name" value={f.name} onChange={(e) => set("name", e.target.value)} placeholder="e.g. Soft & bright" /></Field>
+        <Field label="Name" htmlFor="wr-name"><AutoTextarea singleLine id="wr-name" value={f.name} onChange={(e) => set("name", e.target.value)} placeholder="e.g. Soft & bright" /></Field>
         <div className="check-info">
           <label htmlFor="wr-concentrate">Concentrate</label>
           {concentrateHelp.button}

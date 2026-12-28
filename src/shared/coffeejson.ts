@@ -14,7 +14,7 @@
 // - Unknown units, roast levels and enums count as absent; unknown members ride along: an opened recipe or coffee
 //   keeps the element it came from, and sharing it again sends that element with only what was changed replaced.
 // - Shares carry no personal state: no bag size, price, purchase/opened dates, ratings or notes of your own.
-import { filtersWords, MAX_USED, tidyFilters, type FiltersUsed, type UsedFilter } from "./coffeefilter.js";
+import { filtersWords, MAX_KEPT, tidyFilters, type FiltersUsed, type UsedFilter } from "./coffeefilter.js";
 import { versionMatch } from "./variants.js";
 import { componentsProblem, tidyComponents, varietiesOf, type Component } from "./composition.js";
 import { DECAFFEINATION_METHODS, separateDecaffeination, type Decaffeination } from "./decaffeination.js";
@@ -945,17 +945,21 @@ function authorRecipe(r: RecipeOut, gear: GearIn, ctx: WriteContext): Obj {
   };
 }
 /** More than one filter, or where one sits: a paragraph of the notes, as the format has a single `filter`. */
-const filtersNote = (l: readonly UsedFilter[] | null | undefined) => (l?.length && filtersWords(l) !== l[0].name ? `Filters: ${filtersWords(l)}.` : null);
+const filtersNote = (l: readonly UsedFilter[] | null | undefined) => {
+  if (!l?.length || filtersWords(l) === l[0].name) return null;
+  // A name with the list's own punctuation in it goes in quotes.
+  return `Filters: ${filtersWords(l.map((f) => (/, |\((?:top|bottom)\)$|^\d × /.test(f.name) ? { ...f, name: `“${f.name}”` } : f)))}.`;
+};
 /** That paragraph read back, only when it says exactly what Brewlab would write for these filters and starts with the element's own. */
 function readFiltersNote(notes: string, label: string | null): { block: string; filters: UsedFilter[] } | null {
   for (const block of notes.split("\n\n").map((p) => p.trim())) {
     const said = /^Filters: ([^\n]+)\.$/.exec(block)?.[1];
     if (!said) continue;
-    const filters = said.split(", ").map((part): UsedFilter => {
+    const filters = said.split(/, (?=(?:[^“”]|“[^“”]*”)*$)/).map((part): UsedFilter => {
       const m = /^(?:([2-9]) × )?(.+?)(?: \((bottom|top)\))?$/.exec(part)!;
-      return { id: null, name: m[2], n: Number(m[1] ?? 1), place: (m[3] as UsedFilter["place"]) ?? null };
+      return { id: null, name: /^“.*”$/.test(m[2]) ? m[2].slice(1, -1) : m[2], n: Number(m[1] ?? 1), place: (m[3] as UsedFilter["place"]) ?? null };
     });
-    if (filters.length <= MAX_USED && filters[0].name === label && filtersNote(filters) === block) return { block, filters };
+    if (filters.length <= MAX_KEPT && filters[0].name === label && filtersNote(filters) === block) return { block, filters };
   }
   return null;
 }

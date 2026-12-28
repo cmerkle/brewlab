@@ -101,7 +101,9 @@ export function SettingsTabs({ active }: { active: string }) {
   return (
     <nav className="tabs" aria-label="Settings sections" data-testid="settings-tabs" ref={nav}>
       {tabs.map((t) => (
-        <a key={t.id} href={`#/more/settings/${t.id}`} className={on === t.id ? "on" : ""} aria-current={on === t.id ? "page" : undefined}>{t.label}</a>
+        // Like Insights' tabs: switching replaces the history entry, so Back leaves Settings.
+        <a key={t.id} href={`#/more/settings/${t.id}`} className={on === t.id ? "on" : ""} aria-current={on === t.id ? "page" : undefined}
+          onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); location.replace(`#/more/settings/${t.id}`); }}>{t.label}</a>
       ))}
     </nav>
   );

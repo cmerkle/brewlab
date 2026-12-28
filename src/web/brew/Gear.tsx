@@ -7,7 +7,7 @@ import { LibraryRecipes, brewerOffer, type BrewerOffer } from "../Setup";
 import { useEffect, useRef, useState } from "react";
 import { CATEGORY_LABELS, GearLibraryBrowser, type LibGear, type GearTab } from "../GearLibrary";
 import { api, type Gear as GearT, type RangeInfo } from "../api";
-import { Switch, useTabRow, ListFields, copyText, useData, ListTextInput, useUsedValues, asSuggestions, Field, FullScreen, ErrorBox, NumInput, fireAction, useAction, getPref, setPref, Info, Menu, useInfo, useDiscardGuard } from "../ui";
+import { AutoTextarea, Switch, useTabRow, ListFields, copyText, useData, ListTextInput, useUsedValues, asSuggestions, Field, FullScreen, ErrorBox, NumInput, fireAction, useAction, getPref, setPref, Info, Menu, useInfo, useDiscardGuard } from "../ui";
 import { FiltersTab, FitFields, useFilterCatalog } from "./Filters";
 import { GearCard } from "./GearCard";
 import type { FilterFit } from "../../shared/coffeefilter";
@@ -125,7 +125,7 @@ export function Gear({ arg }: { arg: string }) {
       })}
       {picking && <LibraryPicker kind={kind} onClose={() => setPicking(false)} onCustom={() => { setPicking(false); setBlank(kind); setEditing("new"); }} onAdded={(g) => void added(g)} />}
       {editing && <GearEditor item={editing === "new" ? null : editing} startType={blank} onClose={close} onCreated={(g) => void added(g)} />}
-      {offer && <LibraryRecipes brewer={offer} onClose={() => setOffer(null)} />}
+      {offer && <LibraryRecipes brewer={offer} onClose={() => setOffer(null)} onDone={() => { setOffer(null); setPicking(false); }} />}
     </div>
   );
 }
@@ -351,7 +351,7 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
         {(draft || aiEdit || (template && onEdit)) && <AiDraftNote onDiscard={onDiscard} warnings={warnings} changes={aiEdit ? changes : undefined}
           text={aiEdit ? AI_EDIT_NOTE : draft ? "AI-generated draft. Check the details before saving; grinder ranges are left for you to enter." : "Suggested by the assistant and filled in from the Brewlab library, with its cited ranges. Check the details before saving."} />}
         <div className="group">
-          <Field label="Name" htmlFor="ge-name"><input id="ge-name" value={f.name} onChange={(e) => set("name", e.target.value)} /></Field>
+          <Field label="Name" htmlFor="ge-name"><AutoTextarea singleLine id="ge-name" value={f.name} onChange={(e) => set("name", e.target.value)} /></Field>
           {askType && <Field label="Type" htmlFor="ge-type">
             <select id="ge-type" value={f.type} onChange={(e) => set("type", e.target.value as GearT["type"])}>
               <option value="grinder">Grinder</option><option value="brewer">Brewer</option>{f.type === "other" && <option value="other">Other</option>}
@@ -385,6 +385,18 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
             <Field label="Burrs" htmlFor="ge-burrs"><ListTextInput single id="ge-burrs" value={f.burrs} suggestions={asSuggestions(used?.burrs)} onChange={(v) => set("burrs", v)} /></Field>
             <label className="check"><Switch checked={f.secondaryEnabled} onChange={(v) => set("secondaryEnabled", v)} /> This grinder has a separate secondary adjustment</label>
             {f.secondaryEnabled && <Field label="Secondary adjustment name" htmlFor="ge-secondary-label" info="For example, Micro setting or Inner ring. This position is recorded separately and is not used in conversion."><input id="ge-secondary-label" maxLength={100} value={f.secondaryLabel} onChange={(e) => set("secondaryLabel", e.target.value)} /></Field>}
+            </div>
+            <div className="group"><div className="cols cols-3">
+              <Field label="Step" htmlFor="ge-step" info="One click or mark on the dial. The − and + by a grind setting move by it, and what you type goes to the nearest one. Thirds and sixths can be typed as 0.33 and 0.17."><NumInput id="ge-step" value={f.step} onChange={(n) => set("step", n)} decimals={3} fractions /></Field>
+              <Field label="Physical min" htmlFor="ge-min"><NumInput id="ge-min" value={f.min} onChange={(n) => set("min", n)} decimals={2} /></Field>
+              <Field label="Physical max" htmlFor="ge-max"><NumInput id="ge-max" value={f.max} onChange={(n) => set("max", n)} decimals={2} /></Field>
+            </div>
+            <Field label="Stepless" htmlFor="ge-stepless" info="The dial also stops between the steps, so a setting you type is kept as it is. The step is then how far − and + move, and what suggestions round to.">
+              <Switch id="ge-stepless" checked={f.stepless} onChange={(v) => set("stepless", v)} aria-label="Stepless" />
+            </Field>
+            <Field label="Burrs touch at" htmlFor="ge-contact" hint={<>The setting where the burrs just touch (often 0 when the dial counts from closed burrs). Brew setup and suggestions size grind moves as a percentage of the distance from here. Empty = not known: 0 is assumed.</>}>
+              <NumInput id="ge-contact" value={f.contactDial} onChange={(n) => set("contactDial", n)} decimals={2} placeholder="not known" />
+            </Field>
             </div>
             <div className="group-title inline-info">
               <h3>Grind ranges</h3>
@@ -483,18 +495,6 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
             </Field>
             <Field label="Notes about these ranges" htmlFor="ge-source-note">
               <textarea id="ge-source-note" rows={2} value={info.note ?? ""} onChange={(e) => setInfo((i) => ({ ...i, note: e.target.value }))} />
-            </Field>
-            </div>
-            <div className="group"><div className="cols cols-3">
-              <Field label="Step" htmlFor="ge-step" info="One click or mark on the dial. The − and + by a grind setting move by it, and what you type goes to the nearest one. Thirds and sixths can be typed as 0.33 and 0.17."><NumInput id="ge-step" value={f.step} onChange={(n) => set("step", n)} decimals={3} fractions /></Field>
-              <Field label="Physical min" htmlFor="ge-min"><NumInput id="ge-min" value={f.min} onChange={(n) => set("min", n)} decimals={2} /></Field>
-              <Field label="Physical max" htmlFor="ge-max"><NumInput id="ge-max" value={f.max} onChange={(n) => set("max", n)} decimals={2} /></Field>
-            </div>
-            <Field label="Stepless" htmlFor="ge-stepless" info="The dial also stops between the steps, so a setting you type is kept as it is. The step is then how far − and + move, and what suggestions round to.">
-              <Switch id="ge-stepless" checked={f.stepless} onChange={(v) => set("stepless", v)} aria-label="Stepless" />
-            </Field>
-            <Field label="Burrs touch at" htmlFor="ge-contact" hint={<>The setting where the burrs just touch (often 0 when the dial counts from closed burrs). Brew setup and suggestions size grind moves as a percentage of the distance from here. Empty = not known: 0 is assumed.</>}>
-              <NumInput id="ge-contact" value={f.contactDial} onChange={(n) => set("contactDial", n)} decimals={2} placeholder="not known" />
             </Field>
             </div>
             <details><summary>Advanced grind adjustments</summary>

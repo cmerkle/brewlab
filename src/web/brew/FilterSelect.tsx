@@ -9,7 +9,7 @@ import { useBrewVocab } from "./Advice";
 import { FilterEditor, FilterLibrary } from "./Filters";
 
 const NEW = "new", NONE = "none", KEPT = "kept";
-const ORDER = ["First filter", "Second filter", "Third filter"];
+const nth = (i: number) => ["First filter", "Second filter", "Third filter"][i] ?? `Filter ${i + 1}`;
 
 /** What a brew starts with (`startFilters`, over your own brews), for a brewer and grind category; `ready` once everything it goes by has loaded. */
 export function useFilterStart(plan: FiltersUsed | undefined, brewerId: string | null, method: Method | null, planMethod?: Method | null): FilterStart & { ready: boolean } {
@@ -53,7 +53,7 @@ export function FilterSelect({ id, value, onChange, brewerId, method, note, when
 
   const place = asksPlace(method, vocab);
   // Two of the same filter are one saved line with a count, and two lines here.
-  const lines: UsedFilter[] = (value ?? []).flatMap((f) => Array.from({ length: f.n }, () => ({ ...f, n: 1, place: placeFor(method, vocab, f.place) }))).slice(0, MAX_USED);
+  const lines: UsedFilter[] = (value ?? []).flatMap((f) => Array.from({ length: f.n }, () => ({ ...f, n: 1, place: placeFor(method, vocab, f.place) })));
   const save = (l: UsedFilter[]) => onChange(l.length ? tidyFilters(l) : null);
   // The row turns into a block (or back), so what had the focus may be gone.
   const refocus = (box: string) => requestAnimationFrame(() => { if (!document.activeElement || document.activeElement === document.body) document.getElementById(box)?.focus(); });
@@ -77,7 +77,7 @@ export function FilterSelect({ id, value, onChange, brewerId, method, note, when
   const picker = (i: number) => {
     const line = lines[i], linked = line?.id != null && filters.some((f) => f.id === line.id), first = i === 0;
     return (
-      <select id={first ? id : `${id}-${i + 1}`} aria-label={list || place ? (rows > 1 ? ORDER[i] : "Filter") : undefined} value={linked ? line!.id! : line ? KEPT : first && value != null ? NONE : ""} onChange={(e) => {
+      <select id={first ? id : `${id}-${i + 1}`} aria-label={list || place ? (rows > 1 ? nth(i) : "Filter") : undefined} value={linked ? line!.id! : line ? KEPT : first && value != null ? NONE : ""} onChange={(e) => {
         const v = e.target.value;
         if (v === NEW) return setAdding({ line: i, own: false });
         if (v === "") return first ? (setExtra(false), setOpened(true), onChange(null)) : undefined;
@@ -125,7 +125,7 @@ export function FilterSelect({ id, value, onChange, brewerId, method, note, when
             return (
               <div className="list-line fit-line" key={i}>
                 {picker(i)}
-                <button type="button" className="row-x" aria-label={`Remove ${ORDER[i].toLowerCase()}`} onClick={() => drop(i)}>×</button>
+                <button type="button" className="row-x" aria-label={`Remove ${nth(i).toLowerCase()}`} onClick={() => drop(i)}>×</button>
               </div>
             );
           })}

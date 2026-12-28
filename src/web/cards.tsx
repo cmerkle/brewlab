@@ -133,7 +133,7 @@ export function grindMetric(grind: string, grinder?: string | null) {
   const blade = /^([A-Z][a-z]+[a-z -]*), (\d+ (?:min|s)\b.*)$/.exec(grind);
   if (blade) return { value: blade[1], unit: undefined, sub: [blade[2], grinder].filter(Boolean).join(" · ") };
   const [primary, ...secondary] = grind.split(" · ");
-  const setting = /^(\d[\d.,]*)(?: (.+))?$/.exec(primary);
+  const setting = /^(\d[\d.,]*[½⅓⅔⅙⅚⅐⅑]?(?: \d+\/\d+)?)(?: (.+))?$/.exec(primary);
   return { value: setting?.[1] ?? primary, unit: setting?.[2], sub: [grinder, ...secondary].filter(Boolean).join(" · ") };
 }
 

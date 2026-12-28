@@ -2,9 +2,9 @@ import { GrindInput } from "./GrindInput";
 import { BladeFields, GroundFields, beansChange, bladeValue, groundValue, type GroundValue } from "./GrindFields";
 import { byBlade, isBlade } from "../../shared/blade";
 import { drinkWords } from "../../shared/drinks";
-import { filtersWords, type FiltersUsed } from "../../shared/coffeefilter";
+import { filtersWords, otherBasketOnly, type FiltersUsed } from "../../shared/coffeefilter";
 import { FilterSelect, filterNote, useFilterStart } from "./FilterSelect";
-import { methodOf } from "../grindui";
+import { methodOf, grindFor } from "../grindui";
 import { DrinkFields, drinkPayload, drinkValue, type DrinkValue } from "./Drink";
 import { asksDrink } from "../../shared/drinks";
 import { RoasterNoteFields, RoasterNoteResults } from "./RoasterNotes";
@@ -29,7 +29,7 @@ import { RatioFields, useHeldRatio } from "./RatioCalculator";
 import { DrankAmounts, DrankField, pickKeys } from "./Drank";
 import { grindLabel } from "../grindui";
 import { METHOD_LABELS, type Method } from "../../shared/grind";
-import { AIDEN_LIMITS, AIDEN_PROFILES, AIDEN_START, BASKET_METHOD, aidenPours, aidenRatio, aidenTitle, basketOf, basketTemp, profileFromRecipe, programFor, pulsesLogged, usualProfile, type AidenBasket, type AidenProfile } from "../../shared/aiden";
+import { BASKETS, AIDEN_LIMITS, AIDEN_PROFILES, AIDEN_START, BASKET_METHOD, aidenPours, aidenRatio, aidenTitle, basketOf, basketTemp, profileFromRecipe, programFor, pulsesLogged, usualProfile, type AidenBasket, type AidenProfile } from "../../shared/aiden";
 import { asAidenRecipe } from "../../shared/aidenfit";
 import { AidenAmountFields, AidenBasketPick, AidenProgramFields } from "./AidenProfile";
 import { basketAt, type AidenWater } from "../../shared/aidenwater";
@@ -506,7 +506,7 @@ const recipeBeans = (x: { preGround: boolean; grindSize: string | null; inventor
 export type AssistantBrewDraft = { coffee: string | null; inventoryId: number | null; recipeId: number | null; brewedOn: string | null; brewerId: string | null; grinderId: string | null; doseG: number | null; waterG: number | null; tempC: number | null; grindSetting: number | null; grindTimeSec?: number | null; preGround?: boolean | null; grindSize?: string | null; rating: number | null; tasteTags: string[]; processTags: string[]; notes: string | null; totalTimeSec: number | null; scales?: { id: string; stop: number }[]; drink?: string | null; milkG?: number | null; milkType?: string | null; drankMl?: number | null; filters?: FiltersUsed };
 export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnings, aiEdit, changes, onDiscard, bagId = null, keep = false }: { brew: Brew | null; onClose: () => void; draft?: AssistantBrewDraft; onSaved?: () => void; /** A new log with this bag picked (a coffee's page). */ bagId?: number | null;
   /** Keep what's typed for a page reload (`useKeepForReload`; `resume` then carries it back, with `base` = the form as first opened). */ keep?: boolean } & DraftProps) {
-  const { limits, gear, bags, recipes, reload, toast, act, settings } = useData();
+  const { limits, gear, bags, recipes, reload, toast, act, settings, filters: myFilters } = useData();
   const temp = useTemp();
   const grinders = gear.filter((g) => g.type === "grinder");
   const brewers = gear.filter((g) => g.type === "brewer");
@@ -658,7 +658,7 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
       // The drink only where it's asked (a recipe's latte doesn't follow it onto a V60 brew).
       ...(vocab && !drinkShown ? { drink: null, milkG: null, milkType: null } : drinkPayload(drinkValue(f))),
       // A new log from a recipe records the recipe's method, so the server judges the drink as the form did.
-      ...(itsMethod ? { method: itsMethod } : !brew && pickedRecipe?.method ? { method: pickedRecipe.method } : {}),
+      ...(itsMethod && (movedAmounts || f.aidenProgram) ? { method: itsMethod } : !brew && pickedRecipe?.method ? { method: pickedRecipe.method } : {}),
       // A new brew keeps its recipe's target time; an edit keeps the brew's own (the server merges it).
       ...(!brew && recipeOf?.targetSec != null ? { targetSec: recipeOf.targetSec } : {}),
       ...(moved ? { brewedAt: (brewedOn === today ? new Date() : new Date(y, m - 1, d, 12)).toISOString() } : {}) };
@@ -722,7 +722,7 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
           </Field>
         {aidenHot && <AidenBasketPick recipe={{ waterG: itsWater, ratio: itsRatio, basket: itsBasket }} onChange={setAidenAmounts} idPrefix="bl" />}
         </div>
-        <FilterSelect id="bl-filter" value={filtersNow} onChange={(v) => set("filters", v)} brewerId={f.brewerId} method={filterMethod} whenNone note={brew ? null : filterNote(filtersNow, filterStart, pickedRecipe?.filters)} />
+        <FilterSelect id="bl-filter" value={filtersNow} onChange={(v) => set("filters", v)} brewerId={f.brewerId} method={filterMethod} whenNone note={aidenHot && otherBasketOnly(filtersNow, myFilters, knownBrewer ?? null, filterMethod as Method | null) ? `This goes in the ${BASKETS[itsBasket === "ss" ? "batch" : "ss"].toLowerCase()} basket.` : brew ? null : filterNote(filtersNow, filterStart, pickedRecipe?.filters)} />
         <div className="group">
           <CoffeeField idPrefix="bl" keepName inventoryId={f.inventoryId} coffee={f.coffee} bags={bags} onChange={(v) => setF((x) => ({
             ...x, ...v,
@@ -737,7 +737,9 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
           <Field label="Grinder" htmlFor="bl-grinder">
             <select id="bl-grinder" value={f.grinderId ?? ""} onChange={(e) => { const id = e.target.value || null, was = blade, now = isBlade(grinders.find((g) => g.id === id));
               // A size and time are for a blade grinder, a number for a dial: neither carries over to the other kind.
-              setF((x) => ({ ...x, grinderId: id, grindSecondary: "", ...bladeValue(null), ...(was !== now ? { grindSetting: null } : {}) })); }}>
+              // The number belongs to its grinder: this brew's own again on the one it was logged with, else a new brew's recipe on this one, else empty.
+              const own = brew && id === brew.grinderId, its = !brew && !now ? recipes.find((r) => r.id === f.recipeId) : null;
+              setF((x) => ({ ...x, grinderId: id, grindSecondary: own ? brew.grindSecondary ?? "" : "", ...bladeValue(own ? brew : null), grindSetting: own ? brew.grindSetting ?? null : its && id ? grindFor(its, id, grinders, gear).setting : null })); }}>
               <option value="">{f.grinderName && !f.grinderId ? f.grinderName : "None"}</option>
               {grinders.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
             </select>

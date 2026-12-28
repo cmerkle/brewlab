@@ -2,7 +2,7 @@
 // operation id the server remembers (`brew_ops`), so sending one twice (a reply that got lost) never adds a second brew.
 import { useSyncExternalStore } from "react";
 import { api, ApiError, type Brew, type FollowUp, type Gear } from "../api";
-import { fromThirds, stepParts } from "../../shared/grind";
+import { fromThirds, inThirds } from "../../shared/grind";
 
 export interface QueuedBrew {
   opId: string;
@@ -39,6 +39,8 @@ function write(uid: number, list: QueuedBrew[]): boolean {
   window.dispatchEvent(new Event(EVENT));
   return true;
 }
+/** The brew was saved from another window; this form is still open with its own version. */
+export class AlreadySaved extends Error { constructor() { super("This brew was already saved from another window. Edit it in the Brew Log to change it."); } }
 /** Keep a brew to send later. The same form saved again replaces its earlier copy. */
 export const queueBrew = (uid: number, opId: string, body: QueuedBrew["body"]): boolean =>
   write(uid, [...queuedBrews(uid).filter((q) => q.opId !== opId), { opId, body, savedAt: new Date().toISOString(), exactGrind: true }]);
@@ -62,8 +64,11 @@ export const unreachable = (e: unknown): boolean => (e instanceof ApiError ? [50
 /** Someone else signed in on this browser since: the brew waits for its own person. */
 const otherPerson = (e: unknown): boolean => e instanceof ApiError && e.body?.otherPerson === true;
 /** Keep a brew that couldn't be saved now, when waiting can help. Returns what to tell the person, or null (show the error instead). */
-export function keepForLater(e: unknown, uid: number, opId: string, body: QueuedBrew["body"]): string | null {
+export function keepForLater(e: unknown, uid: number, opId: string, body: QueuedBrew["body"], first = false): string | null {
   const other = otherPerson(e);
+  // The same brew finished in two windows: this one was never saved, so it doesn't take the place of what the other one kept.
+  const kept = first ? queuedBrews(uid).find((q) => q.opId === opId) : null;
+  if (kept && JSON.stringify(kept.body) !== JSON.stringify(body)) throw new AlreadySaved();
   if (!(other || unreachable(e)) || !queueBrew(uid, opId, body)) return null;
   return other ? "Someone else is signed in here now. This brew is kept on this device and sent when you sign in again."
     : "No connection. This brew is kept on this device and sent when Brewlab answers.";
@@ -91,7 +96,7 @@ export interface Sent { sent: number; /** Refused this time: listed with the rea
 async function readOldThirds(uid: number) {
   if (!queuedBrews(uid).some((q) => !q.exactGrind && typeof q.body.grindSetting === "number")) return;
   const gear = await timed((s) => api.get<Gear[]>("/api/gear", s));
-  write(uid, queuedBrews(uid).map((q) => (q.exactGrind ? q : { ...q, exactGrind: true, body: typeof q.body.grindSetting === "number" && stepParts(gear.find((g) => g.id === q.body.grinderId)?.grindRanges?.step) === 3
+  write(uid, queuedBrews(uid).map((q) => (q.exactGrind ? q : { ...q, exactGrind: true, body: typeof q.body.grindSetting === "number" && inThirds(gear.find((g) => g.id === q.body.grinderId))
     ? { ...q.body, grindSetting: fromThirds(q.body.grindSetting) } : q.body })));
 }
 let sending = false;

@@ -16,7 +16,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { readElevation } from "../../shared/elevation";
 import { api, opId, type Bag, type Brew, type Recipe } from "../api";
 import { useMe } from "../Auth";
-import { Glyph, Switch, useData, useBandedBags, useDemo, Field, ChoiceField, FullScreen, ErrorBox, NumInput, Stars, Menu, fmtDate, daysSince, useAction, usePref, SearchInput, useVocab, TagInput, ListTextInput, useUsedValues, asSuggestions, ElevationInput, getPref, confirmDiscard, CardHead, useMoney, foundPriceNote } from "../ui";
+import { AutoTextarea, Glyph, Switch, useData, useBandedBags, useDemo, Field, ChoiceField, FullScreen, ErrorBox, NumInput, Stars, Menu, fmtDate, daysSince, useAction, usePref, SearchInput, useVocab, TagInput, ListTextInput, useUsedValues, asSuggestions, ElevationInput, getPref, confirmDiscard, CardHead, useMoney, foundPriceNote } from "../ui";
 import { usualDose } from "../../shared/brewnext";
 import { BAG_SORTS, BAG_FACETS, BAG_DATES, sortBags, bagMatches, freshnessNote, freshnessAge, restState, splitTags, type BagSort, type SortDir, type RestOverrides, type RoastLevelDef, type FilterableBag, type FrozenPeriod } from "../../shared/stash";
 import { NO_FILTERS, matchesFilters, type Filters } from "../../shared/filters";
@@ -770,7 +770,7 @@ export function BlendFields({ prefix, parts, onChange, onSingle, varieties, prod
         <Field label="Variety" htmlFor={id(i, "variety")}><ListTextInput id={id(i, "variety")} value={c.variety} maxLength={200} placeholder="e.g. Caturra, Castillo" suggestions={varieties} onChange={(v) => setPart(i, { variety: v })} /></Field>
         <Field label="Producer" htmlFor={id(i, "producer")}><ListTextInput single id={id(i, "producer")} value={c.producer} maxLength={200} placeholder="Farm or person" suggestions={producers} onChange={(v) => setPart(i, { producer: v })} /></Field>
         <Field label="Elevation" htmlFor={id(i, "elevationLow")}><ElevationInput id={id(i, "elevation")} low={c.elevationLow} high={c.elevationHigh} onChange={(lo, hi) => setPart(i, { elevationLow: lo, elevationHigh: hi })} /></Field>
-        <Field label="Name" htmlFor={id(i, "name")}><input id={id(i, "name")} value={c.name} maxLength={200} placeholder="Optional" onChange={(e) => setPart(i, { name: e.target.value })} /></Field>
+        <Field label="Name" htmlFor={id(i, "name")}><AutoTextarea singleLine id={id(i, "name")} value={c.name} maxLength={200} placeholder="Optional" onChange={(e) => setPart(i, { name: e.target.value })} /></Field>
       </div>
     ))}
     <p className="hint blend-total" data-testid={`${prefix}-blend-total`} role="status">
@@ -977,6 +977,7 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
       ? <ListTextInput id="bf-variety" value={f.variety} maxLength={200} placeholder={placeholder} suggestions={varieties} onChange={(v) => set("variety", v)} />
       : k === "roaster" || k === "producer"
       ? <ListTextInput single id={`bf-${k}`} value={f[k]} maxLength={200} placeholder={placeholder} suggestions={asSuggestions(k === "roaster" ? used?.roasters : used?.producers)} onChange={(v) => set(k, v)} />
+      : k === "name" ? <AutoTextarea singleLine id="bf-name" value={f.name} maxLength={200} onChange={(e) => set("name", e.target.value)} />
       : <input id={`bf-${k}`} value={f[k]} maxLength={200} placeholder={placeholder} onChange={(e) => set(k, e.target.value)} />}</Field>
   );
   const dateF = (k: "roastDate" | "purchaseDate" | "openedDate" | "finishedDate", label: string) => (

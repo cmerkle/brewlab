@@ -25,7 +25,7 @@ There is one thing to fill in, the recipe. With an Aiden as its brewer, Edit rec
 | Water | the amounts on the Aiden's dial for that basket (see *Water amounts*) |
 | Ratio | 1:14 to 1:20 in half steps, without those that need more coffee than the basket takes |
 | Coffee | follows from the water and the ratio |
-| Temperature | 50–99 °C in half degrees; *Set a temperature for each pour* for the bloom and each pulse |
+| Temperature | 50–99 °C in half degrees; *Temperature by pour* for the bloom and each pulse |
 | Bloom | on or off, 1–3× the coffee, and its time |
 | Pulses | 1 to 10, and 1–60 s between them (equal amounts: the Aiden splits the water itself) |
 

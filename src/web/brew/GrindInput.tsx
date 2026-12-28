@@ -31,7 +31,7 @@ export function HoldButton({ onStep, disabled, label, testId, className = "pour-
   );
 }
 
-const show = (v: number | null, g: GrinderLike | null | undefined) => (v == null ? "" : stepParts(g?.grindRanges?.step) ? fmtGrindNumber(v, g) : String(Math.round(v * 100) / 100));
+const show = (v: number | null, g: GrinderLike | null | undefined) => (v == null ? "" : stepParts(g?.grindRanges?.step) ? fmtGrindNumber(v, g) : String(Math.round(v * 1000) / 1000));
 
 /**
  * Typing gives the nearest setting the grinder has (`snapDial`) as you type, so a Save tapped straight away has it too; the box shows it once

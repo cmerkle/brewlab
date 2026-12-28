@@ -295,10 +295,9 @@ try {
     const H = { "content-type": "application/json", cookie: (a.headers.get("set-cookie") ?? "").split(";")[0], "sec-fetch-site": "same-origin" };
     const { sharing: was } = (await (await fetch(`${BASE}/api/setup`, { headers: H })).json()).settings;
     const share = (stash) => fetch(`${BASE}/api/settings`, { method: "PUT", headers: H, body: JSON.stringify({ sharing: { ...was, stash } }) });
-    const later = () => p.evaluate(() => { const now = Date.now.bind(Date); Date.now = () => now() + 31_000; });
     await p.goto(`${BASE}/#/brew/stash`);
     await p.locator(".cards article, .cards section").first().waitFor();
-    await share(false); await later();
+    await share(false);
     await p.goto(`${BASE}/#/brew/log`); await p.goto(`${BASE}/#/brew/stash`);
     check(await p.getByTestId("stash-empty").waitFor({ timeout: 8000 }).then(() => true, () => false), "sharing turned off reaches an app that's already open");
     await share(was.stash);

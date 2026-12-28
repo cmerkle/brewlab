@@ -496,7 +496,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
               showAll={show} table={byGrams ? gramTable(shown, what) : rankTable(shown, what, "Brews")}>
               {/* Filters are always bars: two used together were both in all of those brews, not half each (owner, 2026-12-27). */}
               <RankChart whole={total} kind={g.many ? "bars" : setupChart} rows={rowsOf(r)} all={show?.open ? rowsOf(full) : undefined} total={byGrams ? grams(wholeGrams(total)) : String(total)} ariaLabel={`${g.title}: share of ${byGrams ? "coffee brewed" : "brews"}`}
-                empty="No brews in this period." note={r.missing ? `${r.missing} brew${r.missing === 1 ? "" : "s"} without one recorded.` : undefined} />
+                empty={total ? `No ${what[0].toLowerCase()}${what.slice(1)} recorded in this period.` : "No brews in this period."} note={r.missing ? `${r.missing} brew${r.missing === 1 ? "" : "s"} without one recorded.` : undefined} />
             </ChartCard>
           );
         })}

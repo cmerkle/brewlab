@@ -516,7 +516,7 @@ export async function brewerOffer(g: Gear, filters: CoffeeFilter[]): Promise<Bre
 }
 
 /** Recipes' + → From the recipe library (nothing ticked), or the offer after adding a brewer: its recipes (ticked), then filters that fit it. One dialog, so Back leaves both. */
-export function LibraryRecipes({ brewer, onClose }: { brewer?: BrewerOffer; onClose: () => void }) {
+export function LibraryRecipes({ brewer, onClose, onDone = onClose }: { brewer?: BrewerOffer; onClose: () => void; /** Finished with it, not just Back. */ onDone?: () => void }) {
   const { gear, filters } = useData();
   const [onFilters, setOnFilters] = useState(brewer ? !brewer.recipes : false);
   const [had] = useState(() => new Set(filters.map((f) => f.id)));
@@ -528,14 +528,14 @@ export function LibraryRecipes({ brewer, onClose }: { brewer?: BrewerOffer; onCl
       <div className="stack" data-testid="brewer-filters" ref={top} tabIndex={-1}>
         <p className="hint">Which filters do you use with it? You can add others in Gear later.</p>
         {g && <FilterLibraryList setup brewer={g} />}
-        <div className="setup-nav"><button className="primary block" onClick={onClose}>{filters.some((f) => !had.has(f.id)) ? "Done" : "Not now"}</button></div>
+        <div className="setup-nav"><button className="primary block" onClick={onDone}>{filters.some((f) => !had.has(f.id)) ? "Done" : "Not now"}</button></div>
       </div>
     </FullScreen>
   );
   return (
     <FullScreen title={brewer ? `Recipes for ${brewer.name}` : "Recipes from the library"} onClose={onClose}>
       <div className="stack" data-testid="library-recipes">
-        <RecipesStep brewerId={brewer?.id} preselect={!!brewer} doneLabel={brewer ? "Not now" : "Close"} onAdded={brewer?.filters ? () => setOnFilters(true) : onClose}
+        <RecipesStep brewerId={brewer?.id} preselect={!!brewer} doneLabel={brewer ? "Not now" : "Close"} onAdded={brewer?.filters ? () => setOnFilters(true) : onDone}
           hint={brewer ? `The recipe library has recipes for your ${brewer.name}, with grind settings already in your grinder's units. Untick any you don't want.` : undefined} />
       </div>
     </FullScreen>
@@ -583,9 +583,9 @@ function DiscoverStep({ member = false }: { member?: boolean }) {
         <>
           <section className="card" data-testid="setup-taste">
             <CardHead title="Your taste (optional)" info={<>With no ratings yet, the first boards are popular, approachable coffees. Tap a few tags to point them your way; rating what you drink does the rest. More in Discover → Your taste.</>} />
-            <ResetPrefs />
           </section>
           <PrefsEditor sections={["notes", "processes", "roasts"]} />
+          <div><ResetPrefs /></div>
           <section className="card">
             <CardHead title="AI provider (optional)" info={<>Lets Brewlab research the weekly board and read bag photos. Without one, you add board candidates yourself and Brewlab filters and ranks them.</>} />
             {member ? <AiSettings admin={false} signin /> : <AiProvider />}

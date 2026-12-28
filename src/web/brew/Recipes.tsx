@@ -266,11 +266,12 @@ export function RecipeCard({ r, brews = [], onBrew, onEdit, onEditGrinder }: { r
         <button className="primary small-btn" data-testid="recipe-brew" onClick={() => onBrew({ ...planFromRecipe(r), selectedGrinderId: grinderId })}>Brew</button>
       </div>
       <div className="recipe-preview">
-        <ul className="plain recipe-chips" aria-label="Recipe measurements">
+        {/* Open, the measurement cards say the same. */}
+        {!open && <ul className="plain recipe-chips" aria-label="Recipe measurements">
           {chips.map(({ icon, label, value }) => <li key={icon} title={`${label}: ${value}`}>
             <MetricIcon name={icon} /><span className="sr-only">{label} </span><span className="recipe-chip-value">{value}</span>
           </li>)}
-        </ul>
+        </ul>}
         {drinkWords(r) && <p className="small" data-testid="recipe-drink">{drinkWords(r)}</p>}
         {summary && <p className="small muted">{summary}</p>}
       </div>
@@ -281,7 +282,7 @@ export function RecipeCard({ r, brews = [], onBrew, onEdit, onEditGrinder }: { r
             { key: "water", label: espresso ? "Yield" : "Water", value: String(r.waterG), unit: "g" },
             { key: "ratio", label: "Ratio", value: fmtRatio(ratioOf(r.doseG, r.waterG)) },
             { key: "temp", label: "Temp", value: r.tempC != null ? temp.fmt(r.tempC).slice(0, -2) : "—", unit: r.tempC != null ? `°${temp.unit}` : undefined },
-            { key: "grind", label: "Grind", ...grindMetric(ground ?? grindLabel(r, gear, false), grinder) },
+            { key: "grind", label: "Grind", ...grindMetric(grind, ground ? null : choice.grinderName) },
             ...(r.targetSec != null ? [{ key: "time" as const, label: "Target time", value: fmtTarget(r.targetSec), valueTestId: "recipe-target" }] : []),
           ]} />
           {(r.brewerName || method || r.roastLevel || r.coffee || bag || r.waterName || r.filters) && <dl className="rows">
@@ -573,7 +574,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
         {(draft || initial) && <AiDraftNote onDiscard={onDiscard} text={sourceNote ?? `AI-generated starting point. Review and adjust the recipe before saving${draft || onBrew ? " or brewing" : ""}.`} warnings={warnings} />}
         {aidenBase && <AidenFitNotes notes={aidenBase.notes} />}
         <div className="group">
-        <Field label="Name" htmlFor="re-name"><input id="re-name" value={f.name} onChange={(e) => set("name", e.target.value)} /></Field>
+        <Field label="Name" htmlFor="re-name"><AutoTextarea singleLine id="re-name" value={f.name} onChange={(e) => set("name", e.target.value)} /></Field>
           <Field label="Brewer" htmlFor="re-brewer">
             <select id="re-brewer" value={f.brewerId ?? ""} onChange={(e) => pickBrewer(e.target.value || null)}>
               {(!f.brewerId || brewerMissing) && <option value="">{f.brewerName ?? "None"}{brewerMissing ? " (removed)" : ""}</option>}

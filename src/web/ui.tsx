@@ -133,6 +133,8 @@ export interface DemoInfo { idleMinutes: number; repo: string }
 export interface SetupState { onboarded: boolean; empty: boolean; settings: Settings; timeZone?: string; demo?: DemoInfo | null }
 
 interface CareData { tasks: CareTask[]; items: CareItem[] }
+/** A button in the message ("View brew"). */
+interface ToastAction { label: string; run: () => void }
 interface Data {
   loaded: boolean;
   /** First-run state + preferences (null until loaded). */
@@ -155,7 +157,7 @@ interface Data {
   /** Read the reminders again (opening Gear, a tapped notification). */
   refreshCare: () => Promise<void>;
   reload: (what?: ("gear" | "recipes" | "brews" | "bags" | "water" | "filters")[]) => Promise<void>;
-  toast: (msg: string, kind?: "ok" | "err") => void;
+  toast: (msg: string, kind?: "ok" | "err", action?: ToastAction) => void;
   /** Run an action, toasting `ok` on success and the error message on failure. */
   act: (fn: () => Promise<unknown>, ok?: string) => Promise<boolean>;
 }
@@ -393,7 +395,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     const c = await api.get<CareData>("/api/care");
     if (turn === careTurn.current) setCareState(c);
   }, []);
-  const [toasts, setToasts] = useState<{ id: number; at: number; msg: string; kind: string }[]>([]);
+  const [toasts, setToasts] = useState<{ id: number; at: number; msg: string; kind: string; action?: ToastAction }[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [setup, setSetup] = useState<SetupState | null>(null);
   // This person's colours, once their settings are loaded (and whenever they change).
@@ -430,16 +432,29 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   // Someone else in the household may have changed what's shared, or what's in it: an open app looks again when it comes back to the front
   // or moves to another page (at most every 30 s, and never under an open dialog).
   const signedIn = useMe().me.signin;
+  const shared = useRef("");
+  shared.current = JSON.stringify(setup?.settings.sharing);
   useEffect(() => {
     if (!signedIn) return;
-    let at = Date.now();
+    let at = Date.now(), asked = 0, again = 0;
     const look = () => {
-      if (document.visibilityState === "hidden" || anyDialogOpen() || Date.now() - at < 30_000) return;
+      if (document.visibilityState === "hidden" || anyDialogOpen()) return;
+      if (Date.now() - at < 30_000) {
+        // Sooner than that: only whether what's shared has changed.
+        clearTimeout(again);
+        if (Date.now() - asked < 1000) { again = window.setTimeout(look, 1000); return; } // once more after a quick run of pages
+        asked = Date.now();
+        api.get<{ settings: Settings }>("/api/setup").then((s) => {
+          const now = JSON.stringify(s.settings.sharing);
+          if (now !== shared.current) { at = Date.now(); return Promise.all([reload(), reloadSetup()]); }
+        }).catch(() => {});
+        return;
+      }
       at = Date.now();
       Promise.all([reload(), reloadSetup()]).catch(() => {});
     };
     window.addEventListener("focus", look); document.addEventListener("visibilitychange", look); window.addEventListener("hashchange", look);
-    return () => { window.removeEventListener("focus", look); document.removeEventListener("visibilitychange", look); window.removeEventListener("hashchange", look); };
+    return () => { clearTimeout(again); window.removeEventListener("focus", look); document.removeEventListener("visibilitychange", look); window.removeEventListener("hashchange", look); };
   }, [signedIn, reload, reloadSetup]);
   // Days pass and others brew while the app stays open: look again when it comes back to the front.
   const careOn = Boolean(setup?.settings.gearCare.enabled);
@@ -450,11 +465,11 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     window.addEventListener("focus", look); document.addEventListener("visibilitychange", look);
     return () => { window.removeEventListener("focus", look); document.removeEventListener("visibilitychange", look); };
   }, [careOn, refreshCare]);
-  const toast = useCallback((msg: string, kind: "ok" | "err" = "ok") => {
+  const toast = useCallback((msg: string, kind: "ok" | "err" = "ok", action?: ToastAction) => {
     const at = Date.now(), id = at + Math.random();
     // One at a time: a new message takes the place of the last. An error from the same tap stays with it.
-    setToasts((t) => [...t.filter((x) => x.kind === "err" && x.at >= lastTap && at - x.at < 1000), { id, at, msg, kind }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3500);
+    setToasts((t) => [...t.filter((x) => x.kind === "err" && x.at >= lastTap && at - x.at < 1000), { id, at, msg, kind, action }]);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), action ? 6000 : 3500);
   }, []);
   // Another page, dialog or setup step: what was said on the last one goes (not what this tap just said, like "Saved" as a form closes).
   useEffect(() => {
@@ -501,7 +516,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       {createPortal(
         <div className="toasts" role="status" aria-live="polite" data-dialog-exempt="">
           {toasts.map((t) => (
-            <div key={t.id} className={`toast ${t.kind}`} onClick={() => setToasts((l) => l.filter((x) => x.id !== t.id))}>{t.msg}</div>
+            <div key={t.id} className={`toast ${t.kind}`} onClick={() => setToasts((l) => l.filter((x) => x.id !== t.id))}>{t.msg}{t.action && <button type="button" className="link" onClick={t.action.run}>{t.action.label}</button>}</div>
           ))}
         </div>,
         document.body,
@@ -910,7 +925,10 @@ function ensurePopListener() {
   window.addEventListener("popstate", () => {
     if (ignorePops > 0) {
       ignorePops--;
-      if (!ignorePops) pushWaiting();
+      if (ignorePops) return;
+      // Two closed together (Done on what followed the library): the one underneath left its entry too.
+      if ((history.state?.brewlabDialogDepth || 0) > dialogStack.filter((x) => !waiting.includes(x)).length) { ignorePops++; history.back(); return; }
+      pushWaiting();
       return;
     }
     const depth = (history.state && history.state.brewlabDialogDepth) || 0;
@@ -1441,8 +1459,8 @@ export async function copyText(text: string): Promise<boolean> {
 /** A textarea as tall as its text (one line when empty): long step details wrap instead of running off the side. */
 /** A textarea that grows with its text. `singleLine`: one line of text that still wraps on screen (a step's name):
     Enter adds no line break and pasted line breaks become spaces. */
-export function AutoTextarea({ value, singleLine, onChange, onKeyDown, className, ...rest }: React.TextareaHTMLAttributes<HTMLTextAreaElement> & { value: string; singleLine?: boolean }) {
-  const ref = useRef<HTMLTextAreaElement>(null);
+export function AutoTextarea({ value, singleLine, onChange, onKeyDown, className, boxRef, ...rest }: React.TextareaHTMLAttributes<HTMLTextAreaElement> & { value: string; singleLine?: boolean; boxRef?: React.RefObject<HTMLTextAreaElement> }) {
+  const own = useRef<HTMLTextAreaElement>(null), ref = boxRef ?? own;
   const fit = () => { const el = ref.current; if (!el) return; el.style.height = "auto"; el.style.height = `${el.scrollHeight}px`; };
   useLayoutEffect(fit, [value]);
   useEffect(() => { const ro = new ResizeObserver(fit); if (ref.current) ro.observe(ref.current); return () => ro.disconnect(); }, []);

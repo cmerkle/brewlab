@@ -102,8 +102,10 @@ try {
   ok((await brewNow(bare.id)).aidenProgram?.ratio === 16, "and what it ran can be added");
 
   // Logged under the batch category with a single cup's water (older logs): the water says which basket.
-  const wrong = await log({ doseG: 20, waterG: 1000, aidenProgram: null });
-  await request("PUT", `brews/${wrong.id}`, { waterG: 320, steps: null, method: "batch" });
+  // Made before its brewer was known to be an Aiden, as nothing can log one now.
+  const plain = await request("POST", "gear", { type: "brewer", name: "Older Aiden", defaultMethod: "batch" });
+  const wrong = await log({ brewerId: plain.id, doseG: 20, waterG: 320, steps: null, aidenProgram: null });
+  await request("PUT", `gear/${plain.id}`, { ...plain, profiles: "aiden", automatic: true });
   assert.equal((await brewNow(wrong.id)).method, "batch");
   await go(`brew/log/brew-${wrong.id}`);
   await page.getByText("Single-serve basket").waitFor();
@@ -112,7 +114,11 @@ try {
   ok(await page.getByTestId("bl-basket-ss").getAttribute("aria-pressed") === "true" && offered.includes("320") && !offered.includes("1000") && [...offered].sort((a, b) => a - b).join() === offered.join(), "320 ml logged as a batch is shown in the single-serve basket, with its amounts");
   await page.fill("#bl-notes", "Cone");
   await save();
-  ok((await brewNow(wrong.id)).method === "pourover", "and saving puts it right");
+  const noted = await brewNow(wrong.id);
+  ok(noted.notes === "Cone" && noted.method === "batch" && noted.tempC === wrong.tempC, "a note leaves the brew as it was logged");
+  await page.selectOption("#bl-water", "330");
+  await save();
+  ok((await brewNow(wrong.id)).method === "pourover", "another amount puts its category right");
   ok((await log({ doseG: 20, waterG: 320, steps: null, aidenProgram: null })).method === "pourover", "a new log can't be one");
 
   // Cold brew is the Aiden's own profile.

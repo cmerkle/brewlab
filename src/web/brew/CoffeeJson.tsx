@@ -173,23 +173,22 @@ function OpenCoffeeJson({ doc, added, onClose, onBack, onRead, onOpenRecipe, onA
           <div className="row"><button type="button" className="link" onClick={onBack}>Open something else</button></div>
         </>) : (<>
           <p className="muted small cj-intro" ref={intro} tabIndex={-1}>
-            CoffeeJSON is an open format for coffees and brew recipes that roasters, apps and sites use. Brewlab opens recipes in the recipe editor with your gear
-            (converting the grind for your grinder when it can) and coffees as bags for your Stash. Nothing is saved until you save it.
+            Open a coffee or recipe from a roaster, a site or another app. Nothing is saved until you save it.
           </p>
           <div className="group">
-            <Field label="Link" htmlFor="cj-link" hint="A CoffeeJSON link carries the coffee or recipe itself, after ?d=. Brewlab reads it here without opening the link.">
+            <Field label="Link" htmlFor="cj-link" hint="Brewlab reads what's in the link without opening it.">
               <input id="cj-link" type="url" inputMode="url" autoComplete="off" placeholder="https://coffeejson.org/r?d=…" value={link} onChange={(e) => setLink(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter" && link.trim() && !busy) read(link); }} />
             </Field>
             <div className="row"><button className="primary" disabled={busy || !link.trim()} onClick={() => read(link)} data-testid="cj-open-link">{busy ? "Opening…" : "Open link"}</button></div>
           </div>
           <div className="group">
-            <Field label="QR code" hint="A CoffeeJSON code, on a bag or a screen. Brewlab reads it with your camera, or from a photo.">
+            <Field label="QR code" hint="With your camera, or from a photo.">
               <button type="button" className="link" disabled={busy} onClick={() => { setError(null); setScanning(true); }} data-testid="cj-scan">Scan…</button>
             </Field>
           </div>
           <div className="group">
-            <Field label="File" htmlFor="cj-file" hint="A .json or .coffeejson file someone sent you.">
+            <Field label="File" htmlFor="cj-file">
               <input ref={file} id="cj-file" type="file" accept=".json,.coffeejson,application/json,application/vnd.coffeejson+json" disabled={busy} onChange={(e) => fromFile(e.target.files?.[0])} />
             </Field>
           </div>
@@ -250,12 +249,6 @@ export function ShareCoffeeJson({ recipe, bag, onClose }: { recipe?: Recipe; bag
   return (
     <FullScreen title="Share as CoffeeJSON" onClose={onClose}>
       <div className="stack form grouped" data-testid="cj-share">
-        <p className="muted small">
-          CoffeeJSON is an open format: the person you send it to can open it in Brewlab or another app that reads it.{" "}
-          {recipe ? "Gear goes by name (and CoffeeJSON id), the grind as your grinder's setting. Your name and your coffee's details aren't included."
-            : "It describes the coffee only: your bag's size, price, the dates you bought or opened it, ratings and notes are never included."}{" "}
-          {out && (out.fromCoffeeJson ? <span data-testid="cj-share-carried">It was opened from CoffeeJSON, so it goes on as it came, with your changes.</span> : <span>Brewlab writes it from your {recipe ? "recipe" : "bag"}.</span>)}
-        </p>
         {bag && out && (out.recipeCount || out.hasNotes) ? (
           <div className="group">
             {!!out.recipeCount && <label className="check"><input type="checkbox" checked={withRecipes} onChange={(e) => setWithRecipes(e.target.checked)} data-testid="cj-share-recipes" /> Include {out.recipeCount === 1 ? "its recipe" : `its ${out.recipeCount} recipes`}</label>}
@@ -270,7 +263,7 @@ export function ShareCoffeeJson({ recipe, bag, onClose }: { recipe?: Recipe; bag
         {out && (<>
           <div className="group">
             {out.link ? (<>
-              <Field label="Link" htmlFor="cj-share-link" hint="It rides inside the link. Opening it in a browser shows it on coffeejson.org (what's in the link is sent there; nothing else about you).">
+              <Field label="Link" htmlFor="cj-share-link" hint={<>{recipe ? "Your name and your coffee's details aren't included." : "Your bag's size, price, dates, ratings and notes aren't included."} In a browser it opens on coffeejson.org.</>}>
                 <span className="row-actions">
                   <button type="button" className="link" id="cj-share-link" data-testid="cj-copy-link" onClick={copyLink} disabled={!ready}>Copy link</button>
                   {typeof navigator.share === "function" && <button type="button" className="link" onClick={shareLink} disabled={!ready}>Share…</button>}
@@ -278,10 +271,11 @@ export function ShareCoffeeJson({ recipe, bag, onClose }: { recipe?: Recipe; bag
               </Field>
               {manual && <textarea readOnly rows={3} value={manual} aria-label="CoffeeJSON link" onFocus={(e) => e.currentTarget.select()} autoFocus />}
             </>) : <p className="muted small" data-testid="cj-no-link">This is too long for a link (CoffeeJSON links hold up to 8 KB). Send the file instead.</p>}
-            <Field label="File" htmlFor="cj-share-file" hint={`${out.filename}: a file you send yourself. It stays on your device until you do.`}>
+            <Field label="File" htmlFor="cj-share-file">
               <button type="button" className="link" id="cj-share-file" data-testid="cj-save-file" onClick={saveFile} disabled={!ready}>{canShareFile() ? "Share file…" : "Save file"}</button>
             </Field>
           </div>
+          {out.fromCoffeeJson && <p className="muted small" data-testid="cj-share-carried">It came from CoffeeJSON, so it goes on as it came, with your changes.</p>}
           {!!out.leftOut?.length && <p className="muted small" data-testid="cj-left-out">Not included: {out.leftOut.join("; ")}.</p>}
           {/* Exactly what goes out, before it's sent (only once it matches the options picked). */}
           {ready && <details className="cj-preview" data-testid="cj-share-preview">

@@ -4,7 +4,7 @@ import { FoldCard } from "./GearCard";
 import { useRef, useState } from "react";
 import { AI_EDIT_NOTE, AiDraftNote, useReportEdits, type DraftProps } from "./AiDraft";
 import { api, type CoffeeFilter, type FilterCatalog, type Gear, type LibraryFilter } from "../api";
-import { asSuggestions, ErrorBox, Field, FullScreen, ListTextInput, Menu, NumInput, SearchInput, Switch, useAction, useData, useDiscardGuard, useInfo, useShared, useUsedValues } from "../ui";
+import { AutoTextarea, asSuggestions, ErrorBox, Field, FullScreen, ListTextInput, Menu, NumInput, SearchInput, Switch, useAction, useData, useDiscardGuard, useInfo, useShared, useUsedValues } from "../ui";
 import { httpUrl } from "../../shared/url";
 import { AddPack, PastBrews } from "./FilterStock";
 import { brewersTaking, countable, isLow, leftWords, COLOR_LABELS, FILTER_COLORS, FILTER_MATERIALS, MATERIAL_LABELS, materialWords, MAX_FITS, type FilterFit } from "../../shared/coffeefilter";
@@ -246,7 +246,7 @@ export function FilterEditor({ item, onClose, onSaved, draft, resume, onEdit, wa
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const nameBox = useRef<HTMLInputElement>(null);
+  const nameBox = useRef<HTMLTextAreaElement>(null);
   const close = useDiscardGuard(f, onClose, onEdit != null);
   const save = async () => {
     if (saving) return;
@@ -291,7 +291,7 @@ export function FilterEditor({ item, onClose, onSaved, draft, resume, onEdit, wa
       <div className="stack form grouped" data-testid="filter-form">
         {(draft || aiEdit) && <AiDraftNote text={aiEdit ? AI_EDIT_NOTE : draft?.libraryId ? "From Brewlab's filter library. Check it before saving." : "AI-generated draft. Check it before saving."} warnings={warnings} changes={changes} onDiscard={onDiscard} />}
         <div className="group">
-          <Field label="Name" htmlFor="fe-name"><input id="fe-name" ref={nameBox} aria-invalid={error != null && !f.name.trim() || undefined} value={f.name} onChange={(e) => set("name", e.target.value)} /></Field>
+          <Field label="Name" htmlFor="fe-name"><AutoTextarea singleLine id="fe-name" boxRef={nameBox} aria-invalid={error != null && !f.name.trim() || undefined} value={f.name} onChange={(e) => set("name", e.target.value)} /></Field>
           <Field label="Brand" htmlFor="fe-brand"><ListTextInput single id="fe-brand" value={f.brand} suggestions={asSuggestions(used?.brands)} onChange={(v) => set("brand", v)} /></Field>
           <Field label="Material" htmlFor="fe-material">
             <select id="fe-material" value={f.material} onChange={(e) => set("material", e.target.value as typeof f.material)}>

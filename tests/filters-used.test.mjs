@@ -44,13 +44,15 @@ test("three states, and what a list can hold", async () => {
     assert.deepEqual(under.filters, [{ id: paper.id, name: "Example Cone", n: 2, place: "bottom" }], "under the coffee unless it says otherwise");
     assert.equal(C.filtersKey([{ id: 1, name: "A", n: 1, place: null }]), C.filtersKey([{ id: 1, name: "A", n: 1, place: "bottom" }]));
     const A = { id: 1, name: "A", n: 1, place: "bottom" }, B = { id: 2, name: "B", n: 1, place: "bottom" }, T = { id: 3, name: "T", n: 1, place: "top" };
-    assert.deepEqual(C.tidyFilters([T, A, B, A]), [A, B, A], "from the bottom up, at most three, and the same one apart is another layer");
+    assert.deepEqual(C.tidyFilters([T, A, B, A]), [A, B, A, T], "from the bottom up, and the same one apart is another layer");
     assert.notEqual(C.filtersKey([A, B]), C.filtersKey([B, A]), "the order of a stack counts");
     assert.equal(C.filtersKey([A, B].map((f) => ({ ...f, place: null }))), C.filtersKey([B, A].map((f) => ({ ...f, place: null }))), "but not where no place is asked");
     const shot = await call("POST", "/api/brews", { ...brew, method: "espresso", filters: [{ id: paper.id, place: "bottom" }, { id: paper.id, place: "bottom" }, { name: "Mesh screen", place: "top" }] });
     assert.deepEqual(shot.filters, [{ id: paper.id, name: "Example Cone", n: 2, place: "bottom" }, { id: null, name: "Mesh screen", n: 1, place: "top" }]);
     assert.equal(C.filtersWords(shot.filters), "2 × Example Cone, Mesh screen (top)");
-    await assert.rejects(call("POST", "/api/brews", { ...brew, filters: Array(4).fill({ name: "x" }) }), /At most 3 filters/);
+    await assert.rejects(call("POST", "/api/brews", { ...brew, filters: Array.from({ length: 10 }, (_, i) => ({ name: `x${i}` })) }), /At most 9 filters/);
+    assert.equal(C.tidyFilters([A, B, A, T]).length, 4, "a fourth line isn't dropped (the forms offer three)");
+    assert.deepEqual(C.filterNames([{ ...A, name: "Paper" }, { ...B, name: "PAPER" }]), ["Paper"], "names that differ in capitals count a brew once");
     // An older client's edit leaves them; null clears them.
     assert.equal((await call("PUT", `/api/brews/${shot.id}`, { rating: 4 })).filters.length, 2);
     assert.equal((await call("PUT", `/api/brews/${shot.id}`, { filters: null })).filters, null);

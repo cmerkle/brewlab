@@ -124,9 +124,15 @@
 - The tabs in Insights, Settings and Discover stay on one row and scroll sideways in a narrow browser window too, instead of wrapping. The mouse wheel scrolls them.
 - Back goes where it says: a brew opened from an Insights list returns to that list, the browser's Back steps through first-run setup, and Forward no longer lands on an empty page.
 - A recipe you're editing survives a page reload (a phone folding), a finished brew asks before it's discarded, and the same brew open in two windows can't replace what the first one saved.
-- With sign-in on, an open app picks up changes to what the household shares.
+- With sign-in on, an open app picks up changes to what the household shares, at once when sharing is switched off.
 - Brewing a logged cup again fits its pours to the water that was logged.
 - The bag form starts with the coffee; filling it in from a photo or link is one line that opens. The Brew Log's filters start with the date. The water library is a list like the gear library.
+- *View brew* on the "Brew saved" message opens the brew you just saved.
+- Back from Settings goes to More, not through the tabs you looked at.
+- An open recipe shows its numbers once, with the grind for the grinder you picked. Long names show whole in the editors.
+- Switching grinder in Edit brew, Log a brew or the grind converter converts the setting or clears it, instead of keeping the other grinder's number. Steps like 1/8 show exactly.
+- Grinder editor: the dial's step and limits come before the grind ranges.
+- Sharing and opening CoffeeJSON take less reading, *Reset preferences* is at the bottom of Your taste, and the grind converter offers to add a grinder when you have none.
 - Insights: bars with a share are drawn against the whole, the caffeine limit's label is off the bars, and Compare two pairs its pickers.
 - Empty stars and scale stops are easier to see, long recipe names wrap, and an empty Stash or Brew Log says how to start.
 - An empty bag has a *Mark finished* button, and finishing one is a single button: saying how it was is optional. On a coffee's page, Edit is in the ⋯ menu, as on the Stash cards.

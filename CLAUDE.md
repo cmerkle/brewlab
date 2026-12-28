@@ -712,7 +712,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   maker's speed claim is never used in a calculation. Saving uses the server's answer (`setFilters`), never a reload that can fail and invite a second tap;
   whether you have a size comes from your own list. Seed: `filters.json` (`{id, library, size}` or written out); a reseed keeps a brewer's own `filterFits`. `color` is for paper only (`colorOf`; owner, 2026-12-27) and is white / natural, not bleached: several makers call their white paper bleach-free.
   `tests/filters.test.mjs`, `tests/e2e/filters.mjs`.
-  **On recipes and brews** (`filters` JSON, `UsedFilter[]` ≤ `MAX_USED`; owner-approved plan 2026-12-26): three states, NULL = not recorded, `[]` = No filter,
+  **On recipes and brews** (`filters` JSON, `UsedFilter[]`: the forms offer `MAX_USED` = 3, more that arrive (an import) are kept up to `MAX_KEPT`; owner-approved plan 2026-12-26): three states, NULL = not recorded, `[]` = No filter,
   a list = `{id, name, n, place}` (`place` top/bottom only for `filterPlaceMethods`: always set there, under the coffee by default (`placeFor`; owner's choice 2026-12-27), listed from the bottom of the brewer up, and their order counts (`tidyFilters`, `filtersKey`); older ones without one read as bottom, and only "(top)" is written out). Where it's asked, the field is the **filter stack**
   (`FilterStack.tsx`; owner's choice 2026-12-27: drawn, not text): discs by material and the coffee bed in a glass chamber; drag a disc by its picture, tap = the other side of the coffee, arrow keys = one place; a new one lands
   right under the coffee; the name is its picker. `FilterStackView` draws it on the brew page and an opened recipe, one filter too (`useStack`). Its colours are the `--bed`/`--paper`/`--steel`/`--cloth` tokens.
@@ -802,7 +802,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   `moveBagNotes` moves any left on `inventory_items` to the bag's owner at startup/restore/demo).
   Profile pictures: `users.avatar` (`PUT /api/auth/me/avatar`, raw image checked by its bytes; `AvatarCrop` (drag / pinch /
   slider / wheel / keys in a round frame) makes a 256 px JPEG in the browser); `AccountMenu` (Auth.tsx) top right in the title bar while sign-in is on. Settings is in tabs
-  (`#/more/settings/<tab>`, `settingsTabs`/`SettingsTabs` in More.tsx: brewing, discover, you, household, data, app).
+  (`#/more/settings/<tab>`, `settingsTabs`/`SettingsTabs` in More.tsx; switching tabs replaces the history entry, like Insights': brewing, discover, you, household, data, app).
   Members get a read-only Household tab (`MemberHousehold`; `/auth/me` `household` carries roles) and
   `GET /api/export/mine` (their own data; the full `/api/export` is admin-only). Saving a brew/recipe drops links
   to a recipe or gear you can't see (names kept); a bag or water you can't see is a 400, so Brew setup starts

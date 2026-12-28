@@ -452,7 +452,7 @@ export function Donut({ rows, total, note, empty = "Nothing here yet.", ariaLabe
       onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)} onFocus={() => setHover(i)} onBlur={() => setHover(null)}>
       <span className="donut-swatch" style={{ background: colour(i) }} aria-hidden="true" />
       <span className="donut-name">{row.label}</span>
-      <span className="donut-fig">{row.figure}</span>
+      <span className="donut-fig">{row.figure.replace(/^(\d+) (?:brews?|cups?|bags?)$/, "$1")}</span>
       <span className="donut-pct muted">{percent}</span>
     </div>
   );

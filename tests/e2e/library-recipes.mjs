@@ -68,12 +68,17 @@ try {
   const own = await get("/api/filters");
   assert.equal(own.length, owned + 1);
   assert.ok(own.some((f) => shapes.includes(f.fits[0]) && f.catalogId), "one that fits it");
-  await libSheet.waitFor();
+  // Done: back on Gear, with the new brewer there.
+  await libSheet.waitFor({ state: "detached" });
+  await page.locator(".gear-cards").getByText(pick.name).first().waitFor();
   const g1 = (await get("/api/gear")).find((g) => g.catalogId === pick.id || g.id === pick.id);
   assert.equal((await get("/api/recipes")).filter((r) => r.brewerId === g1.id).length, offered);
   ok(`adding ${pick.name} offers its ${offered} library recipe(s), ticked, and adds them for it`);
 
   // A second one: its own offer, for the new copy.
+  await page.getByRole("button", { name: "Add gear" }).click();
+  await page.getByTestId("add-new").click();
+  await libSheet.getByRole("searchbox").fill(pick.name);
   await libSheet.getByRole("button", { name: `Add another ${pick.name}` }).click();
   await offer.locator("li[data-template]").first().waitFor();
   await offer.locator(".setup-nav .primary", { hasText: `Add ${offered} recipe` }).click();
@@ -87,7 +92,8 @@ try {
   ok("a second copy gets its own offer and its own recipes");
 
   // Nothing left to offer: adding a grinder, or the same brewer's recipes all added already, opens no offer.
-  await page.getByRole("dialog").last().getByRole("button", { name: "Back", exact: true }).click();
+  await libSheet.waitFor({ state: "detached" });
+  await page.waitForFunction(() => !history.state?.brewlabDialogDepth); await page.waitForTimeout(300); // back on its tab
   await page.getByTestId("gear-tab-grinders").click();
   await page.getByRole("button", { name: "Add gear" }).click();
   await page.getByTestId("add-new").click();

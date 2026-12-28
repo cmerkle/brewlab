@@ -419,19 +419,19 @@ function SettingsTab({ bag, filter, gear, win, fmt, dialogs }: { bag: BagLife; f
         <select id="dial-outcome" value={outcome.id} onChange={(e) => setOutcome(e.target.value)} data-testid="dial-outcome">
           {outcomes.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
         </select>
-        <button type="button" className="link small" aria-pressed={asTable} onClick={() => setAsTable((t) => !t)} data-testid="dial-settings-table">{asTable ? "Charts" : "Table"}</button>
+        {withOutcome > 0 && <button type="button" className="link small" aria-pressed={asTable} onClick={() => setAsTable((t) => !t)} data-testid="dial-settings-table">{asTable ? "Charts" : "Table"}</button>}
       </div>
       <p className="muted small" data-testid="dial-outcome-n">
         {withOutcome} cup{withOutcome === 1 ? "" : "s"} {outcome.scale ? `answered ${outcome.label}` : "rated"}
         {outcome.scale && cups.length > withOutcome ? `; ${cups.length - withOutcome} without an answer left out` : ""}.
-        {" "}Tap a dot to open its cup{shown.some((c) => c.s.groups.length) ? "; a bar is the average at that setting" : ""}.
+        {shown.length > 0 && !asTable && <>{" "}Tap a dot to open its cup{shown.some((c) => c.s.groups.length) ? "; a bar is the average at that setting" : ""}.</>}
       </p>
       {shown.length > 0 && !asTable && (
         <div className="dial-legend muted small" aria-hidden="true" data-testid="dial-rate-legend">
           <span>Dot colour: 1★</span><i className="rate-ramp" /><span>5★</span>{outcome.scale && cups.some((b) => b.rating == null && outcomeOf(b, outcome.id) != null) && <span>· hollow = not rated</span>}
         </div>
       )}
-      {asTable ? <SettingsTable cups={cups} charts={charts} outcome={outcome} say={say} /> : shown.length ? (
+      {asTable && withOutcome > 0 ? <SettingsTable cups={cups} charts={charts} outcome={outcome} say={say} /> : shown.length ? (
         <div className="dial-scatters">
           {shown.map((c) => {
             const best = outcome.scale ? null : bestGroup(c.s.groups);

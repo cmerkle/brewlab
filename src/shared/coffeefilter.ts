@@ -47,7 +47,10 @@ export type FilterPlace = (typeof FILTER_PLACES)[number];
 export interface UsedFilter { id: number | null; name: string; n: number; place: FilterPlace | null }
 /** null = not recorded; [] = brewed without one; else the filters used. Never treat null as "none". */
 export type FiltersUsed = UsedFilter[] | null;
+/** How many the forms offer to add. */
 export const MAX_USED = 3;
+/** How many lines a brew or recipe keeps (the same paper above and below another is two lines). */
+export const MAX_KEPT = 9;
 export const NO_FILTER = "No filter";
 
 const nameKey = (name: string) => name.trim().toLowerCase();
@@ -65,7 +68,7 @@ export function tidyFilters(list: readonly UsedFilter[]): UsedFilter[] {
     const id = f.id ?? null, same = (f.place ? out.slice(-1) : out).find((x) => (id != null ? x.id === id : x.id == null && nameKey(x.name) === nameKey(f.name)) && x.place === (f.place ?? null));
     if (same) same.n = Math.min(9, same.n + f.n); else out.push({ id: f.id ?? null, name: f.name.trim(), n: Math.max(1, Math.min(9, Math.round(f.n) || 1)), place: f.place ?? null });
   }
-  return out.slice(0, MAX_USED);
+  return out.slice(0, MAX_KEPT);
 }
 /** The stored column (JSON text) or an already parsed list; anything else counts as not recorded. */
 export function readFilters(raw: unknown): FiltersUsed {
@@ -78,7 +81,8 @@ export function readFilters(raw: unknown): FiltersUsed {
 /** Each filter's name once ("No filter" for a brew without one); null when not recorded. Facets and groups read this. */
 export const filterNames = (raw: unknown): string[] | null => {
   const l = readFilters(raw);
-  return l && (l.length ? [...new Set(l.map((f) => f.name))] : [NO_FILTER]);
+  // Two whose names differ only in capitals are one group, so a brew with both counts once.
+  return l && (l.length ? [...new Map(l.map((f) => [nameKey(f.name), f.name] as const).reverse()).values()].reverse() : [NO_FILTER]);
 };
 /** "Hario V60 02", "2 × Paper disc, Puck screen (top)" (under the coffee goes without saying), "No filter"; null when not recorded. */
 export const filtersWords = (raw: unknown): string | null => {

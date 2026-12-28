@@ -19,7 +19,10 @@ export function Guide({ onEditGrinder }: { onEditGrinder: (id: string) => void }
   const [view, setView] = usePref<"grinders" | "compare">("guide.view", "grinders");
   return (
     <div className="stack">
-      {(grinders.length > 0 || !blades.length) && <Converter onEditGrinder={onEditGrinder} />}
+      {grinders.length > 0 ? <Converter onEditGrinder={onEditGrinder} /> : !blades.length && <section className="card" data-testid="converter-start">
+        <h2>Grind-size converter</h2><p>Add a grinder to convert settings and see where to start.</p>
+        <div className="row"><a className="button primary" href="#/brew/gear/grinders">Add a grinder</a></div>
+      </section>}
       <CardHead title="Grind guide" info={<>{DRAFT_NOTE} — means the grinder can't do that method.</>} />
       <div><div className="seg big" role="group" aria-label="Grind guide view">
         <button type="button" className={view !== "compare" ? "on" : ""} aria-pressed={view !== "compare"} onClick={() => setView("grinders")}>By grinder</button>
@@ -101,7 +104,6 @@ function Converter({ onEditGrinder }: { onEditGrinder: (id: string) => void }) {
   const [savedFrom, setSavedFrom] = usePref<string>("converter.from", "");
   const fallback = grinders.find((g) => rangeFor(g, "pourover")) ?? grinders[0];
   const from = grinders.find((g) => g.id === savedFrom) ?? fallback;
-  const setFromId = (id: string) => setSavedFrom(id);
   const startValue = (() => {
     const r = from ? rangeFor(from, "pourover") : null;
     return r && from ? valueToDial(from, (r.low + r.high) / 2) : null;
@@ -115,6 +117,14 @@ function Converter({ onEditGrinder }: { onEditGrinder: (id: string) => void }) {
   const onValue = (v: number | null) => {
     touched.current = true;
     setValue(v);
+  };
+  /** Another grinder: the same grind on it, else the middle of its range. Never the number as it was. */
+  const setFromId = (id: string) => {
+    const to = grinders.find((g) => g.id === id);
+    setSavedFrom(id);
+    if (!to || to.id === from?.id) return;
+    const r = from && value != null ? convertSetting(value, from, to, method) : null, range = rangeFor(to, method);
+    onValue(r?.ok ? r.value : range ? valueToDial(to, (range.low + range.high) / 2) : null);
   };
   const fromRange = from ? rangeFor(from, method) : null;
   const sourceError = from && value != null ? conversionSourceError(value, from, method) : null;

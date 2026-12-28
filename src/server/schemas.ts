@@ -7,7 +7,7 @@ import { currencyCode } from "../shared/money.js";
 import { GRIND_SIZES } from "../shared/grindsize.js";
 import { AMOUNT_UNITS, VOLUME_UNITS } from "../shared/water.js";
 import { PROFILE_FORMATS } from "../shared/aiden.js";
-import { isNoFilter, FILTER_COLORS, FILTER_MATERIALS, MAX_FITS, FILTER_PLACES, MAX_USED } from "../shared/coffeefilter.js";
+import { isNoFilter, FILTER_COLORS, FILTER_MATERIALS, MAX_FITS, FILTER_PLACES, MAX_KEPT } from "../shared/coffeefilter.js";
 import { COFFEEJSON_ID, CARRIED_MAX_BYTES } from "../shared/coffeejson.js";
 
 /** The CoffeeJSON element a recipe or bag was opened from and what it opened as (src/shared/coffeejson.ts `Carried`). */
@@ -78,7 +78,7 @@ const grind = z.preprocess(
 
 const usedFilters = z.array(z.object({
   id: z.number().int().nullable().optional(), name: str(200), n: z.number().int().min(1).max(9, "At most 9 of one filter").default(1), place: z.enum(FILTER_PLACES).nullable().optional(),
-})).max(MAX_USED, `At most ${MAX_USED} filters in a brew`).nullable().optional();
+})).max(MAX_KEPT, `At most ${MAX_KEPT} filters in a brew`).nullable().optional();
 
 export const RecipeSchema = z.object({
   name: z.string().trim().min(1, "Name is required").max(200),

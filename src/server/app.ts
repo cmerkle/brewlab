@@ -12,7 +12,7 @@ import { backupRouter, createBackup } from "./backup.js";
 import { careRouter } from "./routes-care.js";
 import { notifyDue, notifyRouter } from "./notify.js";
 import { waterRouter } from "./routes-water.js";
-import { filterRouter } from "./routes-filters.js";
+import { filterRouter, placeFilters } from "./routes-filters.js";
 import { tidyBags, moveBagNotes } from "./bags.js";
 import { discoverRouter, runRefresh } from "./routes-discover.js";
 import { llmConfig, runAs } from "./llm.js";
@@ -44,6 +44,7 @@ export function prepareDb(db: ReturnType<typeof openDb>) {
   const grinds = normalizeGrindSettings(db);
   if (grinds) console.log(`[grind] ${grinds} grind setting(s) converted to plain numbers`);
   for (const id of migrateGrindUnits(db)) console.log(`[grind] ${id}: converted to clicks`);
+  placeFilters(db);
   for (const id of dropThirdsNotation(db)) console.log(`[grind] ${id}: settings such as 5.1 are now the thirds they stood for (5⅓)`);
   const synced = syncGearWithLibrary(db);
   for (const id of synced.updated) console.log(`[catalog] ${id}: ranges updated from the gear library`);

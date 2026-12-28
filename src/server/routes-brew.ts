@@ -13,7 +13,7 @@ import crypto from "node:crypto";
 import path from "node:path";
 import { type DB, nowIso, todayLocal, localDayOf, deriveStatus, UPLOAD_DIR } from "./db.js";
 import { RecipeSchema, BrewSchema, RoasterNoteScoresSchema, InventorySchema, GearSchema, RecommendationSchema, TastingSchema, LIMITS, firstError } from "./schemas.js";
-import { settingForMethod, validateRanges, METHODS, toGrindNumber, CATEGORY_METHOD, AUTOMATIC_KINDS, type Method } from "../shared/grind.js";
+import { settingForMethod, validateRanges, METHODS, toGrindNumber, fromThirds, inThirds, CATEGORY_METHOD, AUTOMATIC_KINDS, type Method } from "../shared/grind.js";
 import { filterFromCatalog, loadFilterCatalog, loadWaterCatalog } from "./catalog.js";
 import { unitsFor, CONCENTRATE_UNITS } from "../shared/water.js";
 import { loadCatalog, filterShapes, catalogGear, gearFromCatalog, libraryEntryFor, rangeInfoFromCatalog, loadEstimateRules } from "./catalog.js";
@@ -135,6 +135,12 @@ const normalizeJson = (s: string | null) => {
 
 /** Stored in a TEXT column (older databases), returned as a number. */
 const grindNum = (x: unknown) => toGrindNumber(x);
+/** A page left open since before 0.26 still writes a dial in thirds as 5.1 for 5⅓, which no such dial has. What's already saved stays. */
+const readThirds = (db: DB, grinderId: string | null | undefined, n: number | null | undefined, was?: unknown) => {
+  if (n == null || !grinderId || (was != null && Number(was) === n)) return n;
+  const g = db.prepare("SELECT grindRanges FROM gear_items WHERE id=?").get(grinderId) as { grindRanges: string | null } | undefined;
+  return inThirds({ grindRanges: JSON.parse(g?.grindRanges || "null") } as Parameters<typeof inThirds>[0]) ? fromThirds(n) : n;
+};
 
 /** The kept CoffeeJSON element isn't sent with every recipe and bag: only whether there is one. */
 const dropCarried = ({ coffeejson, ...r }: any) => ({ ...r, fromCoffeeJson: coffeejson != null });
@@ -331,7 +337,7 @@ function recipeKey(r: any) {
   const steps = typeof r.steps === "string" ? r.steps : JSON.stringify(r.steps ?? []);
   return JSON.stringify([
     r.userId ?? null, (r.name ?? "").trim().toLowerCase(), r.brewerId ?? null, r.method ?? null, r.coffee ?? null, Number(r.doseG), Number(r.waterG),
-    r.tempC == null ? null : Number(r.tempC), r.grinderId ?? null, r.grindSetting ?? null, r.grindSecondary ?? null, JSON.parse(steps || "[]"),
+    r.tempC == null ? null : Number(r.tempC), r.grinderId ?? null, r.grindSetting == null ? null : Number(r.grindSetting), r.grindSecondary ?? null, JSON.parse(steps || "[]"),
     r.notes ?? null, r.inventoryId ?? null, r.waterId ?? null, r.roastLevel ?? null, r.targetSec ?? null,
     r.drink ?? null, r.milkG ?? null, r.milkType ?? null, r.grindSize ?? null, r.grindTimeSec ?? null, r.preGround == null ? null : Boolean(r.preGround), filtersKey(r.filters),
   ]);
@@ -755,6 +761,7 @@ export function brewRouter(db: DB) {
     const p = RecipeSchema.safeParse(req.body);
     if (!p.success) return bad(res, firstError(p.error));
     try {
+      p.data.grindSetting = readThirds(db, p.data.grinderId, p.data.grindSetting);
       const vals = recipeValues(p.data, uidOf(req));
       const aiden = withAiden(req.body, uidOf(req), vals, null);
       const dup = identicalExists(vals, undefined, aiden?.value);
@@ -773,7 +780,7 @@ export function brewRouter(db: DB) {
   r.put("/recipes/:id", (req, res) => {
     const id = Number(req.params.id);
     if (!db.prepare("SELECT 1 FROM recipes WHERE id=? AND userId=?").get(id, uidOf(req))) return bad(res, "Recipe not found", 404);
-    const existing = db.prepare("SELECT favorite, grinderId, grindSecondary, preGround, grindSize, grindTimeSec, targetSec, drink, milkG, milkType, filters FROM recipes WHERE id=?").get(id) as { favorite: number; grinderId: string | null; preGround: number | null; grindSize: string | null; grindTimeSec: number | null; grindSecondary: string | null; filters: string | null; targetSec: number | null; drink: string | null; milkG: number | null; milkType: string | null };
+    const existing = db.prepare("SELECT favorite, grinderId, grindSetting, grindSecondary, preGround, grindSize, grindTimeSec, targetSec, drink, milkG, milkType, filters FROM recipes WHERE id=?").get(id) as { favorite: number; grinderId: string | null; grindSetting: string | null; preGround: number | null; grindSize: string | null; grindTimeSec: number | null; grindSecondary: string | null; filters: string | null; targetSec: number | null; drink: string | null; milkG: number | null; milkType: string | null };
     // An older client (or an items file) that doesn't send the target time or the drink keeps the recipe's.
     const keepTarget = {
       // The star has its own button (PATCH …/favorite): the editor doesn't send it.
@@ -789,6 +796,7 @@ export function brewRouter(db: DB) {
     const p = RecipeSchema.safeParse({ ...req.body, ...keepTarget, grindSecondary: req.body?.grindSecondary === undefined ? ((req.body?.grinderId ?? null) === existing.grinderId ? existing.grindSecondary : null) : req.body.grindSecondary });
     if (!p.success) return bad(res, firstError(p.error));
     try {
+      p.data.grindSetting = readThirds(db, p.data.grinderId, p.data.grindSetting, existing.grindSetting);
       const vals = recipeValues(p.data, uidOf(req), readFilters(existing.filters));
       // As for a brew: from when its grinder was a blade one, kept until the grind itself is changed.
       if (vals.grinderId != null && vals.grinderId === existing.grinderId && vals.grindSetting == null && p.data.grindSize === existing.grindSize && p.data.grindTimeSec === existing.grindTimeSec) Object.assign(vals, { grindSize: existing.grindSize, grindTimeSec: existing.grindTimeSec });
@@ -922,6 +930,10 @@ export function brewRouter(db: DB) {
     }
     res.json(db.prepare(`${q} WHERE userId=? ORDER BY usedAt DESC`).all(uid));
   });
+  /** The basket an Aiden brew went in follows its water, whatever category came with it (either one, for an amount both take). */
+  const aidenMethod = (d: Pick<z.infer<typeof BrewSchema>, "brewerId" | "waterG" | "method">, uid: number) =>
+    (d.method === "pourover" || d.method === "batch") && d.brewerId && (db.prepare("SELECT profiles FROM gear_items WHERE id=?").get(d.brewerId) as { profiles: string | null } | undefined)?.profiles === AIDEN_PROFILES
+      ? BASKET_METHOD[basketAt(d.waterG, basketOf(d.waterG, d.method), getSettings(db, uid).aidenWater)] : d.method;
   /** The settings the Aiden ran, when there are some it takes: a brew is never refused for them. A corrected temperature moves them. */
   const ranProgram = (d: z.infer<typeof BrewSchema>, brewerId: string | null): string | null => {
     if (d.aidenProgram == null || d.method === "coldbrew" || (brewerId && (db.prepare("SELECT profiles FROM gear_items WHERE id=?").get(brewerId) as { profiles: string | null } | undefined)?.profiles !== AIDEN_PROFILES)) return null;
@@ -1175,9 +1187,14 @@ export function brewRouter(db: DB) {
     const stillDrinking = drinkers ?? (db.prepare("SELECT userId FROM brew_drinkers WHERE brewId=?").all(id) as { userId: number }[]).map((x) => x.userId);
     if (p.data.brewerDrank === false && !stillDrinking.length) return { error: NOBODY_DRANK, status: 400 };
     try {
+      p.data.grindSetting = readThirds(db, p.data.grinderId, p.data.grindSetting, ex.grindSetting);
+      // Another amount, brewer or basket; an edit to anything else (its notes) leaves the brew as it was made.
+      const remade = p.data.waterG !== ex.waterG || (p.data.brewerId ?? null) !== ex.brewerId || (p.data.method ?? null) !== ex.method;
+      if (remade) p.data.method = aidenMethod(p.data, uid);
       const bagChanged = (p.data.inventoryId ?? null) !== ex.inventoryId;
       const keptNotes = bagChanged || ex.roasterNotes == null ? undefined : parseTags(ex.roasterNotes);
       const v = brewValues(bagChanged && body.roasterNoteScores === undefined ? { ...p.data, roasterNoteScores: [] } : p.data, ex.userId, keptNotes, !bagChanged && ex.roasterNotes == null, readFilters(ex.filters));
+      if (!remade && ex.aidenProgram && (p.data.tempC ?? null) === ex.tempC && (body.aidenProgram === undefined || JSON.stringify(body.aidenProgram) === JSON.stringify(JSON.parse(ex.aidenProgram)))) v.aidenProgram = ex.aidenProgram;
       // A brew from when its grinder was a blade one keeps its size and time until the grind itself is changed.
       if (v.grinderId != null && v.grinderId === ex.grinderId && v.grindSetting == null && !v.preGround && p.data.grindSize === ex.grindSize && p.data.grindTimeSec === ex.grindTimeSec) Object.assign(v, { grindSize: ex.grindSize, grindTimeSec: ex.grindTimeSec });
       const oldBag = bagChanged && v.inventoryId == null && (body.coffee === undefined || v.coffee === ex.coffee)
@@ -1262,9 +1279,8 @@ export function brewRouter(db: DB) {
     if (p.data.brewerDrank === false && !drinkers.length) return bad(res, NOBODY_DRANK);
     try {
       const saved = db.transaction(() => {
-      // The Aiden's batch basket doesn't take a single cup's water, whatever category came with it.
-      if (p.data.method === "batch" && p.data.brewerId && (db.prepare("SELECT profiles FROM gear_items WHERE id=?").get(p.data.brewerId) as { profiles: string | null } | undefined)?.profiles === AIDEN_PROFILES)
-        p.data.method = BASKET_METHOD[basketAt(p.data.waterG, "batch", getSettings(db, uid).aidenWater)];
+      p.data.method = aidenMethod(p.data, uid);
+      p.data.grindSetting = readThirds(db, p.data.grinderId, p.data.grindSetting);
       const v = brewValues(p.data, uidOf(req));
       const info = db
         .prepare(
@@ -1628,7 +1644,12 @@ export function brewRouter(db: DB) {
       if (method && !canGrind(grinder, method)) { d.grindSetting = null; warn(`${grinder.name} can't grind for that method, so the grind setting was left empty.`); }
       else if ((r?.min != null && linear < r.min) || (r?.max != null && linear > r.max) || (r?.safeMin != null && linear < r.safeMin) || (r?.safeMax != null && linear > r.safeMax)) { d.grindSetting = null; warn(`The suggested grind was outside ${grinder.name}'s dial, so it was left empty.`); }
       else if (method && isRecipe && !rangeFor(grinder, method)) { d.grindSetting = null; warn(`${grinder.name} has no range for that method yet, so the grind setting was left empty.`); }
-      else d.grindSetting = snapDial(grinder, d.grindSetting); // a setting the dial has
+      else {
+        // A setting the dial has, still inside its safe limits.
+        const at = snapDial(grinder, d.grindSetting), linearAt = dialToValue(grinder, at);
+        d.grindSetting = (r?.safeMin != null && linearAt < r.safeMin) || (r?.safeMax != null && linearAt > r.safeMax) ? safeRecommendedDial(grinder, linear) : at;
+        if (d.grindSetting == null) warn(`${grinder.name} has no setting inside its safe limits near the suggested one, so it was left empty.`);
+      }
     };
     const filterVocab = loadBrewVocab().vocab;
     /** The filters of a brew or recipe draft: yours by id (else by exact name), a name alone for one you don't have; null = not said, [] = none used. */

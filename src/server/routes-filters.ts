@@ -7,7 +7,7 @@ import { markEdited } from "./routes-brew.js";
 import { type DB, nowIso } from "./db.js";
 import { FilterSchema, FilterPackSchema, firstError, PastBrewsSchema } from "./schemas.js";
 import { loadBrewVocab, loadFilterCatalog, filterFromCatalog } from "./catalog.js";
-import { placeFor, colorOf, countable, readFilters, tidyFilters, type FilterPlace, type FiltersUsed } from "../shared/coffeefilter.js";
+import { asksPlace, placeFor, colorOf, countable, readFilters, tidyFilters, type FilterPlace, type FiltersUsed } from "../shared/coffeefilter.js";
 
 const bad = (res: Response, msg: string, code = 400) => res.status(code).json({ error: msg });
 const fitsOf = (v: unknown): string[] => {
@@ -34,6 +34,18 @@ export function filterValues(db: DB, uid: number, raw: { id?: number | null; nam
     const was = !own && f.id != null ? kept?.find((k) => k.id === f.id) : undefined;
     return { id: own?.id ?? was?.id ?? null, name: own?.name ?? was?.name ?? f.name ?? "", n: f.n ?? 1, place: method == null ? f.place ?? null : placeFor(method, vocab, f.place) };
   })));
+}
+/** Saved before a filter's place always had a value (or in an older export): under the coffee, as they were shown. */
+export function placeFilters(db: DB): number {
+  const vocab = loadBrewVocab().vocab;
+  let n = 0;
+  for (const t of ["recipes", "brews"] as const)
+    for (const r of db.prepare(`SELECT id, method, filters FROM ${t} WHERE json_valid(filters) AND EXISTS (SELECT 1 FROM json_each(${t}.filters) f WHERE json_extract(f.value, '$.place') IS NULL)`).all() as { id: number; method: string | null; filters: string }[]) {
+      const l = readFilters(r.filters);
+      if (!l?.length || !asksPlace(r.method, vocab)) continue;
+      n += db.prepare(`UPDATE ${t} SET filters=? WHERE id=?`).run(JSON.stringify(tidyFilters(l.map((f) => ({ ...f, place: placeFor(r.method, vocab, f.place) })))), r.id).changes;
+    }
+  return n;
 }
 /** Renamed (or, without `name`, deleted) filter `id`: every recipe and brew that used it follows; a deleted one leaves its name. */
 function relink(db: DB, id: number, name?: string) {
@@ -127,13 +139,16 @@ export function filterRouter(db: DB) {
     const p = PastBrewsSchema.safeParse(req.body);
     if (!p.success) return bad(res, firstError(p.error));
     const never = loadBrewVocab().vocab.filterNoMethods ?? [];
-    const value = JSON.stringify([{ id: was.id, name: was.name, n: 1, place: null }]), done: number[] = [];
+    const vocab = loadBrewVocab().vocab, done: number[] = [];
+    const value = (method: string | null) => JSON.stringify([{ id: was.id, name: was.name, n: 1, place: placeFor(method, vocab, null) }]);
+    // As it was set: an edit of the brew since writes the same thing its own way.
+    const asSet = (b: { filters: string | null; method: string | null }) => { const l = readFilters(b.filters); return l?.length === 1 && l[0].id === was.id && l[0].n === 1 && l[0].place !== "top"; };
     db.transaction(() => {
       let counted = 0;
       for (const id of new Set(p.data.ids)) {
         const b = db.prepare("SELECT filters, method, brewedAt FROM brews WHERE id=? AND userId=?").get(id, uid) as { filters: string | null; method: string | null; brewedAt: string } | undefined;
-        if (!b || (p.data.undo ? b.filters !== value : b.filters != null || never.includes(b.method as never))) continue;
-        db.prepare("UPDATE brews SET filters=? WHERE id=?").run(p.data.undo ? null : value, id);
+        if (!b || (p.data.undo ? !asSet(b) : b.filters != null || never.includes(b.method as never))) continue;
+        db.prepare("UPDATE brews SET filters=? WHERE id=?").run(p.data.undo ? null : value(b.method), id);
         markEdited(db, id);
         done.push(id);
         if (was.stockFrom && b.brewedAt > was.stockFrom) counted++;

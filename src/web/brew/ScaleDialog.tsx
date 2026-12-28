@@ -16,13 +16,13 @@ import { useMe, WhoDrank } from "../Auth";
 import { keepForLater, newOpId, sendBrew, type SavedBrew } from "./brewQueue";
 import { askAssistant, useAssistantAvailable } from "./askAssistant";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, type Brew, type Recipe } from "../api";
+import { ApiError, api, type Brew, type Recipe } from "../api";
 import { SCREEN_CHANGED, Switch, FullScreen, Glyph, NumInput, AutoTextarea, WaterInput, TempInput, useData, Field, Info, Stars, fmtRating, ErrorBox, fmtTime, fmtDate, getPref, setPref, usePref, useTemp, useVocab, TimeInput, ContactAssumedNote } from "../ui";
 import { againstTarget, fmtTarget, scaleTarget, targetWords } from "../../shared/target";
 import { fmtRatio, ratioOf, scaleSteps, scaleStepTimes, timeFactor, RATIO_TOGGLES, fmtG, stepTimes, timerState, nextStepNow, adjustPour, pouredWater, pourWeights, type Pours, type Step, type StepShift, hasUnscaledQuantities, hasTimeText, incompleteWaterTarget } from "../../shared/brew";
 import { DrankAmounts, pickKeys } from "./Drank";
 import { GrinderSwitcher, grindFor, grindLabel, useGrinders, methodOf } from "../grindui";
-import { doseGrindMove, roastGrindMove, moveGrind, fmtGrindMove, effectiveRanges, fmtGrind, toGrindNumber, settingForMethod, METHOD_LABELS, rangeFor, dialToValue, activeGrindInCurrentUnits, fromThirds, stepParts } from "../../shared/grind";
+import { doseGrindMove, roastGrindMove, moveGrind, fmtGrindMove, effectiveRanges, fmtGrind, toGrindNumber, settingForMethod, METHOD_LABELS, rangeFor, dialToValue, activeGrindInCurrentUnits, fromThirds, inThirds } from "../../shared/grind";
 import { roastLevelOf } from "../../shared/stash";
 import { RatioCalculator, RatioFields, useHeldRatio } from "./RatioCalculator";
 import { MachineBrewScreen, TargetNow } from "./MachineBrew";
@@ -206,7 +206,7 @@ export function ResumeScaleDialog({ resume, onClose }: { resume: ActiveBrew; onC
   const adapt = (value: number | null, id: string | null, marker?: string | null) => {
     const g = gear.find((item) => item.id === id), v = activeGrindInCurrentUnits(value, g, resume.grindUnitVersion, marker);
     // Kept by a version that wrote a dial in thirds as 5.1 for 5⅓.
-    return v != null && (resume.grindUnitVersion ?? 0) < 3 && stepParts(g?.grindRanges?.step) === 3 ? fromThirds(v) : v;
+    return v != null && (resume.grindUnitVersion ?? 0) < 3 && inThirds(g) ? fromThirds(v) : v;
   };
   const adjusted: ActiveBrew = {
     ...resume,
@@ -214,6 +214,8 @@ export function ResumeScaleDialog({ resume, onClose }: { resume: ActiveBrew; onC
     grindMigrationMarker: gear.find((g) => g.id === resume.grinderId)?.grindUnitMigratedAt ?? null,
     planGrindMigrationMarker: gear.find((g) => g.id === resume.plan.grinderId)?.grindUnitMigratedAt ?? null,
     grind: adapt(resume.grind, resume.grinderId, resume.grindMigrationMarker),
+    // What Undo trial puts back.
+    trialUndo: resume.trialUndo?.typedGrind ? { ...resume.trialUndo, typedGrind: { value: adapt(resume.trialUndo.typedGrind.value, resume.grinderId, resume.grindMigrationMarker) } } : resume.trialUndo,
     plan: { ...resume.plan, grindSetting: adapt(resume.plan.grindSetting, resume.plan.grinderId, resume.planGrindMigrationMarker) },
   };
   return <ScaleDialog plan={adjusted.plan} resume={adjusted} onClose={onClose} />;
@@ -340,6 +342,8 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
   const [groundPick, setGroundPick] = useState<GroundValue | null>(resume?.groundPick ?? null);
   const setGrinderId = (id: string) => {
     setGrinderIdRaw(id);
+    // A number set for one grinder means nothing on another: the recipe's, converted.
+    if (id !== grinderId) setTypedGrind(null);
     setBladePick(null);
     setGrindMigrationMarker(gear.find((g) => g.id === id)?.grindUnitMigratedAt ?? null);
     setGrindSecondary(id === plan.grinderId ? plan.grindSecondary ?? "" : "");
@@ -733,7 +737,10 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
       let b: SavedBrew;
       try { b = await sendBrew(firstSave == null ? { ...body, firstTry: true } : body, opId, uid); }
       catch (e) {
-        const kept = keepForLater(e, uid, opId, body);
+        // Already saved from another window: this stays a first try, so tapping Save again doesn't replace it either.
+        if (firstSave == null && e instanceof ApiError && e.status === 409) setFirstSave(null);
+        let kept: string | null;
+        try { kept = keepForLater(e, uid, opId, body, firstSave == null); } catch (x) { setFirstSave(null); throw x; }
         if (!kept) throw e;
         savedToLog.current = true;
         clearActiveBrew();
@@ -744,7 +751,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
       clearActiveBrew();
       await reload(["brews", "bags", "water"]);
       const follow = b.followUp && b.followUp.before != null && b.followUp.after != null && b.followUp.changes.length ? b.followUp : null;
-      const done = () => { const c = caffeineNow(b); toast(c ? `Brew saved to the log · ${c.text}` : "Brew saved to the log"); onClose(true); };
+      const done = () => { const c = caffeineNow(b); toast(c ? `Brew saved to the log · ${c.text}` : "Brew saved to the log", "ok", { label: "View brew", run: () => { location.hash = `#/brew/log/brew-${b.id}`; } }); onClose(true); };
       if (!settings.brewAdvice.enabled && !follow) return done();
       // "For next time": ask (the server decides whether something's off), then show it here.
       setSaved({ brew: b, advice: null, thinking: settings.brewAdvice.enabled, followUp: follow });

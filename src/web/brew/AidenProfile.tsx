@@ -149,7 +149,7 @@ export function AidenAmountFields({ recipe, cold, onChange, idPrefix, weighed = 
       <Field label="Water" htmlFor={`${idPrefix}-water`} info={`The amounts your Aiden can be set to (Settings → Brewing → Fellow Aiden)${cold ? "" : `, with the ${BASKETS[basket].toLowerCase()} basket`}.`}>
         <select id={`${idPrefix}-water`} value={waterG} onChange={(e) => setWater(Number(e.target.value))}>
           {all.map((a) => <option key={a.g} value={a.g}>{a.label}</option>)}
-          {!all.some((a) => a.g === waterG) && <option value={waterG}>{waterG > 0 ? `${waterG} ml` : "Not set"}</option>}
+          {!all.some((a) => a.g === waterG) && <option value={waterG}>{waterG > 0 ? `${waterG} ml, not on the dial` : "Not set"}</option>}
         </select>
       </Field>
       {cold ? typed : <>
@@ -221,7 +221,7 @@ export function AidenProgramFields({ p, onChange, waterG, basket: own, idPrefix,
         {p.bloomEnabled && <>
           <Field label="Bloom water" htmlFor={`${idPrefix}-bratio`}>
             <select id={`${idPrefix}-bratio`} value={p.bloomRatio} onChange={(e) => set({ bloomRatio: Number(e.target.value) })}>
-              {steps(AIDEN_LIMITS.bloomRatio).map((v) => <option key={v} value={v}>{v}× the coffee ({Math.round((waterG / p.ratio) * v)} g)</option>)}
+              {steps(AIDEN_LIMITS.bloomRatio).map((v) => <option key={v} value={v}>{v}× · {Math.round((waterG / p.ratio) * v)} g</option>)}
             </select>
           </Field>
           <Field label="Bloom time" htmlFor={`${idPrefix}-bdur`}>
@@ -230,7 +230,7 @@ export function AidenProgramFields({ p, onChange, waterG, basket: own, idPrefix,
           {each && <Field label="Bloom temperature" htmlFor={`${idPrefix}-btemp`}><TempSelect id={`${idPrefix}-btemp`} value={p.bloomTemperature} onChange={(c) => set({ bloomTemperature: c })} /></Field>}
         </>}
         <PulseFields k={own} p={p} set={set} idPrefix={idPrefix} each={each} />
-        <button type="button" className="link" data-testid="aiden-each-temp" onClick={() => { if (each) set(all(basketTemp(p, own))); setEach(!each); }}>{each ? "Use one temperature" : "Set a temperature for each pour"}</button>
+        <button type="button" className="link" data-testid="aiden-each-temp" onClick={() => { if (each) set(all(basketTemp(p, own))); setEach(!each); }}>{each ? "Use one temperature" : "Temperature by pour"}</button>
       </div>
       {logged ? null : apart ? <>
         <h3 className="group-title">If you brew it in the {BASKETS[other].toLowerCase()} basket</h3>
@@ -289,6 +289,8 @@ export function AidenSetupCard({ recipe, theirs, cold, basket: k, program, onIt,
   );
 }
 
+/** "340 ml", "6½ cups": the number and its unit. */
+const dialParts = (label: string) => { const m = /^(\S+) (.+)$/.exec(label); return { value: m?.[1] ?? label, unit: m?.[2] }; };
 /** What to do at the machine, instead of the timer: the Aiden pours by itself. */
 export function AidenBrewScreen({ run, cold, basket, name, dose, water, grind, blade = "", ground = false, grinderName, filter = null, onResend }: {
   /** The coffee filter(s) picked, in words. */ filter?: string | null;
@@ -311,7 +313,7 @@ export function AidenBrewScreen({ run, cold, basket, name, dose, water, grind, b
     <div className="stack" data-testid="aiden-brew">
       <MetricCards label="At the Aiden" tiles={[
         { key: "dose", label: "Coffee", value: String(dose), unit: "g" },
-        { key: "water", label: "Water", value: String(water), unit: "g" },
+        { key: "water", label: "Water", ...dialParts(label) },
       ]} />
       {!ready && profile && (
         <section className="card stack" data-testid="aiden-by-hand">
