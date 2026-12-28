@@ -1418,18 +1418,18 @@ export function ElevationInput({ id, low, high, onChange }: { id: string; low: n
 /** Temperature field: the database keeps °C; the user types in their unit. */
 export function TempInput({ id, value, onChange }: { id: string; value: number | null; onChange: (c: number | null) => void }) {
   const { limits } = useData();
-  const { unit } = useTemp();
+  const { unit, label } = useTemp();
   const lim = limits?.tempC;
   const f = unit === "F";
   return (
-    <NumInput
+    <div className="with-suffix"><NumInput
       id={id}
       value={value == null ? null : f ? Math.round(cToF(value)) : value}
       onChange={(n) => onChange(n == null ? null : f ? fToC(n) : n)}
       min={lim ? (f ? Math.floor(cToF(lim.min)) : lim.min) : undefined}
       max={lim ? (f ? Math.ceil(cToF(lim.max)) : lim.max) : undefined}
       decimals={0}
-    />
+    /><span className="suffix">{label}</span></div>
   );
 }
 
@@ -1466,7 +1466,7 @@ export function AutoTextarea({ value, singleLine, onChange, onKeyDown, className
   const fit = () => { const el = ref.current; if (!el) return; el.style.height = "auto"; el.style.height = `${el.scrollHeight}px`; };
   useLayoutEffect(fit, [value]);
   useEffect(() => { const ro = new ResizeObserver(fit); if (ref.current) ro.observe(ref.current); return () => ro.disconnect(); }, []);
-  return <textarea ref={ref} rows={1} value={value} enterKeyHint={singleLine ? "done" : undefined} className={`auto-grow ${className ?? ""}`} {...rest}
+  return <textarea ref={ref} rows={1} value={value} enterKeyHint={singleLine ? "done" : undefined} className={`auto-grow ${singleLine ? "one-line" : ""} ${className ?? ""}`} {...rest}
     onKeyDown={(e) => { if (singleLine && e.key === "Enter") e.preventDefault(); onKeyDown?.(e); }}
     onChange={(e) => { if (singleLine && /[\r\n]/.test(e.target.value)) e.target.value = e.target.value.replace(/\s*[\r\n]+\s*/g, " "); onChange?.(e); }} />;
 }

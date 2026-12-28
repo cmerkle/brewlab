@@ -500,7 +500,7 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
             )}
             </div>
             <div className="group">
-            <Field label="Where these ranges come from" htmlFor="ge-confidence">
+            <Field label="Ranges come from" htmlFor="ge-confidence">
               <select id="ge-confidence" value={info.confidence ?? ""} onChange={(e) => setInfo((i) => ({ ...i, confidence: (e.target.value || null) as RangeInfo["confidence"] }))}>
                 <option value="">My own (measured or dialled in)</option>
                 <option value="manufacturer">The maker's chart or manual</option>
@@ -619,7 +619,7 @@ function SuggestToLibrary({ item, onClose }: { item: GearT; onClose: () => void 
         {hasRanges && (
           <>
             <p className="muted small">Grind ranges need a source anyone can check — the manufacturer's manual or chart, or a published community chart. Only per-method settings the source actually states.</p>
-            <Field label="Where the ranges come from" htmlFor="sg-conf">
+            <Field label="Ranges come from" htmlFor="sg-conf">
               <select id="sg-conf" value={confidence} onChange={(e) => setConfidence(e.target.value)}>
                 <option value="manufacturer">The manufacturer (manual, chart, website)</option>
                 <option value="community">A published community chart</option>

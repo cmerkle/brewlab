@@ -850,7 +850,8 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
     bring their own padding don't add it to the card's at the top or bottom. The layout audit measures both on every screen.
   - **Text sizes** `--fs-*` only; weights 400–700; card titles `--fs-card-title` whatever the heading level. **Corners** `--radius-small` (badges),
     `-control` (thumbnails), `--radius` (text fields, panels, menus), `--card-radius`, `--radius-pill` (buttons, chips, segmented controls, search boxes and `pill-select`; owner's choice 2026-12-26). **Colours** are tokens, never hex in a component.
-  - **Text fields** (owner, 2026-12-28): one height (`--field-h`, 44px) and one corner (`--radius`), set once in the base rule for `input, select, textarea`; never per form.
+  - **Text fields** (owner, 2026-12-28): one height (`--field-h`, 44px) and one corner (`--radius`), set once in the base rule for `input, select, textarea`; never per form. In a grouped form every box, picker and switch
+    fills one column (`--box-w`, 62% of the row; the label wraps in the rest), whatever it holds: never a width per kind of field. A date's × is inside its box; a one-line `AutoTextarea` is a row like any other.
     A **photo in an editor** is `RemovablePhoto`: a × in its corner, no button beside it.
   - **Spacing in cards** (2026-12-26): `--gap-lines` (4px) between lines that belong together (a bar and its words, a name and its details), `--gap-parts` (12px) between a card's parts, `--gap-cards` (12px)
     between cards in a list; a width worked out from a gap uses the token too (`calc((100% - var(--gap-cards)) / 2)`), or a pair of cards wraps. **Icons** are `Glyph` or `Icon` (icons.tsx sets the line weight), never typed characters like ⋯ or ↑.

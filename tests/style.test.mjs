@@ -64,6 +64,9 @@ test("a × is a plain one: row-x beside a field or row, ptag-x (or a tag's own) 
 
 test("text fields are one height with one corner: --field-h and --radius, set once", () => {
   assert.match(css, /\ninput, select, textarea \{[^}]*border-radius: var\(--radius\);[^}]*min-height: var\(--field-h\);/);
+  // One column in a grouped form, whatever the field holds.
+  assert.match(css, /div\.group > \.field > :is\(input:not\(\.switch\), select, textarea\.one-line, \.date-clear, [^)]*\)[^{]*\{\s*flex: 0 0 var\(--box-w\)/);
+  none(lines.filter((l) => /^div\.group > \.field > (input|select|\.date-clear|\.with-suffix|\.list-entry|\.elev-range)[^{]*\{[^}]*max-width: \d/.test(l.text.trim())), "a grouped form's boxes share --box-w");
   // Boxes that aren't fields in a form: search and filter pickers (pills), a tag being typed, a note under a range, a card's own picker.
   const own = /^(\.search-wrap input|select\.pill-select|\.small-select|\.ptag-add input|\.range-row \.range-note|\.accent-swatch\.custom input|input\[type="(checkbox|radio)"\]|div\.group > (input|textarea\.step-detail) )/;
   none(lines.filter((l) => /^[^{]*\b(input|select|textarea)\b(\[type="[a-z]+"\])?\s*(,[^{]*)?\{[^}]*(min-height|border-radius): (?!var\(--(field-h|radius)\))/.test(l.text.trim()) && !own.test(l.text.trim()) && !/opacity: 0;/.test(l.text)), "leave the height and corner to the base rule");

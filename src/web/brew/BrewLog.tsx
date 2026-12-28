@@ -508,7 +508,6 @@ export type AssistantBrewDraft = { coffee: string | null; inventoryId: number | 
 export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnings, aiEdit, changes, onDiscard, bagId = null, keep = false }: { brew: Brew | null; onClose: () => void; draft?: AssistantBrewDraft; onSaved?: () => void; /** A new log with this bag picked (a coffee's page). */ bagId?: number | null;
   /** Keep what's typed for a page reload (`useKeepForReload`; `resume` then carries it back, with `base` = the form as first opened). */ keep?: boolean } & DraftProps) {
   const { limits, gear, bags, recipes, reload, toast, act, settings, filters: myFilters } = useData();
-  const temp = useTemp();
   const grinders = gear.filter((g) => g.type === "grinder");
   const brewers = gear.filter((g) => g.type === "brewer");
   const draftRecipe = draft?.recipeId != null ? recipes.find((r) => r.id === draft.recipeId) ?? null : null;
@@ -754,7 +753,7 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
         <div className="group">
           {onAiden ? <AidenAmountFields recipe={{ waterG: itsWater, doseG: held.dose, ratio: itsRatio, basket: itsBasket }} cold={aidenIsCold} weighed past idPrefix="bl" onChange={setAidenAmounts} />
             : <RatioFields held={held} idPrefix="bl" waterLabel={waterLabel === "yield" ? "Yield" : "Water"} />}
-        {!ran && <Field label={`Water temperature (${temp.label})`} htmlFor="bl-temp"><TempInput id="bl-temp" value={f.tempC} onChange={(n) => set("tempC", n)} /></Field>}
+        {!ran && <Field label="Water temperature" htmlFor="bl-temp"><TempInput id="bl-temp" value={f.tempC} onChange={(n) => set("tempC", n)} /></Field>}
         <Field label="Total time" htmlFor="bl-time"><TimeInput id="bl-time" value={f.totalTimeSec} onChange={(n) => set("totalTimeSec", n)} min={0} max={limits?.totalTimeSec.max} />{(() => { const t = brew ? brew.targetSec : recipeOf?.targetSec; return t != null && f.totalTimeSec != null ? <span className="muted small hint" data-testid="bl-target">{targetWords(f.totalTimeSec, t, settings.targetMarginPct)}</span> : null; })()}</Field>
         </div>
         {ran ? <AidenProgramFields key={`${f.brewerId}-${brew ? "" : f.recipeId}-${itsBasket}`} logged p={ran} onChange={(p) => setProgram(p)} waterG={itsWater} basket={itsBasket} idPrefix="bl" />

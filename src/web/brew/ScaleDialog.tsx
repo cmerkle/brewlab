@@ -981,7 +981,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
             </> : <RatioFields held={held} idPrefix="sd" waterLabel={waterLabel}>
               <button type="button" className="link" onClick={() => setCalc(true)}>Ratio calculator</button>
             </RatioFields>}
-          {!(aiden && cold) && (!automatic || plan.tempC != null || tempC != null) && <Field label={`Water temperature (${temp.label})`} htmlFor="sd-temp" hint={program && askedTemp != null && !onIt ? "Sent to the Aiden for this brew: see the Fellow Aiden card." : undefined}><TempInput id="sd-temp" value={shownTemp} onChange={(c) => { setTempC(c); setTempSet(true); }} /></Field>}
+          {!(aiden && cold) && (!automatic || plan.tempC != null || tempC != null) && <Field label="Water temperature" htmlFor="sd-temp" hint={program && askedTemp != null && !onIt ? "Sent to the Aiden for this brew: see the Fellow Aiden card." : undefined}><TempInput id="sd-temp" value={shownTemp} onChange={(c) => { setTempC(c); setTempSet(true); }} /></Field>}
           {target != null && <div className="field static-row" data-testid="sd-target"><span className="label">Target time</span><span className="muted">{fmtTarget(target)}{timeScale !== 1 ? <span className="small"> · Adjusted for dose</span> : null}</span></div>}
           </div>
           {aiden && <AidenSetupCard recipe={aidenRecipe} theirs={aidenTheirs} cold={cold} basket={aidenBasket} program={program} onIt={onIt} asks={aidenAsks} blocked={!valid || !!amounts?.blocked} connected={fellow?.connected !== false && !setup?.demo}
@@ -1148,7 +1148,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
             </div>
             {/* What was brewed: each amount is corrected on its own, so the ratio only says what they make. */}
             {!!logDose && !!logWater && <div className="field static-row" data-testid="lg-ratio"><span className="label">Ratio</span><span className="muted">{fmtRatio(ratioOf(logDose, logWater))}</span></div>}
-            <Field label={`Water temperature (${temp.label})`} htmlFor="lg-temp">
+            <Field label="Water temperature" htmlFor="lg-temp">
               <TempInput id="lg-temp" value={logTemp} onChange={setLogTemp} />
             </Field>
             <Field label="Total time" htmlFor="lg-time">

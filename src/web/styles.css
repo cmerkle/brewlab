@@ -531,15 +531,16 @@ button.pour-btn { flex: none; width: 48px; height: 48px; min-height: 48px; paddi
   background: var(--surface-2); color: var(--text); border: 0; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 button.pour-btn:disabled { opacity: .4; }
 /* The grind setting: − number +, one step of the grinder a tap. */
-.grind-input { display: flex; align-items: center; gap: 0; min-width: 0; }
+.grind-input { display: flex; align-items: center; gap: 0; min-width: 0; background: var(--fill); border-radius: var(--radius); } /* one box, the buttons in it */
+.grind-input:has(input:focus-visible) { box-shadow: 0 0 0 1px var(--muted), 0 0 0 4px color-mix(in srgb, var(--text) 12%, transparent); }
+.grind-input > input, .grind-input > input:focus-visible { background: none; border-color: transparent; box-shadow: none; }
 .grind-input > input { flex: 1 1 0; min-width: 0; width: 72px; max-width: 72px; padding-inline: 4px; text-align: center; }
 /* Plain and muted, like the × beside a field (owner's choice 2026-12-28); a fill only while pressed or pointed at. */
 button.dial-btn { flex: none; width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: 50%; border: 0; font-size: var(--fs-title-2); line-height: 1;
   background: none; color: var(--muted); touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 button.dial-btn:active:not(:disabled) { background: var(--fill); color: var(--text); }
 button.dial-btn:disabled { opacity: .35; }
-div.group > .field:has(> .grind-input) > label { flex: 1 1 0; }
-div.group > .field > .grind-input { flex: 0 0 auto; margin-left: auto; margin-right: calc(var(--box-inset) - 20px); }
+div.group > .field > .grind-input > input { width: auto; max-width: none; }
 /* Brew timer: the clock and the current step stay put; only the step list scrolls (and follows the
    brew). On a screen too short for even that, the body scrolls as a whole again. */
 .fs-body.pinned { display: flex; flex-direction: column; }
@@ -1020,8 +1021,8 @@ code.cmd { display: block; margin: 4px 0 6px; max-width: 100%; font-size: var(--
 
 /* ---------- Grouped forms (iOS inset grouped lists) ----------
    A `.grouped` form sits on the page background; each `div.group` is a rounded block of rows with hairlines between.
-   A field is one row: its label on the left, the value on the right (numbers, dates and text in a small fill,
-   pickers as plain text with a chevron). Long inputs (notes, tags) stack inside their row. */
+   A field is one row: its label on the left, its box on the right. Every box in a form is the same width, height and
+   corner, whatever it holds (text, number, date, picker; owner's choice 2026-12-28). Notes and tags stack inside their row. */
 .fullscreen:has(.fs-body :is(.grouped, .library, .setup-nav)) { background: var(--bg); }
 .fullscreen:has(.fs-body :is(.grouped, .library, .setup-nav)) :is(.fs-head, .fs-foot) { background: var(--bar); }
 .fs-body > .grouped, .fullscreen:has(.fs-body > .grouped) .fs-foot > * { max-width: 680px; }
@@ -1035,21 +1036,22 @@ div.group > .field, div.group > .switcher {
   background: none; border-radius: 0;
 }
 div.group > .field > label, div.group > .field > .label-info, div.group > .field > .label-row, div.group > .switcher > label {
-  /* The label keeps its natural width (up to 62%); the value starts from 0 and takes the rest, so a row never wraps. */
-  flex: 0 1 auto; max-width: min(62%, calc(100% - 120px)); min-width: 0; height: auto; min-height: 44px; display: flex; align-items: center; font-size: var(--fs-body); font-weight: 400; color: var(--text);
+  /* The label has what the box column leaves, and wraps in it. A row without a box gives it more room. */
+  flex: 1 1 0; max-width: calc(100% - 120px); min-width: 0; height: auto; min-height: 44px; display: flex; align-items: center; font-size: var(--fs-body); font-weight: 400; color: var(--text);
 }
 div.group > .field > .label-row > label, div.group > .field > .label-info > label { font-size: var(--fs-body); font-weight: 400; color: var(--text); }
-div.group > .field > input, div.group > .field > select, div.group > .field > .date-clear, div.group > .field > .with-suffix, div.group > .switcher > select {
-  flex: 1 1 0; width: auto; min-width: 0; margin-left: auto; text-align: right;
-}
-div.group > .field > input { max-width: 260px; }
 /* A box sits --box-inset from the card's edge on every side, with the corner that follows the card's (22 - 8 = 14px: --radius). */
-div.group { --box-inset: 8px; }
-div.group > .field > :is(input:not(.switch), .with-suffix, .date-clear, .list-entry, .elev-range, .seg) { margin-right: calc(var(--box-inset) - 16px); }
-div.group > .field > textarea, div.group > .field > .list-line, div.group > .tag-field > :has(> input) { width: calc(100% + 32px - 2 * var(--box-inset)); max-width: none; margin-left: calc(var(--box-inset) - 16px); margin-right: calc(var(--box-inset) - 16px); }
+div.group { --box-inset: 8px; --box-w: 62%; }
+@media (max-width: 400px) { div.group { --box-w: 58%; } } /* room for a long word in the label */
+div.group > .field > :is(input:not(.switch), select, textarea.one-line, .date-clear, .with-suffix, .list-entry, .elev-range, .grind-input), div.group > .switcher > select {
+  flex: 0 0 var(--box-w); width: var(--box-w); max-width: none; min-width: 0; margin-left: auto; margin-right: calc(var(--box-inset) - 16px); text-align: right;
+}
+/* A switch between words fills the column too, unless its words need more. */
+div.group > .field > .seg { flex: 0 0 auto; width: max-content; min-width: var(--box-w); max-width: calc(100% - 90px); margin-left: auto; margin-right: calc(var(--box-inset) - 16px); }
+div.group > .field > .seg > button { flex: 1 1 auto; padding-inline: 8px; }
+div.group > .field > textarea:not(.one-line), div.group > .field > .list-line, div.group > .tag-field > :has(> input) { width: calc(100% + 32px - 2 * var(--box-inset)); max-width: none; margin-left: calc(var(--box-inset) - 16px); margin-right: calc(var(--box-inset) - 16px); }
 /* The same room above and below a box as beside it. */
-div.group > .field:has(> :is(input:not(.switch), .with-suffix, .date-clear, .list-entry, .elev-range, .grind-input)) { padding-block: var(--box-inset); }
-div.group > .field > .list-entry { flex: 1 1 0; max-width: 260px; margin-left: auto; }
+div.group > .field:has(> :is(input:not(.switch), select, textarea.one-line, .with-suffix, .date-clear, .list-entry, .elev-range, .grind-input)), div.group > .switcher { padding-block: var(--box-inset); }
 /* Elevation: low – high (optional) and the unit, together where a value goes. */
 .elev-range { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .elev-range > input { flex: 1 1 0; min-width: 0; }
@@ -1058,37 +1060,25 @@ div.group > .field > .list-entry { flex: 1 1 0; max-width: 260px; margin-left: a
 .elev-band { gap: 6px; align-items: center; flex: 0 0 auto; }
 .elev-band input { width: 6.5em; text-align: right; }
 .elev-band .unit { color: var(--muted); }
-div.group > .field > .elev-range { flex: 1 1 0; max-width: 260px; margin-left: auto; }
 div.group > .field > .elev-range > input { padding-inline: 8px; text-align: right; }
 .elev-range { gap: 4px; }
 /* On the narrowest phones the low–high pair goes under its label, full width. */
-@media (max-width: 359px) { div.group > .field:has(> .elev-range) { flex-wrap: wrap; } div.group > .field > .elev-range { flex-basis: 100%; max-width: none; margin-left: 0; } }
+@media (max-width: 359px) { div.group > .field:has(> .elev-range) { flex-wrap: wrap; } div.group > .field > .elev-range { flex-basis: 100%; margin-left: 0; } }
 div.group > .field > .list-entry > input { text-align: right; }
-/* Numbers get a compact box; the g/oz switch sits beside the Water label. */
-div.group > .field > input.num, div.group > .field > .with-suffix { flex: 1 1 0; max-width: 128px; }
 div.group > .field > .with-suffix input { text-align: right; }
 div.group > .field > .label-row { justify-content: flex-start; gap: 10px; }
 div.group input[type="date"]::-webkit-date-and-time-value { text-align: right; }
-/* Pickers read as a value with a chevron, like an iOS pop-up button. */
-div.group > .field > select, div.group > .switcher > select {
-  -webkit-appearance: none; appearance: none; background: transparent var(--chevron) no-repeat right 2px center / 11px 7px;
-  padding-left: 0; padding-right: 20px; text-align-last: right; color: var(--muted); text-overflow: ellipsis;
-}
-div.group > .field > select:focus-visible, div.group > .switcher > select:focus-visible { background-color: var(--fill); }
-/* A picker is only as wide as its value (up to 60%), so the label keeps the room. */
-div.group > .field > select, div.group > .switcher > select { flex: 1 1 0; max-width: none; }
+div.group > .field > select, div.group > .switcher > select { text-align-last: right; text-overflow: ellipsis; }
 div.group > .field > .label-info { justify-content: flex-start; gap: 6px; }
-div.group > .field > .date-clear { flex: 1 1 0; max-width: 280px; }
 /* Anything after the value (hints, an ⓘ's panel, the "your own" text box, warnings) takes a line of its own. */
 div.group > .field > :is(.hint, .info-panel, .note), div.group > .switcher > :not(label, select) { flex: 1 0 100%; max-width: none; }
-div.group > .field > :is(input, select, .seg) + input { flex: 1 0 calc(100% + 32px - 2 * var(--box-inset)); max-width: none; }
-div.group > .field > :is(input, select) + input { text-align: left; margin: 0 calc(var(--box-inset) - 16px) 4px; }
+div.group > .field > :is(input, select, .seg) + input { margin-top: 8px; } /* "your own" text, under its picker */
 div.group > .field > .hint, div.group > .switcher > .grind-out { padding-bottom: 8px; }
 /* An open ⓘ panel takes its own line (rows wrap with no gap): keep it off the field under it. */
 div.group > .field > .info-panel, div.group > .switcher > .info-panel { margin: 2px 0 10px; }
 /* The explanation opens under its row: the value stays beside its label. Stacked fields keep it under the label. */
-div.group > .field:not(:has(> textarea), .slider-fields) > .info-panel, div.group > .switcher > .info-panel { order: 1; }
-div.group > .field:not(:has(> textarea), .slider-fields) > .hint { order: 2; }
+div.group > .field:not(:has(> textarea:not(.one-line)), .slider-fields) > .info-panel, div.group > .switcher > .info-panel { order: 1; }
+div.group > .field:not(:has(> textarea:not(.one-line)), .slider-fields) > .hint { order: 2; }
 div.group > .field > .stars, div.group > .field > .link { margin-left: auto; }
 div.group > .field > .label-row { flex: 1 1 auto; }
 /* A row that only says something: the label, then its value at the right. */
@@ -1165,8 +1155,8 @@ dl.rows > .rows-stack dd { text-align: left; margin-top: 10px; }
 @media (prefers-reduced-motion: reduce) { .stack-row, .stack-art { transition: none !important; } }
 div.group > .field.filter-more { padding-block: var(--box-inset); }
 div.group > .list-fields:has(> .small-btn:last-child) { padding-bottom: 12px; }
-div.group > .field:has(> textarea), div.group > .tag-field { flex-direction: column; align-items: stretch; padding-bottom: var(--box-inset); }
-div.group > .field:has(> textarea) > label, div.group > .tag-field > label { min-height: 40px; max-width: none; }
+div.group > .field:has(> textarea:not(.one-line)), div.group > .tag-field { flex-direction: column; align-items: stretch; padding-bottom: var(--box-inset); }
+div.group > .field:has(> textarea:not(.one-line)) > label, div.group > .tag-field > label { min-height: 40px; max-width: none; }
 div.group > .tag-field .tag-chips { margin-top: 2px; }
 div.group > .toggles { padding-top: 8px; padding-bottom: 10px; }
 div.group > .hint, div.group > .note { padding-top: 8px; padding-bottom: 10px; font-size: var(--fs-secondary); border-radius: 0; background: none; }
@@ -1347,8 +1337,10 @@ html:not(.tabbar) .shell > nav.tabs { max-width: 1100px; margin-left: auto; marg
 @media (orientation: landscape) and (max-height: 540px) { html.tabbar .assistant-button { width: 34px; height: 34px; min-height: 34px; } }
 
 /* A date field with its × (Edit bag): the input takes the room, × sits beside it, dimmed while there's nothing to clear. */
-.date-clear { display: flex; align-items: center; gap: 4px; }
-.date-clear input { flex: 1; min-width: 0; }
+/* The × is inside the box, so a date is as wide as its neighbours. */
+.date-clear { position: relative; }
+.date-clear input { width: 100%; padding-right: 44px; text-align: right; }
+.date-clear > .row-x { position: absolute; right: 0; top: 0; }
 .row-x:disabled { opacity: 0.35; }
 
 /* Settings → App → Appearance: colour presets (a little preview each) and accent swatches. */
