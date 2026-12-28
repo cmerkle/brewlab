@@ -10,11 +10,18 @@ Ideas for later releases. Nothing here is promised or dated; what has shipped is
 
 - **Edit the water from Brew setup.** Open the brew's water recipe, change it and come back to the setup as you left it.
 - **Undo a deleted brew.** A deleted brew can be put back from the message that says it's gone.
+- **Order the filters without dragging.** Up and down buttons in the filter stack, for anyone who finds dragging hard.
+- **Other brewers with profiles.** Machines that take a brew profile, set up from a recipe the way the Fellow Aiden is. Each needs someone who owns one to test it.
+
+## Stash
+
+- **Frozen portions.** Freeze part of a bag, or split it into single doses, and thaw them one at a time, each with its own freshness.
 
 ## Espresso
 
 - **Puck prep gear.** Add your WDT tool, distributor, tamper, dosing funnel and the like in Gear, next to grinders, brewers and filters. Puck screens stay with the filters.
 - **Puck prep steps.** Espresso recipes can list how the puck is prepared (WDT, distribute, tamp) before the shot, with the tool used for each. Brew setup shows the steps, and the log keeps what you did.
+- **Shot settings.** Pre-infusion time and pressure as fields of espresso recipes and brews. CoffeeJSON recipes that have them would fill them in; today they go to the notes.
 
 ## Households
 
