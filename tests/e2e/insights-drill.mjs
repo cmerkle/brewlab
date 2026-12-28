@@ -284,6 +284,7 @@ try {
   const editBrew = await call(admin, "/brews", "POST", { inventoryId: editBag.id, doseG: 20, waterG: 320, method: "pourover" });
   await a.goto(`/#/brew/stash/bag-${editBag.id}`);
   await a.reload();
+  await a.getByRole("button", { name: /^More actions for/ }).first().click();
   await a.getByTestId("coffee-edit").click();
   const species = a.locator("#bf-species");
   const robusta = (await species.locator("option").allTextContents()).find((label) => /robusta/i.test(label));

@@ -113,7 +113,8 @@ try {
 
   await step("Remove down to one component: a single origin again, with that component's fields", async () => {
     await page.goto(`${base}/#/brew/stash/bag-${made.id}`);
-    await page.getByTestId("coffee-edit").click();
+    await page.getByRole("button", { name: /^More actions for/ }).first().click();
+  await page.getByTestId("coffee-edit").click();
     await page.getByTestId("bf-part-remove-2").click();
     await page.getByTestId("bf-part-remove-0").click();
     assert.equal(await page.locator("#bf-origin").inputValue(), "Vietnam", "the one left");

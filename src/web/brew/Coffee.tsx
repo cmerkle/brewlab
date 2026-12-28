@@ -142,7 +142,6 @@ function CoffeeView({ bag: b }: { bag: Bag }) {
             {empty && actions.buttons}
             <button className={empty ? undefined : "primary"} onClick={() => setPicking(true)} data-testid="coffee-brew">Brew</button>
             <button onClick={() => dialogs.create(b.id)} data-testid="coffee-log">Log brew</button>
-            <button onClick={() => setEditing(true)} data-testid="coffee-edit">Edit</button>
             {!empty && actions.buttons}
           </div>
           {actions.forms}

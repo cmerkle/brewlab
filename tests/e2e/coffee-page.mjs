@@ -110,7 +110,8 @@ try {
     await page.getByRole("button", { name: "Back", exact: true }).click();
     await page.getByTestId("brew-page-cup").getByText("Sweetness", { exact: true }).waitFor();
     await page.getByRole("button", { name: "Back to Coffee" }).click(); // the page's back: to the coffee's page
-    await page.getByTestId("coffee-edit").click();
+    await page.getByRole("button", { name: /^More actions for/ }).first().click();
+  await page.getByTestId("coffee-edit").click();
     assert.equal(await page.locator("#bf-variety").inputValue(), "Example Variety");
     // Elevation: numbers, a low and an optional high, in the person's unit.
     assert.equal(await page.locator("#bf-elevationLow").inputValue(), "1850", "old text was read as metres");
