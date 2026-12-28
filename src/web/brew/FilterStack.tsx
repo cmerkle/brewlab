@@ -3,7 +3,7 @@
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { useData } from "../ui";
 import type { CoffeeFilter } from "../api";
-import type { UsedFilter } from "../../shared/coffeefilter";
+import type { FiltersUsed, UsedFilter } from "../../shared/coffeefilter";
 
 type Look = Pick<CoffeeFilter, "material" | "color">;
 /** The filter's own look; one that's gone (or isn't shared with you) is drawn as white paper. */
@@ -46,7 +46,10 @@ function CoffeeArt() {
 
 const Grip = () => <svg className="stack-grip" viewBox="0 0 8 16" width="8" height="16" aria-hidden="true">{[3, 8, 13].flatMap((y) => [2, 6].map((x) => <circle key={`${x}-${y}`} cx={x} cy={y} r="1.2" />))}</svg>;
 
-/** A brew's stack as it was, to look at. */
+/** Drawn when there's something to see: more than one filter, or one on top; else null (its name says it). */
+export const stackOf = (l: FiltersUsed | undefined): UsedFilter[] | null =>
+  l?.some((f) => f.place) && (l.some((f) => f.place === "top") || l.reduce((n, f) => n + f.n, 0) > 1) ? l : null;
+/** A brew's or recipe's stack, to look at. */
 export function FilterStackView({ filters }: { filters: UsedFilter[] }) {
   const { filters: all } = useData();
   const rows = filters.flatMap((f) => Array.from({ length: f.n }, () => f)).reverse(), top = rows.filter((f) => f.place === "top"), under = rows.filter((f) => f.place !== "top");

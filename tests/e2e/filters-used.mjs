@@ -102,6 +102,21 @@ try {
   assert.equal(await picked("#bl-filter"), "Renamed Mesh");
   await page.getByRole("button", { name: "Back" }).first().click(); await gone();
 
+  // An opened recipe draws a stack, and names a single filter.
+  const { id: _r, ...base2 } = recipe;
+  const drawn = await send("POST", "/recipes", { ...base2, name: "Drawn shot", method: "espresso", filters: [{ id: paper.id, n: 2 }, { id: mesh.id, place: "top" }] });
+  const plainOne = await send("POST", "/recipes", { ...base2, name: "One paper", method: "espresso", filters: [{ id: paper.id }] });
+  await go("brew/recipes");
+  const opened = page.getByTestId(`recipe-${drawn.id}`);
+  await opened.getByTestId("recipe-toggle").click();
+  assert.deepEqual((await opened.getByTestId("filter-stack-view").locator("li").allInnerTexts()).map((t) => t.trim()), ["Renamed Mesh", "Coffee", paper.name, paper.name]);
+  await opened.getByTestId("filter-stack-view").scrollIntoViewIfNeeded(); await page.waitForTimeout(300);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/recipe-stack.png` }).catch(() => {});
+  const single = page.getByTestId(`recipe-${plainOne.id}`);
+  await single.getByTestId("recipe-toggle").click();
+  assert.equal(await single.getByTestId("filter-stack-view").count(), 0);
+  assert.match(await single.getByTestId("recipe-filter").innerText(), new RegExp(paper.name));
+
   // Espresso: the filters are a stack with the coffee in it. It starts under the coffee; dragging, a tap and the arrow keys move it.
   const { id: _id, ...plain } = recipe;
   const shot = await send("POST", "/recipes", { ...plain, name: "Example shot", method: "espresso", filters: [{ id: paper.id, n: 1 }] });

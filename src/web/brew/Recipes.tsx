@@ -11,6 +11,7 @@ import { CoffeeField } from "./CoffeeField";
 import { AIDEN_START, BASKETS, BASKET_METHOD, recipeFingerprint, type AidenBasket, sameProfile, type AidenProfile } from "../../shared/aiden";
 import { asAidenRecipe, withProgram } from "../../shared/aidenfit";
 import { httpUrl } from "../../shared/url";
+import { FilterStackView, stackOf } from "./FilterStack";
 import { AidenAmountFields, AidenBasketPick, AidenFitNotes, AidenProgramFields, AidenSendSheet, aidenCold, ImportBrewLink, onAiden, useAidenBrewers, takesAidenProfile } from "./AidenProfile";
 import { CoffeeJsonFlow, ShareCoffeeJson } from "./CoffeeJson";
 import { exportItem } from "../ItemsTransfer";
@@ -288,7 +289,8 @@ export function RecipeCard({ r, brews = [], onBrew, onEdit, onEditGrinder, start
             {r.roastLevel && <div><dt>Roast</dt><dd>{r.roastLevel}</dd></div>}
             {(r.coffee || bag) && <div><dt>Coffee</dt><dd>{bag ? `${bag.name} (from Stash)` : r.coffee}</dd></div>}
             {r.waterName && <div data-testid="recipe-water"><dt>Water</dt><dd>{r.waterName}{r.waterId == null ? " (removed)" : ""}</dd></div>}
-            {r.filters && <div data-testid="recipe-filter"><dt>Filter</dt><dd>{filtersWords(r.filters)}</dd></div>}
+            {stackOf(r.filters) ? <div className="rows-stack" data-testid="recipe-filter"><dt>Filters</dt><dd><FilterStackView filters={r.filters!} /></dd></div>
+              : r.filters && <div data-testid="recipe-filter"><dt>Filter</dt><dd>{filtersWords(r.filters)}</dd></div>}
           </dl>}
           {!ground && <GrinderSwitcher recipe={r} value={grinderId} onChange={setGrinderId} idPrefix={`rc${r.id}`} onEditGrinder={onEditGrinder} />}
           {r.steps.length > 0 && <section className="stack tight">

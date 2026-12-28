@@ -9,7 +9,7 @@ import { Photo, BrewPhotos } from "./BrewPhotos";
 // are changed in Details & rating (the Rate button), the brew itself in Edit; nothing here can be left unsaved.
 import { useMemo } from "react";
 import { api, type Brew } from "../api";
-import { FilterStackView } from "./FilterStack";
+import { FilterStackView, stackOf } from "./FilterStack";
 import { basketAt } from "../../shared/aidenwater";
 import { useData, useVocab, Stars, Menu, fmtDate, fmtTime, fmtRating } from "../ui";
 import { METHOD_LABELS } from "../../shared/grind";
@@ -181,8 +181,7 @@ function BrewGear({ b }: { b: Brew }) {
   // On an Aiden the method is which basket it went in, so that's what it says.
   const at = basketAt(b.waterG, basketOf(b.waterG, b.method), settings.aidenWater);
   const basket = brewer?.profiles === AIDEN_PROFILES && b.method !== "coldbrew" ? `${BASKETS[at]} basket` : null;
-  // More than one, or one on top: drawn as they sat.
-  const stacked = b.filters?.some((f) => f.place) && (b.filters.some((f) => f.place === "top") || b.filters.reduce((n, f) => n + f.n, 0) > 1) ? b.filters : null;
+  const stacked = stackOf(b.filters);
   const rows: [string, string | null, string | null][] = [
     ["Brewer", b.brewerName, basket ?? (b.method && b.method !== usual ? METHOD_LABELS[b.method] : null)],
     ["Recipe", b.recipeName, null],
