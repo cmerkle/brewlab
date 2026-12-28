@@ -114,7 +114,7 @@
     { "id": "bitterness", "label": "Bitterness", "low": "None", "high": "Very bitter", "kind": "flavour", "retired": true }
   ],
   "filtersAbout": "How the coffee filter field behaves per method: filterPlaceMethods ask whether it sits under or over the coffee, filterNoMethods are brewed without one, and filterBuiltInMethods usually have the brewer's own filter, so the field waits behind Add a filter.",
-  "filterPlaceMethods": ["espresso", "rapid"],
+  "filterPlaceMethods": ["espresso", "rapid", "aeropress"],
   "filterNoMethods": ["turkish"],
   "filterBuiltInMethods": ["espresso", "moka", "immersion", "coldbrew"],
   "drinksAbout": "What an espresso or moka brew was made into (asked for the drinkMethods only). A milk drink's milkG is a typical amount in grams, shown as a hint and never filled in for you. Aliases are matched when a drink is saved; anything else is kept as typed.",

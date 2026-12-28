@@ -25,7 +25,7 @@
   Kalita, Origami, Chemex, AeroPress, Melitta, Fellow, Sibarist and more, each with its product page), which starts with what fits your brewers, or add
   your own. Filters follow the household's Gear sharing and are in exports and restores.
 - **Recipes and brews say which filter.** Pick one, a stack of up to three, or No filter in the recipe editor, Brew setup and the log. Brew setup starts with the
-  recipe's, else the one you used last on that brewer. For espresso you can say whether it's under the coffee or on top.
+  recipe's, else the one you used last on that brewer. For espresso, AeroPress and the OXO Rapid Brewer you can say whether it's under the coffee or on top.
 - The coffee page compares cups made with the same filter, and says when the filter changed between two cups. Advice never puts another paper's effect down to the grind.
 - Recipes and the Brew Log can be filtered by coffee filter, and it travels in Brewlab JSON and CoffeeJSON files.
 - **Know how many filters are left.** Turn on *Count what's left* in a filter's editor and enter how many you have: every brew takes off as many as it used, and editing or deleting a brew keeps the number right.
