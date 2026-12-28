@@ -7,11 +7,10 @@ import { LibraryRecipes, brewerOffer, type BrewerOffer } from "../Setup";
 import { useEffect, useRef, useState } from "react";
 import { CATEGORY_LABELS, GearLibraryBrowser, type LibGear, type GearTab } from "../GearLibrary";
 import { api, type Gear as GearT, type RangeInfo } from "../api";
-import { useDemo, AutoTextarea, Switch, useTabRow, ListFields, copyText, useData, ListTextInput, useUsedValues, asSuggestions, Field, FullScreen, ErrorBox, NumInput, fireAction, useAction, getPref, setPref, Info, Menu, useInfo, useDiscardGuard } from "../ui";
+import { AutoTextarea, Switch, useTabRow, ListFields, copyText, useData, ListTextInput, useUsedValues, asSuggestions, Field, FullScreen, ErrorBox, NumInput, fireAction, useAction, getPref, setPref, Info, Menu, useInfo, useDiscardGuard } from "../ui";
 import { FiltersTab, FitFields, useFilterCatalog } from "./Filters";
 import { GearCard } from "./GearCard";
-import { Photo } from "./BrewPhotos";
-import { ImagePicker } from "./ImagePicker";
+import { GearPhotoField } from "./GearPhoto";
 import type { FilterFit } from "../../shared/coffeefilter";
 import { settingCount, tooFewSettings, METHODS, METHOD_LABELS, CATEGORY_METHOD, AUTOMATIC_KINDS, validateRanges, type Method, type GrindRanges } from "../../shared/grind";
 import { estimateRanges, estimateNoteFor, type EstimateRules } from "../../shared/estimate";
@@ -183,7 +182,6 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
   // Grinders and brewers are separate (owner, 2026-12-27): one never becomes the other (the server refuses it too). Asked only
   // for something that is neither: an old "Other", or an assistant draft that doesn't say.
   const [askType] = useState(f.type === "other" || src?.type === "other" || (!item && !template && draft != null && !draft.type));
-  const demo = useDemo();
   const [uploading, setUploading] = useState(false);
   const [spans, setSpans] = useState<Partial<Record<Method, number>>>(() => resume?.spans ?? ({ ...base?.adjustmentSpans }));
   // Brew methods this grinder can do (unticked = can't; its range is dropped on save).
@@ -381,16 +379,7 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
         {blade && <p className="hint" data-testid="ge-blade">It has no dial, so your recipes and brews get a grind size and, if you time it, a grind time.</p>}
         <Field label="Brand" htmlFor="ge-brand"><ListTextInput single id="ge-brand" value={f.brand} suggestions={asSuggestions(used?.brands)} onChange={(v) => set("brand", v)} /></Field>
         </div>
-        {f.photo ? (
-          <div className="photo-row" data-testid="ge-photo-row">
-            <Photo className="bag-photo" src={f.photo} alt={`Photo of ${f.name || "this gear"}`} />
-            <button type="button" className="link danger" onClick={() => set("photo", null)}>Remove photo</button>
-          </div>
-        ) : !demo && <ImagePicker id="ge-photo" label="Photo" disabled={saving || uploading} onProcessing={setUploading} onImage={async (file) => {
-          const form = new FormData();
-          form.append("photo", file);
-          set("photo", (await api.post<{ photo: string }>("/api/gear-photos", form)).photo);
-        }} />}
+        <GearPhotoField id="ge-photo" name={f.name || "this gear"} photo={f.photo} onChange={(p) => set("photo", p)} disabled={saving || uploading} onProcessing={setUploading} />
         {dial && (
           <>
             <div className="group">

@@ -65,7 +65,7 @@ function uploadsUsedBy(db: Database.Database): string[] {
   const rel = (v: unknown) => { if (typeof v === "string" && v.startsWith("/uploads/")) out.push(v.slice("/uploads/".length)); };
   const each = (sql: string, f: (row: any) => void) => { try { for (const row of db.prepare(sql).all()) f(row); } catch { /* an older snapshot without that column */ } };
   each("SELECT photo FROM inventory_items WHERE photo IS NOT NULL", (r) => rel(r.photo));
-  each("SELECT photo FROM gear_items WHERE photo IS NOT NULL", (r) => rel(r.photo));
+  each("SELECT photo FROM gear_items WHERE photo IS NOT NULL UNION SELECT photo FROM coffee_filters WHERE photo IS NOT NULL", (r) => rel(r.photo));
   each("SELECT avatar FROM users WHERE avatar IS NOT NULL", (r) => rel(r.avatar));
   each("SELECT photos FROM brews WHERE photos IS NOT NULL AND photos <> '[]'", (r) => {
     try { const list = JSON.parse(r.photos); if (Array.isArray(list)) list.forEach(rel); } catch { /* not JSON */ }

@@ -1,4 +1,4 @@
-// A photo on a grinder or brewer: added in its editor, small on its card, large on a tap, removed again. Run on a disposable install with demo data.
+// A photo on a grinder, brewer or filter: added in its editor, small on its card, large on a tap, removed again. Run on a disposable install with demo data.
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 const base = process.env.BASE, shots = process.env.SHOTS;
@@ -38,6 +38,18 @@ try {
   await page.getByRole("button", { name: "Save", exact: true }).click(); await page.getByRole("dialog").waitFor({ state: "detached" });
   await page.locator(".gear-thumb").first().waitFor({ state: "detached" });
   ok((await gear()).find((x) => x.id === g.id).photo === null, "Remove photo takes it off");
+  // Filters: the same field and picture.
+  const f = await (await page.request.post("/api/filters", { data: { name: "Test Papers", material: "paper" }, headers: { origin: base } })).json();
+  await (await page.request.post("/api/filters", { data: { name: "Test Cloth", material: "cloth" }, headers: { origin: base } })).json();
+  await page.goto("/#/brew/gear/filters"); await page.reload(); const fc = page.getByTestId(`filter-${f.id}`); await fc.getByRole("button", { name: "Edit" }).click();
+  await page.locator("#fe-photo-choose").setInputFiles({ name: "papers.png", mimeType: "image/png", buffer: png }); await page.getByTestId("fe-photo-row").waitFor(); await page.waitForTimeout(300); await shot("filter-editor");
+  await page.getByRole("button", { name: "Save", exact: true }).click(); await page.getByRole("dialog").waitFor({ state: "detached" });
+  await fc.locator("img.gear-thumb").waitFor(); await fc.getByTestId("gear-toggle").click(); await fc.getByTestId("gear-photo").waitFor(); await page.waitForTimeout(300); await shot("filter-cards");
+  ok(await page.locator(".gear-thumb.none").count() > 0, "a filter's photo shows on its card, the others get a tile");
+  await fc.getByTestId("gear-photo").click(); await page.getByTestId("gear-photo-large").waitFor(); await page.getByRole("button", { name: "Back", exact: true }).click(); await page.getByTestId("gear-photo-large").waitFor({ state: "detached" });
+  await fc.getByRole("button", { name: "Edit" }).click(); await page.locator("#fe-notes").fill("With a photo"); await page.getByRole("button", { name: "Save", exact: true }).click(); await page.getByRole("dialog").waitFor({ state: "detached" });
+  const saved = (await (await page.request.get("/api/filters")).json()).find((x) => x.id === f.id);
+  ok(saved.photo && saved.notes === "With a photo", "editing the filter keeps it");
   assert.deepEqual(errors, []);
   console.log("gear-photo OK");
 } finally { await browser.close(); }

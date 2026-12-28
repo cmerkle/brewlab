@@ -239,9 +239,10 @@ export function inventoryRow(db: DB, r0: any, uid?: number) {
 export function mayUsePhoto(db: DB, uid: number, photo: string): boolean {
   const m = /^\/uploads\/([^/\\]+)$/.exec(photo);
   if (!m || m[1] === "." || m[1] === "..") return false;
-  if (GEAR_PHOTO_PATH.test(photo)) { // the same rule for a piece of gear and its photo
-    const gear = db.prepare("SELECT id FROM gear_items WHERE photo=?").all(photo) as { id: string }[];
-    return gear.length ? gear.some((g) => visibleRow(db, uid, "gear", g.id)) : m[1].startsWith(`gear-u${uid}-`);
+  if (GEAR_PHOTO_PATH.test(photo)) { // the same rule for a piece of gear or a filter and its photo
+    const on = [["gear", "gear_items"], ["filters", "coffee_filters"]] as const;
+    const uses = on.flatMap(([area, table]) => (db.prepare(`SELECT id FROM ${table} WHERE photo=?`).all(photo) as { id: string | number }[]).map((x) => ({ area, id: x.id })));
+    return uses.length ? uses.some((x) => visibleRow(db, uid, x.area, x.id)) : m[1].startsWith(`gear-u${uid}-`);
   }
   const bags = db.prepare("SELECT id FROM inventory_items WHERE photo=?").all(photo) as { id: number }[];
   if (bags.length) return bags.some((b) => visibleRow(db, uid, "stash", b.id));
@@ -262,7 +263,7 @@ function mayAttachBrewPhotos(uid: number, photos: string[] | undefined, existing
     (BREW_PHOTO_PATH.test(p) && p.startsWith(`/uploads/brew-u${uid}-`) && fs.existsSync(path.join(UPLOAD_DIR, path.basename(p)))));
 }
 
-const photoRefused = "That photo can't be used here: attach a photo you uploaded, or one on something you can see.";
+export const photoRefused = "That photo can't be used here: attach a photo you uploaded, or one on something you can see.";
 
 /**
  * Brewing from an unopened bag opens it: its opened date becomes the brew's day (not before the roast
@@ -277,9 +278,9 @@ export function openOnBrew(db: DB, bagId: number | null | undefined, brewedAt: s
   db.prepare("UPDATE inventory_items SET openedDate=?, status='open', updatedAt=? WHERE id=?").run(day, nowIso(), bagId);
 }
 
-/** Delete an uploaded photo file unless another bag or piece of gear still references it. */
+/** Delete an uploaded photo file unless another bag, piece of gear or filter still references it. */
 export function removeUpload(db: DB, photo: string) {
-  const still = db.prepare("SELECT 1 FROM inventory_items WHERE photo=? UNION ALL SELECT 1 FROM gear_items WHERE photo=?").get(photo, photo);
+  const still = db.prepare("SELECT 1 FROM inventory_items WHERE photo=? UNION ALL SELECT 1 FROM gear_items WHERE photo=? UNION ALL SELECT 1 FROM coffee_filters WHERE photo=?").get(photo, photo, photo);
   if (still) return;
   const file = path.join(UPLOAD_DIR, path.basename(photo));
   fs.rm(file, { force: true }, () => {});
@@ -288,7 +289,7 @@ export function removeUpload(db: DB, photo: string) {
 /** Remove orphaned bag, gear and brew photos older than a day. */
 export function sweepUploads(db: DB, maxAgeMs = 24 * 3600 * 1000) {
   if (!fs.existsSync(UPLOAD_DIR)) return 0;
-  const used = new Set((db.prepare("SELECT photo FROM inventory_items WHERE photo IS NOT NULL UNION SELECT photo FROM gear_items WHERE photo IS NOT NULL").all() as { photo: string }[]).map((r) => path.basename(r.photo)));
+  const used = new Set((db.prepare("SELECT photo FROM inventory_items WHERE photo IS NOT NULL UNION SELECT photo FROM gear_items WHERE photo IS NOT NULL UNION SELECT photo FROM coffee_filters WHERE photo IS NOT NULL").all() as { photo: string }[]).map((r) => path.basename(r.photo)));
   for (const row of db.prepare("SELECT photos FROM brews WHERE photos <> '[]'").all() as { photos: string }[])
     for (const photo of brewPhotos(row.photos)) used.add(path.basename(photo));
   let n = 0;

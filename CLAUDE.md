@@ -791,7 +791,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   bag photos per `visibleRow`, unreferenced photos only for their uploader (`bag-u<uid>-<random>`).
   Attaching a photo to a bag (create/edit) uses the same rule (`mayUsePhoto`), so a known photo URL
   can't be "borrowed" onto your own bag to open it.
-  A grinder or brewer has one photo (`gear_items.photo`, `POST /api/gear-photos` → `gear-u<uid>-<random>`, `GEAR_PHOTO_PATH`) under the same rule with the gear's visibility;
+  A grinder, brewer or coffee filter has one photo (`gear_items.photo`, `coffee_filters.photo`; `GearPhotoField`, shown by `FoldCard`; `POST /api/gear-photos` → `gear-u<uid>-<random>`, `GEAR_PHOTO_PATH`) under the same rule with the item's visibility;
   a PUT without `photo` keeps it, null removes it, and its file goes when replaced, removed or deleted. Not in items files, library entries or prompts. `tests/e2e/gear-photo.mjs`.
   Brew photos are uploaded to `POST /api/brew-photos` under uploader-owned filenames. Only the brewer
   can attach them. Attached photos follow log access (brewer, drinkers and, with Insights sharing,

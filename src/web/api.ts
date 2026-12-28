@@ -51,6 +51,8 @@ export interface CoffeeFilter {
   packSize: number | null; notes: string | null; source: string | null; catalogId: string | null; catalogSize: string | null;
   /** How many are left, worked out from the brews since they were counted; null = not counted. */
   left?: number | null;
+  /** /uploads/gear-u<uid>-… */
+  photo?: string | null;
 }
 export interface LibraryFilter {
   id: string; name: string; brand: string; material: FilterMaterial; color?: FilterColor; details?: string; source: string;
