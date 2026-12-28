@@ -486,7 +486,7 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
             </Field>
             </div>
             <div className="group"><div className="cols cols-3">
-              <Field label="Step" htmlFor="ge-step" info="One click or mark on the dial. The − and + by a grind setting move by it, and what you type goes to the nearest one. For thirds, type 0.33."><NumInput id="ge-step" value={f.step} onChange={(n) => set("step", n)} decimals={3} fractions /></Field>
+              <Field label="Step" htmlFor="ge-step" info="One click or mark on the dial. The − and + by a grind setting move by it, and what you type goes to the nearest one. Thirds and sixths can be typed as 0.33 and 0.17."><NumInput id="ge-step" value={f.step} onChange={(n) => set("step", n)} decimals={3} fractions /></Field>
               <Field label="Physical min" htmlFor="ge-min"><NumInput id="ge-min" value={f.min} onChange={(n) => set("min", n)} decimals={2} /></Field>
               <Field label="Physical max" htmlFor="ge-max"><NumInput id="ge-max" value={f.max} onChange={(n) => set("max", n)} decimals={2} /></Field>
             </div>

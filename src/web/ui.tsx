@@ -3,7 +3,7 @@ import { DEFAULT_CURRENCY, currencyCode, currencyDecimals, fmtMoney, priceFromWo
 import { DEFAULT_BREW_NEXT, type BrewNextSettings } from "../shared/brewnext";
 import { DEFAULT_AIDEN_WATER, type AidenWater } from "../shared/aidenwater";
 import { DEFAULT_GEAR_CARE, type CareItem, type CareTask, type GearCareSettings } from "../shared/care";
-import { contactAssumed, DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE, type DoseNudge, type RoastNudge } from "../shared/grind";
+import { fractionOf, contactAssumed, DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE, type DoseNudge, type RoastNudge } from "../shared/grind";
 import { useMe } from "./Auth";
 import React, { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
@@ -530,7 +530,7 @@ export function NumInput(props: {
   "aria-label"?: string;
   "aria-describedby"?: string;
   className?: string;
-  /** Also accept fractions like "1/3" (kept exact), and show such values that way. A phone's number pad has no "/": 0.33 is a third too. */
+  /** Also accept fractions like "1/3" (kept exact), and show such values that way. A phone's number pad has no "/": a rounded one counts too (0.33, 0.17: `fractionOf`). */
   fractions?: boolean;
   /** Shown but not typed in (the ratio card's locked field). */
   readOnly?: boolean;
@@ -575,7 +575,7 @@ export function NumInput(props: {
         } else if (t.trim() === "" || t === "." || t === "-") onChange(null);
         else {
           const n = parseFloat(t);
-          if (!Number.isNaN(n)) onChange(props.fractions && /^0?\.33+$/.test(t) ? 1 / 3 : props.fractions && /^0?\.6*(66|67)$/.test(t) ? 2 / 3 : n);
+          if (!Number.isNaN(n)) onChange((props.fractions && fractionOf(t)) || n);
         }
       }}
     />

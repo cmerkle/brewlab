@@ -159,6 +159,18 @@ export function stepParts(step: number | null | undefined): number | null {
   const n = Math.round(1 / step);
   return Math.abs(1 / n - step) < 1e-6 ? n : null;
 }
+/** A fraction typed as a decimal, which is all a phone's number pad has: "0.33" → 1/3, "0.17" or "0.166" → 1/6. Two digits or more (three for
+    twelfths), rounded or cut off. Null for anything else: halves, quarters, fifths, eighths and tenths are exact as they are. */
+export function fractionOf(text: string): number | null {
+  const digits = /^0?\.(\d{2,})$/.exec(text.trim())?.[1];
+  if (!digits) return null;
+  const f = 10 ** digits.length, typed = Number(digits);
+  for (const [k, n] of [[1, 3], [2, 3], [1, 6], [5, 6], [1, 7], [1, 9], [1, 12]]) {
+    if (n === 12 && digits.length < 3) continue;
+    if (typed === Math.round((k / n) * f) || typed === Math.floor((k / n) * f)) return k / n;
+  }
+  return null;
+}
 /** The old way of writing a dial in thirds: 5.1 = 5⅓, 5.2 = 5⅔. Anything else is a plain number. */
 export function fromThirds(n: number): number {
   const whole = Math.floor(n + 1e-9), tenth = (n - whole) * 10;

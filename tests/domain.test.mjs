@@ -462,3 +462,17 @@ test("assistant answers drop Markdown and inline citations", async () => {
   assert.equal(plainText("## Notes\n* peach\n* `fig`"), "Notes\n- peach\n- fig");
   assert.equal(plainText("Ratio 1:16, then 3:00 total."), "Ratio 1:16, then 3:00 total.", "ordinary text is untouched");
 });
+
+test("a fraction typed as a decimal (a phone's number pad has no slash) is the exact one", async () => {
+  const { fractionOf, snapDial, stepDial, fmtGrindNumber } = await import("../dist/shared/grind.js");
+  for (const [n, ...texts] of [[1 / 3, "0.33", ".333", "0.3333"], [2 / 3, "0.66", "0.67", "0.667"], [1 / 6, "0.16", "0.17", "0.167"], [5 / 6, "0.83", "0.833"], [1 / 7, "0.14", "0.143"], [1 / 9, "0.11", "0.111"], [1 / 12, "0.083"]])
+    for (const t of texts) assert.equal(fractionOf(t), n, t);
+  for (const t of ["", "0.", "0.3", "0.1", "0.2", "0.25", "0.5", "0.125", "0.05", "0.08", "0.01", "0.34", "1", "1.33", "5"]) assert.equal(fractionOf(t), null, t);
+  const dial = { units: "", grindRanges: { step: 1 / 6, min: 0, max: 10, methods: {} } };
+  let v = 5; const seen = [];
+  for (let i = 0; i < 6; i++) { v = stepDial(dial, v, 1); seen.push(fmtGrindNumber(v, dial)); }
+  assert.deepEqual(seen, ["5⅙", "5⅓", "5½", "5⅔", "5⅚", "6"]);
+  assert.equal(snapDial(dial, 5.2), 31 / 6);
+  const twelfths = { units: "", grindRanges: { step: 1 / 12, min: 0, max: 10, methods: {} } };
+  assert.match(fmtGrindNumber(stepDial(twelfths, 5, 1), twelfths), /1\/12/);
+});
