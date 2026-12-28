@@ -388,7 +388,7 @@ try {
   await page.reload();
   await page.selectOption("#aw-units", "cups");
   await page.locator("#aw-cup").waitFor();
-  ok(await page.inputValue("#aw-list") === "1–3 by 0.5" && await page.inputValue("#aw-list-batch") === "3–10 by 0.5", "cups in halves: up to 3 for single serve, from 3 for a batch");
+  ok(await page.inputValue("#aw-list") === "1–3 by 0.5" && await page.inputValue("#aw-list-batch") === "3.5–10 by 0.5", "cups in halves: up to 3 for single serve, from 3½ for a batch");
   await page.fill("#aw-list", "nonsense");
   await page.locator("#aw-list").blur();
   await page.getByText("Write each range like").waitFor();
