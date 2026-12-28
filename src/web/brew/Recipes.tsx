@@ -22,7 +22,7 @@ import { drinkOrEspresso } from "../../shared/drinks";
 import { reopenFor, useKeepForReload, type Reopen } from "../reopen";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, type Brew, type Recipe } from "../api";
-import { useData, useDemo, NumInput, WaterInput, Field, FullScreen, ErrorBox, getPref, setPref, useAction, SearchInput, Glyph, useTemp, TempInput, useVocab, confirmDiscard, fmtRating, relativeDayLabel, fmtTime, Menu, AutoTextarea, TimeInput } from "../ui";
+import { useData, useDemo, useOneOpen, NumInput, WaterInput, Field, FullScreen, ErrorBox, getPref, setPref, useAction, SearchInput, Glyph, useTemp, TempInput, useVocab, confirmDiscard, fmtRating, relativeDayLabel, fmtTime, Menu, AutoTextarea, TimeInput } from "../ui";
 import { GrinderSwitcher, grindFor, grindLabel, methodOf, useGrinders } from "../grindui";
 import { ScaleDialog, planFromRecipe, type BrewPlan } from "./ScaleDialog";
 import { fmtG, fmtRatio, ratioOf, RATIO_TOGGLES, scaleSteps, scaleStepTimes, timeFactor, hasTimeText, hasUnscaledQuantities, incompleteWaterTarget, noWaterTargets, validateBrewPlan, type Step } from "../../shared/brew";
@@ -181,7 +181,7 @@ function NoRecipes({ onNew, onImport }: { onNew: () => void; onImport: () => voi
 }
 
 /** Compact row that expands on tap; Brew is always one tap away. */
-export function RecipeCard({ r, brews = [], onBrew, onEdit, onEditGrinder, startOpen = false }: { r: Recipe; brews?: Brew[]; onBrew: (p: BrewPlan) => void; onEdit?: () => void; onEditGrinder?: (id: string) => void; startOpen?: boolean }) {
+export function RecipeCard({ r, brews = [], onBrew, onEdit, onEditGrinder }: { r: Recipe; brews?: Brew[]; onBrew: (p: BrewPlan) => void; onEdit?: () => void; onEditGrinder?: (id: string) => void }) {
   const canAsk = useAssistantAvailable();
   const { reload, toast, bags, gear, act, settings } = useData();
   const { me } = useMe();
@@ -204,7 +204,7 @@ export function RecipeCard({ r, brews = [], onBrew, onEdit, onEditGrinder, start
     setGrinderIdRaw(id);
     setPref(prefKey, id);
   };
-  const [open, setOpen] = useState(startOpen);
+  const { ref, open, toggle } = useOneOpen();
   const [aiden, setAiden] = useState<"send" | "open" | null>(null);
   const aidenBrewers = useAidenBrewers();
   const canAiden = !theirs && takesAidenProfile(r, aidenBrewers) && !aidenCold(r.method);
@@ -255,9 +255,9 @@ export function RecipeCard({ r, brews = [], onBrew, onEdit, onEditGrinder, start
       await reload(["recipes"]);
     });
   return (
-    <article className={`card recipe ${open ? "open" : ""}`} data-testid={`recipe-${r.id}`}>
+    <article ref={ref} className={`card recipe ${open ? "open" : ""}`} data-testid={`recipe-${r.id}`}>
       <div className="row-head">
-        <button className="row-main" onClick={() => setOpen(!open)} aria-expanded={open} data-testid="recipe-toggle">
+        <button className="row-main" onClick={toggle} aria-expanded={open} data-testid="recipe-toggle">
           <span className="row-title">{r.name}</span>
           {canShare && r.shared && <span className="muted small">shared</span>}
         </button>

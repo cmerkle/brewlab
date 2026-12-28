@@ -81,6 +81,7 @@
 
 ### Look and feel, and everything else
 
+- Opening a recipe or a piece of gear closes the one that was open.
 - Fixed: editing a favorite recipe no longer takes it out of your favorites.
 - **Gear is in tabs: Grinders, Brewers and Filters.** The page opens on the tab you used last, and + adds the kind you're looking at. Its library lists only that kind, and the editor no longer asks whether it's a grinder or a brewer. With gear care on, a dot marks the tab with something due.
 - After saving a brew started from a Stash card, you're back on the Stash instead of on *Choose a recipe*.

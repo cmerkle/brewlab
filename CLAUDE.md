@@ -819,7 +819,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   `data-dialog-exempt`), and closing restores focus to the opener. `Menu` ("⋯") is an ARIA menu with
   arrow keys; the account menu is a disclosure (plain buttons). `tests/e2e/keyboard.mjs` covers it. Never render a fixed overlay inside `<main>` without a portal; the layout audit
   enforces "dialog directly under body".
-- **Fold cards and Settings pages** (owner's choices 2026-12-26): Gear cards are `GearCard` (`.fold-card`): name and one line, the rest on a tap; care that's due always
+- **Fold cards and Settings pages** (owner's choices 2026-12-26): Cards that open in a list (recipes, gear, filters) use `useOneOpen` (ui.tsx): one open at a time, the tapped card keeping its place on screen (owner's choice 2026-12-27). Gear cards are `GearCard` (`.fold-card`): name and one line, the rest on a tap; care that's due always
   shows. Settings → Brewing is a list whose groups open their own page (`BREWING_GROUPS`, `#/more/settings/brewing-<id>`, ‹ Settings): a new brewing setting goes in a group, not on the list.
   Bag photos are 64px on Stash cards; once one bag has a photo, those without get a plain tile. Dialing in's best cup sits on the card itself (no panel inside a card
   except Next cup). Insights keeps a full chart even for a single value (owner: symmetry).

@@ -48,6 +48,32 @@ try {
     }
     ok(closed.length === 1, `${n} recipes keep their width when opened (${closed[0]}px of ${width})`);
   }
+  // One card open at a time; the one tapped stays put when a tall one above it closes.
+  for (const [hash, id, list] of [["brew/recipes", "recipe-toggle", ".recipe-rows"], ["brew/gear/brewers", "gear-toggle", ".gear-cards"]]) {
+    for (const width of [390, 930]) {
+      await page.setViewportSize({ width, height: 700 });
+      await page.goto("/#/more"); await page.goto(`/#/${hash}`);
+      const toggles = page.getByTestId(id), opened = page.locator(`${list} > .card.open`);
+      await toggles.first().waitFor();
+      const n = await toggles.count(), last = toggles.nth(n - 1);
+      await toggles.nth(n - 2).click();
+      await last.evaluate((b) => b.scrollIntoView({ block: "center" }));
+      await page.waitForTimeout(150);
+      const top = () => last.evaluate((b) => b.closest(".card").getBoundingClientRect().top);
+      const scroll = () => page.evaluate(() => document.querySelector("main").scrollTop);
+      const before = await top(), room = await scroll();
+      const tall = await opened.evaluate((c) => c.getBoundingClientRect().height);
+      await last.click(); await page.waitForTimeout(150);
+      const after = await top();
+      assert.equal(await opened.count(), 1);
+      assert.equal(await last.getAttribute("aria-expanded"), "true");
+      console.log(`  ${hash} ${width}: ${Math.round(before)} -> ${Math.round(after)}, scroll ${Math.round(room)} -> ${Math.round(await scroll())}, closed card was ${Math.round(tall)}`);
+      assert.ok(Math.abs(after - before) <= 1 || await scroll() === 0, "the tapped card stays where it was");
+      await last.click();
+      assert.equal(await opened.count(), 0, "a tap on the open one closes it");
+    }
+  }
+  ok(true, "one card open at a time, and the tapped one keeps its place");
   await page.setViewportSize({ width: 930, height: 700 });
 
   await page.goto("/#/brew/insights/setup");

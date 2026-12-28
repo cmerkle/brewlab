@@ -217,7 +217,8 @@ const PAGES = [
   { name: "More", hash: "more" },
   { name: "Settings", hash: "more/settings" },
   ...["units", "adjust", "timer", "advice", "stash", "caffeine", "care"].map((g) => ({ name: `Settings · Brewing ${g}`, hash: `more/settings/brewing-${g}` })),
-  { name: "Gear open", hash: "brew/gear", act: async (p) => { for (const b of await p.getByTestId("gear-toggle").all()) await b.click(); } },
+  // One card is open at a time: the first, the middle one and the last.
+  ...[0, 0.5, 1].map((at) => ({ name: `Gear open (${["first", "middle", "last"][at * 2]})`, hash: "brew/gear", act: async (p) => { const l = await p.getByTestId("gear-toggle").all(); await l[Math.round(at * (l.length - 1))].click(); } })),
   { name: "Settings · Discover & AI", hash: "more/settings/discover" },
   { name: "Settings · Notifications", hash: "more/settings/notifications", act: async (p) => p.getByTestId("notify-email").waitFor() },
   { name: "Settings · Household", hash: "more/settings/household" },

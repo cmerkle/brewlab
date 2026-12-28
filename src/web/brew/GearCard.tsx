@@ -1,8 +1,7 @@
-import { useState } from "react";
 import { METHOD_LABELS } from "../../shared/grind";
 import { isBlade } from "../../shared/blade";
 import type { Gear } from "../api";
-import { Menu, useData } from "../ui";
+import { Menu, useData, useOneOpen } from "../ui";
 import { exportItem } from "../ItemsTransfer";
 import { GearCareLines } from "./GearCare";
 import { useFilterCatalog } from "./Filters";
@@ -14,12 +13,12 @@ import { useFilterCatalog } from "./Filters";
 export function FoldCard({ name, summary, testId, onEdit, menu, always, children }: {
   name: string; summary: string; testId: string; onEdit: () => void; menu?: React.ReactNode; always?: (open: boolean) => React.ReactNode; children: React.ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
+  const { ref, open, toggle } = useOneOpen();
   return (
-    <article className={`card fold-card${open ? " open" : ""}`} data-testid={testId}>
+    <article ref={ref} className={`card fold-card${open ? " open" : ""}`} data-testid={testId}>
       <header>
         <div className="fold-title">
-          <h3><button type="button" className="fold-toggle" aria-expanded={open} onClick={() => setOpen(!open)} data-testid="gear-toggle">{name}</button></h3>
+          <h3><button type="button" className="fold-toggle" aria-expanded={open} onClick={toggle} data-testid="gear-toggle">{name}</button></h3>
           {summary && <p className="small muted">{summary}</p>}
         </div>
         <button type="button" className="small-btn" onClick={onEdit}>Edit</button>

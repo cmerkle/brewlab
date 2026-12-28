@@ -6,7 +6,7 @@ import { DEFAULT_GEAR_CARE, type CareItem, type CareTask, type GearCareSettings 
 import { contactAssumed, DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE, type DoseNudge, type RoastNudge } from "../shared/grind";
 import { useMe } from "./Auth";
 import React, { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import type { RestOverrides, RoastLevelDef } from "../shared/stash";
 import { emptyPrefs, type Prefs } from "../shared/prefs";
 import { DEFAULT_BREW_ADVICE, type BrewAdviceSettings } from "../shared/suggest";
@@ -1458,4 +1458,25 @@ export function ContactAssumedNote({ grinder }: { grinder: { name: string; grind
     Grind moves assume {grinder.name}'s burrs touch at 0. If they touch at another setting, set <em>Burrs touch at</em> in{" "}
     <a href="#/brew/gear">Gear</a> → {grinder.name} → Edit so the moves are sized right.
   </p>;
+}
+
+let closeOpenCard: (() => void) | null = null;
+/**
+ * Cards that open in a list (recipes, gear, filters): one at a time (owner's choice 2026-12-27). Opening one closes the other, and the
+ * card tapped stays where it is on screen, also when the one that closed was above it.
+ */
+export function useOneOpen(): { ref: React.RefObject<HTMLElement>; open: boolean; toggle: () => void } {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLElement>(null);
+  const close = useCallback(() => setOpen(false), []);
+  useEffect(() => () => { if (closeOpenCard === close) closeOpenCard = null; }, [close]);
+  const toggle = () => {
+    if (open) { closeOpenCard = null; setOpen(false); return; }
+    const top = () => ref.current?.getBoundingClientRect().top ?? 0, before = top();
+    flushSync(() => { closeOpenCard?.(); setOpen(true); });
+    closeOpenCard = close;
+    const moved = top() - before, main = document.querySelector("main");
+    if (Math.abs(moved) >= 1) (main && main.scrollHeight > main.clientHeight && getComputedStyle(main).overflowY !== "visible" ? main : window).scrollBy(0, moved);
+  };
+  return { ref, open, toggle };
 }
