@@ -19,7 +19,6 @@
 - The recipe library has two recipes for the Aiden.
 - Gear editor: brewers have a *Brew profiles* field (None / Fellow Aiden); the library's Fellow Aiden has it set.
 
-- Discover → Your taste: on a wide screen, Preferred, Rather avoid and Do not include are rows, so a long list of tags takes far less room.
 ### Coffee filters
 
 - **Coffee filters.** Gear → Filters keeps the papers, cloths, metal filters and puck screens you brew with. Add them from a library of 45, with papers and puck screens for 40 to 58 mm espresso baskets and cloths for siphons (Hario, CAFEC,
@@ -132,6 +131,7 @@
 - After the page reloaded with a dialog open (a phone folding, say), the browser's Back did nothing the first time. It now goes back at once.
 - Gear editor: a brewer's sizes and baskets, and a grinder's versions, each have their own box, with × to remove and a button to add another, instead of one box with commas. A Fellow Aiden says it brews by itself with its own screen.
 - Insights → Setup: *Drinks* counts filter coffee, cold brew, moka and Turkish coffee next to the espresso drinks, once you've made two kinds. An espresso with no drink set counts as an Espresso, here and in the filters.
+- Discover → Your taste: on a wide screen, Preferred, Rather avoid and Do not include are rows, so a long list of tags takes far less room.
 - Insights: long names in a donut's list wrap instead of being cut off.
 - Donuts sit in the middle of their cards, and Gear and Recipes cards side by side are the same height.
 
