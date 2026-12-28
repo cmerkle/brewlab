@@ -18,6 +18,22 @@ test("every preset keeps text and muted text readable on its backgrounds", () =>
   }
 });
 
+test("what opens over a page stands out from the cards in the dark, and its text is readable", () => {
+  const css = readFileSync(new URL("../src/web/styles.css", import.meta.url), "utf8");
+  const dark = css.slice(css.indexOf(':root[data-theme="dark"] {'));
+  const share = (name) => Number(dark.match(new RegExp(`${name}: color-mix\\(in srgb, var\\(--text\\) (\\d+)%, var\\(--surface\\)\\)`))[1]) / 100;
+  const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const mix = (a, b, t) => "#" + rgb(a).map((x, i) => Math.round(x * t + rgb(b)[i] * (1 - t)).toString(16).padStart(2, "0")).join("");
+  const danger = dark.match(/--danger: (#[0-9a-f]{6})/)[1];
+  for (const p of THEME_PRESETS) {
+    const s = p.dark, pop = mix(s.text, s.surface, share("--pop")), line = mix(s.text, s.surface, share("--pop-line"));
+    assert.ok(contrast(pop, s.surface) >= 1.3, `${p.id}: the menu on a card ${contrast(pop, s.surface).toFixed(2)}`);
+    assert.ok(contrast(line, s.surface) >= 1.8, `${p.id}: its outline on a card ${contrast(line, s.surface).toFixed(2)}`);
+    for (const [name, c] of [["text", s.text], ["muted", s.muted], ["danger", mix(danger, s.text, 0.88)]])
+      assert.ok(contrast(c, pop) >= 4.5, `${p.id}: ${name} on the menu ${contrast(c, pop).toFixed(2)}`);
+  }
+});
+
 test("accents are adjusted until buttons, marks and charts are readable", () => {
   const picks = [...ACCENT_SWATCHES.map((s) => s.hex), "#ffff00", "#ffffff", "#000000", "#00ff00", "#123456"];
   for (const p of THEME_PRESETS) for (const accent of picks) for (const mode of ["light", "dark"]) {

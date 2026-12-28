@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.26.2
+
+- Menus (⋯ and +), suggestion lists and the column picker are lighter than the page in dark mode and have an outline, so they're easier to see (#10).
+
 ## 0.26.1
 
 - The flavour radar is back on a brew's page, next to the scales.

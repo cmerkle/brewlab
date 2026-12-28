@@ -665,7 +665,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   Type and cards (owner-approved card design, 2026-12-18): one type scale as `--fs-*` variables (styles.css "Foundations"); small
   capitals only for metric-card labels and month/date group headings (section headings and quiet-row labels are sentence case);
   metric cards (`MetricCards`, cards.tsx) sit on a 12-track grid: each card's span per container width keeps rows even (a short row is shared) and a card alone in its row is a strip, label left and number right (owner's choice 2026-12-18; Insights' Overview = a hero group of three with Brews made leading, then six); card tiers plain (`--surface`) / raised (`--surface-2`, nested or selected) / featured (`--card-gradient`: page headers and metric
-  cards only), no shadows in dark mode. Selection uses the person's accent (segmented controls, tabs, switches, checkboxes, the
+  cards only), no shadows in dark mode. What opens over a page (`.menu-pop`, suggestions, the column picker) uses `--pop` with a `--pop-line` outline, lighter than any card (theme.test.mjs). Selection uses the person's accent (segmented controls, tabs, switches, checkboxes, the
   favourite star; `--sel` behind `--sel-text`, a stronger tint in light mode, contrast held by theme.test.mjs); static text stays neutral; ratings stay gold.
 - **Pre-ground coffee** (`src/shared/grindsize.ts`, `src/web/brew/GrindFields.tsx`; owner's choices 2026-12-25): bags have `preGround` + optional `grindSize`
   (seven sizes = CoffeeJSON's `grind.size`; labels, what each suits and `sizesFor` per method are cited data in `catalog/brew-vocab.json`). Brews
