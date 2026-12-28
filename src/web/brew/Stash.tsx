@@ -349,7 +349,7 @@ export function useBagActions(b: Bag, { canRecommend, onEdit, onDuplicate, page 
       { label: "Recipes", onClick: () => showOn("recipes") }, { label: "Brews", onClick: () => showOn("log") },
     ].map((x) => ({ ...x, part: 1 })),
     ...[
-      ...(page ? [] : [{ label: "Edit", onClick: onEdit }]),
+      { label: "Edit", onClick: onEdit, testId: page ? "coffee-edit" : undefined },
       { label: "Duplicate", onClick: onDuplicate },
       ...(!page && b.status !== "finished" ? [{ label: "Mark finished", onClick: () => setFinishing(true) }] : []),
       ...(b.status === "open" ? [{ label: "Mark unopened", onClick: markUnopened }] : []),
