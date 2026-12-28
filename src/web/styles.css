@@ -1319,10 +1319,9 @@ html:not(.tabbar) .shell > nav.tabs { max-width: 1100px; margin-left: auto; marg
 .assistant-speaker { color: var(--muted); font-size: var(--fs-small); font-weight: 600; }
 .assistant-bubble { max-width: min(88%, 640px); padding: 12px 16px; border-radius: var(--card-radius); background: var(--surface); overflow-wrap: anywhere; }
 .assistant-message.user .assistant-bubble { background: var(--fill-2); color: var(--text); }
-/* What a reply offers, under its bubble: a row each, with small buttons beside it (below it when they don't fit). */
-.assistant-offers { list-style: none; margin: 4px 0 0; padding: 0 14px; width: min(100%, 640px); background: var(--surface-2); border-radius: var(--card-radius); overflow-wrap: anywhere; }
-.assistant-offers > li { padding: 12px 0; }
-.assistant-offers > li + li { border-top: 1px solid var(--line); }
+/* What a reply offers, under its bubble: a card each, with small buttons beside the text (below it when they don't fit). */
+.assistant-offers { list-style: none; margin: 4px 0 0; padding: 0; width: min(100%, 640px); display: grid; gap: 10px; overflow-wrap: anywhere; }
+.assistant-offers > li:not(.assistant-offer-all) { padding: 14px 16px; background: var(--surface-2); border-radius: var(--card-radius); }
 .assistant-offer { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px 12px; }
 .assistant-offer-text { flex: 1 1 150px; min-width: 0; display: grid; gap: 2px; }
 .assistant-offer-buttons { display: flex; gap: 8px; }
