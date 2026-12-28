@@ -257,7 +257,7 @@ html:not(.tabbar) .nav { position: relative; flex: 1 1 auto; min-width: 0; justi
 .nav-ruler { position: absolute; top: 0; left: 0; height: 0; overflow: hidden; visibility: hidden; display: flex; gap: inherit; pointer-events: none; }
 html.tabbar .toasts, body:has(.fs-foot) .toasts { bottom: calc(76px + env(safe-area-inset-bottom)); }
 body:has(.setup-nav) .toasts { bottom: calc(112px + env(safe-area-inset-bottom)); } /* above Next and Skip */
-.tabs { display: flex; gap: 6px; overflow-x: auto; padding: 4px max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left)); background: var(--bg); scrollbar-width: none; }
+.tabs { display: flex; gap: 6px; overflow-x: auto; padding: 8px max(16px, env(safe-area-inset-right)) 8px max(16px, env(safe-area-inset-left)); background: var(--bg); scrollbar-width: none; }
 .tabs::-webkit-scrollbar { display: none; }
 /* Phones: the row scrolls sideways; fade the right edge so a cut-off tab reads as "more this way". */
 /* The fade ends where the side safe area starts, and the padding keeps it: on the iPhone Duo's outer screen in portrait
