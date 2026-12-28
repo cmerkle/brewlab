@@ -715,6 +715,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   updates every recipe and brew with it in the same transaction, deleting keeps the name with a null id. A PUT without `filters` keeps what's there.
   One field, `FilterSelect`, a card of its own right after the recipe and brewer (owner, 2026-12-27; one filter is a plain row, more are a list with a × each) (recipe editor, Brew setup, Save to Brew Log, Log a brew / Edit brew); which methods ask, offer it quietly or never is data
   (`filterNoMethods`, `filterBuiltInMethods` in brew-vocab.json). `startFilters`: the recipe's → last on that brewer and grind category (not one for its other basket) → the only one that fits → nothing; never a guess.
+  Brew Log cards leave the filter out (owner's choice 2026-12-27); it's on the brew's page.
   In the other basket than the recipe's (`planMethod`), a filter that only goes in that one is left behind (`otherBasketOnly`; the recipe editor brings it back when you
   switch back). Past Brew setup the filter is settled, so a reload can't pick another. Lines merge by id, never by name (`tidyFilters`), and "No filter" can't be a name.
   A filter no longer shared with someone stays on their brews and recipes that have it (`filterValues` `kept`).

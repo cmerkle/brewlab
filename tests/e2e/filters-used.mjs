@@ -74,10 +74,10 @@ try {
   assert.equal(await page.getByTestId("sd-filter-note").innerText(), "Same as last time.");
   await page.getByRole("button", { name: "Back" }).first().click(); await gone();
 
-  // The log: its chip, its page, a correction to No filter, and the facet.
+  // The log: nothing about it on the card, its page, a correction to No filter, and the facet.
   await go("brew/log");
-  const chip = page.getByTestId("brew-filter").first();
-  assert.match(await chip.innerText(), /Example Mesh/);
+  await page.getByTestId("brew-details-open").first().waitFor();
+  assert.equal(await page.getByRole("main").getByText("Example Mesh").count(), 0, "the cards leave the filter out");
   await go(`brew/log/brew-${brew.id}`);
   await page.getByText("Example Mesh").first().waitFor();
   await page.getByRole("button", { name: /^More actions/ }).click();
@@ -93,7 +93,9 @@ try {
   await page.fill("#fe-name", "Renamed Mesh");
   await page.getByRole("button", { name: "Save", exact: true }).click(); await gone();
   await page.evaluate(() => { location.hash = "#/brew/log"; });
-  await page.getByTestId("brew-filter").first().getByText("Renamed Mesh").waitFor();
+  await page.getByTestId("brew-details-open").first().click();
+  await page.getByText("Renamed Mesh").first().waitFor();
+  await page.evaluate(() => { location.hash = "#/brew/log"; });
   // Log a brew by hand starts the same way.
   await page.getByRole("button", { name: "Log a brew manually" }).click();
   await page.selectOption("#bl-recipe", String(recipe.id));

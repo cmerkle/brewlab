@@ -293,13 +293,12 @@ export function BrewEntry({ b, bag, meId, actions, readOnly = false, coffee = tr
           { label: "Edit", onClick: () => actions.edit(b), testId: "edit-brew" },
         ]} />}
         </div>
-        {(b.rating != null || recipeChip || b.waterName || b.filters || drink) && (
+        {(b.rating != null || recipeChip || b.waterName || drink) && (
           <div className="brew-rated">
             {b.rating != null && <Stars value={b.rating} />}
             {drink && <span className="chip" data-testid="brew-drink">{drink}</span>}
             {recipeChip && <span className="chip">{recipeChip}</span>}
             {b.waterName && <span className="chip water-chip"><span className="sr-only">Water: </span><svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d={NAV_ICONS.drop} fill="currentColor" /></svg>{b.waterName}</span>}
-            {b.filters && <span className="chip" data-testid="brew-filter"><span className="sr-only">Filter: </span>{filtersWords(b.filters)}</span>}
           </div>
         )}
         <div className="small muted brew-line">
