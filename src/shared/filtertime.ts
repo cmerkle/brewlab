@@ -33,7 +33,7 @@ export function drawdownSec(b: Pick<TimedBrew, "timeline">): number | null {
 }
 
 const near = (a: number | null | undefined, b: number | null | undefined, pct: number) => (a == null || b == null ? a == b : Math.abs(a - b) <= (Math.max(a, b) * pct) / 100 + 1e-9);
-const stepOf = (g: GrinderLike | null) => { const r = g && effectiveRanges(g); return r?.notation === "thirds" ? 1 / 3 : r?.step ?? 0.01; };
+const stepOf = (g: GrinderLike | null) => { const r = g && effectiveRanges(g); return r?.step ?? 0.01; };
 /** The same recipe on the same gear, whatever the grind and filter. */
 const sameGear = (a: Conditions, b: Conditions) => a.recipeId != null && a.recipeId === b.recipeId && a.brewerId === b.brewerId && a.grinderId === b.grinderId
   && (a.method ?? null) === (b.method ?? null) && Boolean(a.preGround) === Boolean(b.preGround) && (a.grindSize ?? null) === (b.grindSize ?? null);

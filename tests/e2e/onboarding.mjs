@@ -256,12 +256,12 @@ try {
   await p.waitForTimeout(1300);
   check((await p.locator('[data-testid="clock"]').innerText()) !== "0:00", "Start timer starts it");
   await p.getByRole("button", { name: "Finish" }).click();
-  check((await p.inputValue("#lg-temp")) === "205" && (await p.inputValue("#lg-grind")) === "25.5", "log step carries the temperature and grind");
+  check((await p.inputValue("#lg-temp")) === "205" && (await p.inputValue("#lg-grind")) === "26", "log step carries the temperature and grind");
   await p.fill("#lg-temp", "203");
   await p.getByRole("button", { name: "Save brew" }).click();
   await p.getByText("Brew saved to the log").waitFor();
   const logged = (await (await fetch(`${BASE}/api/brews`)).json())[0];
-  check(logged.grindSetting === 25.5 && Math.round(logged.tempC * 10) / 10 === 95, `brew logged with grind ${logged.grindSetting} and ${logged.tempC} °C (203 °F)`);
+  check(logged.grindSetting === 26 && Math.round(logged.tempC * 10) / 10 === 95, `brew logged with grind ${logged.grindSetting} and ${logged.tempC} °C (203 °F)`);
 
   // The calculator is a tab (in More on a phone) and in Brew setup, not the Recipes title bar.
   await p.goto(`${BASE}/#/brew/recipes`);
@@ -387,18 +387,18 @@ try {
   check((await p.getByLabel("Turkish low").count()) === 0 && /Can't do/.test(await p.locator('[data-testid="range-table"] [data-method="turkish"]').innerText()), "unticking a method hides its range");
   await p.fill("#ge-source", "https://example.com/my-c40-chart");
   await p.fill("#ge-source-note", "Calibrated against my V60.");
-  // Custom gear has every field library gear has: per-method notes, dial notation, divisor.
+  // Custom gear has every field library gear has: per-method notes, stepless, divisor.
   await p.getByLabel("Espresso note").fill("Too slow to dial in for espresso.");
-  await p.selectOption("#ge-notation", "thirds");
+  await p.check("#ge-stepless");
   await p.fill("#ge-divisor", "10");
   await p.getByRole("button", { name: "Save", exact: true }).click();
   await p.locator(`[data-testid="gear-${c40.id}"]`).waitFor();
   const c40r = (await (await fetch(`${BASE}/api/gear`)).json()).find((g) => g.id === c40.id).grindRanges;
-  check(c40r.notes?.espresso === "Too slow to dial in for espresso." && c40r.notation === "thirds" && c40r.dialDivisor === 10 && c40r.unsupported?.join() === "turkish",
-    `custom grinder saves notes, notation, divisor and what it can't do: ${JSON.stringify({ n: c40r.notes, t: c40r.notation, d: c40r.dialDivisor, u: c40r.unsupported })}`);
+  check(c40r.notes?.espresso === "Too slow to dial in for espresso." && c40r.stepless === true && c40r.dialDivisor === 10 && c40r.unsupported?.join() === "turkish",
+    `custom grinder saves notes, stepless, divisor and what it can't do: ${JSON.stringify({ n: c40r.notes, t: c40r.stepless, d: c40r.dialDivisor, u: c40r.unsupported })}`);
   await p.locator(`[data-testid="gear-${c40.id}"]`).getByRole("button", { name: "Edit" }).click();
-  // (put the C40 back on a decimal dial for the rest of the run)
-  await p.selectOption("#ge-notation", "decimal");
+  // (put the C40 back on clicks for the rest of the run)
+  await p.uncheck("#ge-stepless");
   await p.fill("#ge-divisor", "");
   check((await p.inputValue("#ge-source")) === "https://example.com/my-c40-chart" && (await p.inputValue("#ge-source-note")) === "Calibrated against my V60." && (await p.inputValue("#ge-confidence")) === "",
     "source, note and 'my own' saved");
@@ -522,7 +522,7 @@ try {
         if (r.safeMax != null) await p.fill("#ge-safe-max", numText(r.safeMax));
       }
       await p.fill("#ge-scale", r.scale ?? "");
-      await p.selectOption("#ge-notation", r.notation ?? "decimal");
+      if (r.stepless) await p.check("#ge-stepless");
       if (r.dialDivisor != null) await p.fill("#ge-divisor", numText(r.dialDivisor));
     } else {
       for (const [i, v] of (lib.variants ?? []).entries()) { await p.getByTestId("ge-var-add").click(); await p.fill(`#ge-var-${i}`, v); }

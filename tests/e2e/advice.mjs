@@ -3,6 +3,9 @@
 // it, and keep the change in the recipe when the next brew rates higher. Turns the setting off again.
 //   BASE=http://localhost:3110 node advice.mjs
 import { chromium, devices } from "playwright";
+// The grind field shows an Ode's thirds as fractions ("7⅓").
+const grindOf = async (p, id = "#sd-grind") => { const t = await p.locator(id).inputValue(), f = { "⅓": 1 / 3, "⅔": 2 / 3 }[t.at(-1)]; return t === "" ? NaN : f ? Number(t.slice(0, -1)) + f : Number(t); };
+const grindUntil = async (p, ok) => { for (let i = 0; i < 80; i++) { if (ok(await grindOf(p))) return true; await p.waitForTimeout(100); } return false; };
 
 const BASE = process.env.BASE ?? "http://localhost:3103";
 const browser = await chromium.launch();
@@ -80,7 +83,7 @@ try {
   await p.getByTestId("next-time-apply").click();
   await p.waitForFunction((expected) => Number(document.querySelector("#sd-temp")?.value) === expected, 91);
   const tempField = Number(await p.locator("#sd-temp").inputValue());
-  check(tempField === 91 && Number(await p.locator("#sd-grind").inputValue()) < logged.grindSetting,
+  check(tempField === 91 && await grindOf(p) < logged.grindSetting,
     "Apply changes the grind and keeps the actual brew temperature");
   await brew(4.5, ["sweet"], []);
   const follow = p.locator('[data-testid="follow-up"]');
@@ -117,7 +120,7 @@ try {
   await p.getByTestId("advice-done").click();
   await openRecipe();
   await p.getByTestId("next-time-apply").click();
-  await p.waitForFunction((expected) => Number(document.querySelector("#sd-grind")?.value) < expected, base.grindSetting);
+  if (!await grindUntil(p, (n) => n < base.grindSetting)) throw new Error("the grind did not move finer");
   await p.fill("#sd-grind", String(base.grindSetting));
   await brew(4.5, [], []);
   // Saved and closed (its history entry too), or the next recipe opened would close with it.
@@ -154,7 +157,7 @@ try {
   await p.goto(`${BASE}/#/brew/log`);
   await p.reload();
   await p.getByTestId(`brew-${past.id}`).getByRole("button", { name: "Re-brew", exact: true }).click();
-  check(Number(await p.locator("#sd-grind").inputValue()) === 6, "Re-brew keeps the recorded grind when the recipe roast differs");
+  check(await grindOf(p) === 6, "Re-brew keeps the recorded grind when the recipe roast differs");
   await p.getByRole("button", { name: "Back", exact: true }).last().click();
   await api("PUT", "/api/settings", { roastNudge: setup.roastNudge });
 

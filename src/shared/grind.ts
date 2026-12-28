@@ -65,8 +65,8 @@ export interface GrindRanges {
   safeMax?: number | null;
   /** Rounding step in the grinder's own units (e.g. 1 click, 0.1 rotation, 1/3 setting). */
   step?: number | null;
-  /** "thirds" = Fellow Ode style notation (5.1 = 5 + 1/3, 5.2 = 5 + 2/3). */
-  notation?: "decimal" | "thirds";
+  /** The dial also stops between the steps (stepless, or a fine adjustment): a typed setting is kept as it is. Missing = not known, taken as stepped. */
+  stepless?: boolean;
   /** Optional secondary readout, e.g. K-Ultra dial = clicks ÷ 10. */
   dialDivisor?: number | null;
   /** Optional name of a separate adjustment that is recorded, but not converted. */
@@ -149,30 +149,78 @@ function roundTo(v: number, step: number | null | undefined): number {
   return Math.round(r * 1000) / 1000;
 }
 
-/* Grind settings are plain numbers: exactly what you set on the grinder (88 clicks on a K-Ultra,
-   50 clicks on a ZP6, 5.1 on a Fellow Ode). The math below works on the
-   grinder's linear scale ("value"); the stored/typed number is the "dial" reading. They only
-   differ for "thirds" notation (Ode: dial 5.1 = value 5⅓). */
+/* Grind settings are plain numbers: exactly what you set on the grinder (88 clicks on a K-Ultra, 50 clicks on a ZP6, 5⅓ on a Fellow Ode).
+   A dial whose step isn't a decimal (a third) keeps the exact fraction and shows it as one. Until 0.26 such a dial was written "5.1" for
+   5⅓ (owner dropped it 2026-12-27): `fromThirds` reads those, once per install (`dropThirdsNotation`) and in older files. */
 
-/** Dial reading → linear value (Ode thirds: 5.1 → 5⅓). */
+/** The n of a step that is 1/n and no decimal (⅓ → 3); null for ordinary steps. */
+export function stepParts(step: number | null | undefined): number | null {
+  if (!step || step <= 0 || step >= 1 || Math.abs(step * 1000 - Math.round(step * 1000)) < 1e-6) return null;
+  const n = Math.round(1 / step);
+  return Math.abs(1 / n - step) < 1e-6 ? n : null;
+}
+/** The old way of writing a dial in thirds: 5.1 = 5⅓, 5.2 = 5⅔. Anything else is a plain number. */
+export function fromThirds(n: number): number {
+  const whole = Math.floor(n + 1e-9), tenth = (n - whole) * 10;
+  return Math.abs(tenth - 1) < 1e-6 ? (whole * 3 + 1) / 3 : Math.abs(tenth - 2) < 1e-6 ? (whole * 3 + 2) / 3 : n;
+}
+
+/** A recorded setting for the math: the exact fraction where it's one of the dial's (5.33 → 5⅓), else as it is. */
 export function dialToValue(g: GrinderLike, dial: number): number {
-  if (effectiveRanges(g)?.notation !== "thirds") return dial;
-  const whole = Math.floor(dial + 1e-9);
-  const sub = Math.min(Math.round((dial - whole) * 10), 2);
-  return whole + sub / 3;
+  const n = stepParts(effectiveRanges(g)?.step);
+  if (!n) return dial;
+  const near = Math.round(dial * n) / n;
+  return Math.abs(near - dial) < 0.005 ? near : dial;
 }
 
-/** Linear value → dial reading, rounded to the grinder's step. */
+/** Any number → the grinder's nearest step. */
 export function valueToDial(g: GrinderLike, value: number): number {
-  const r = effectiveRanges(g);
-  if (r?.notation === "thirds") {
-    let whole = Math.floor(value + 1e-6);
-    let thirds = Math.round((value - whole) * 3);
-    if (thirds === 3) { whole += 1; thirds = 0; }
-    return whole + thirds / 10;
-  }
-  return roundTo(value, r?.step);
+  const step = effectiveRanges(g)?.step, n = stepParts(step);
+  return n ? Math.round(value * n) / n : roundTo(value, step);
 }
+
+const FRACTIONS: Record<string, string> = { "1/2": "½", "1/3": "⅓", "2/3": "⅔", "1/6": "⅙", "5/6": "⅚", "1/7": "⅐", "1/9": "⅑" };
+/** "5⅓" for a number on a dial in 1/n steps; null when it isn't on one. */
+function mixed(v: number, n: number): string | null {
+  const t = Math.round(v * n);
+  if (Math.abs(t / n - v) >= 0.005) return null;
+  const whole = Math.floor(t / n), k = t - whole * n;
+  if (!k) return String(whole);
+  let d = k, m = n;
+  while (m) [d, m] = [m, d % m];
+  const f = `${k / d}/${n / d}`;
+  return FRACTIONS[f] ? `${whole || ""}${FRACTIONS[f]}` : `${whole ? `${whole} ` : ""}${f}`;
+}
+
+/** Keep a dial reading between the physical ends: on them if stepless, else on the first and last step inside them. */
+function withinDial(g: GrinderLike, value: number, step: number): number {
+  const r = effectiveRanges(g), min = Math.max(r?.min ?? 0, 0), max = r?.max ?? Infinity;
+  if (r?.stepless) return Math.round(Math.max(min, Math.min(max, value)) * 1000) / 1000;
+  const lo = Math.ceil(min / step - 1e-6), hi = Math.floor(max / step + 1e-6);
+  if (lo > hi) return valueToDial(g, value);
+  return valueToDial(g, Math.max(lo, Math.min(hi, Math.round(value / step))) * step);
+}
+
+/**
+ * A typed setting as the grinder can be set (owner's choice 2026-12-27): the nearest step inside the physical min and max; as typed on a
+ * stepless one, inside them; untouched without a step.
+ */
+export function snapDial(g: GrinderLike | null | undefined, dial: number): number {
+  const step = g ? effectiveRanges(g)?.step : null;
+  return !g || !step || !Number.isFinite(dial) ? dial : withinDial(g, dialToValue(g, dial), step);
+}
+
+/** One step up (1) or down (-1) the numbers; null when there's no step or it's at the end of the dial. From between two steps: the next one. */
+export function stepDial(g: GrinderLike | null | undefined, dial: number | null, by: 1 | -1): number | null {
+  const step = g ? effectiveRanges(g)?.step : null;
+  if (!g || !step || dial == null || !Number.isFinite(dial)) return null;
+  const at = dialToValue(g, dial), ticks = at / step;
+  const to = effectiveRanges(g)?.stepless ? at + by * step : (by > 0 ? Math.floor(ticks + 1e-6) + 1 : Math.ceil(ticks - 1e-6) - 1) * step;
+  const out = withinDial(g, to, step);
+  return Math.sign(dialToValue(g, out) - at) === by ? out : null;
+}
+
+export const hasDialStep = (g: GrinderLike | null | undefined): boolean => !!g && !!effectiveRanges(g)?.step;
 
 /** Round an automatic recommendation to a usable setting inside known operating limits. */
 export function safeRecommendedDial(g: GrinderLike, value: number): number | null {
@@ -180,7 +228,7 @@ export function safeRecommendedDial(g: GrinderLike, value: number): number | nul
   const r = effectiveRanges(g);
   const min = Math.max(r?.min ?? -Infinity, r?.safeMin ?? -Infinity);
   const max = Math.min(r?.max ?? Infinity, r?.safeMax ?? Infinity);
-  const step = r?.notation === "thirds" ? 1 / 3 : r?.step || 0.01;
+  const step = r?.step || 0.01;
   const minTick = Math.ceil((min - 1e-9) / step);
   const maxTick = Math.floor((max + 1e-9) / step);
   if (minTick > maxTick) return null;
@@ -189,20 +237,25 @@ export function safeRecommendedDial(g: GrinderLike, value: number): number | nul
 
 function stepDecimals(g: GrinderLike | null | undefined): number | null {
   const r = g ? effectiveRanges(g) : null;
-  if (r?.notation === "thirds") return null;
   const step = r?.step;
   if (!step || step >= 1) return step ? 0 : null;
   return Math.min(Math.max(1, (String(step).split(".")[1] ?? "").length), 2);
 }
 
-/** The number alone, as the grinder shows it ("88", "5.0", "5.1", "15"). */
+/** The number alone, as the grinder shows it ("88", "5.0", "5⅓", "15"). */
 export function fmtGrindNumber(dial: number, g?: GrinderLike | null): string {
+  const n = g ? stepParts(effectiveRanges(g)?.step) : null;
+  if (n) return mixed(dial, n) ?? String(Math.round(dial * 100) / 100);
   const d = stepDecimals(g);
-  if (d != null) return dial.toFixed(d);
+  if (d != null) {
+    // A stepless dial's reading between the steps isn't rounded away (15.5 on a dial numbered in ones).
+    const own = effectiveRanges(g!)?.stepless ? (String(Math.round(dial * 100) / 100).split(".")[1] ?? "").length : 0;
+    return dial.toFixed(Math.max(d, own));
+  }
   return String(Math.round(dial * 100) / 100);
 }
 
-/** Number plus the grinder's unit word, if it has one ("88 clicks", "5.0 rotations", "5.1"). */
+/** Number plus the grinder's unit word, if it has one ("88 clicks", "5.0 rotations", "5⅓"). */
 export function fmtGrind(dial: number | null | undefined, g?: GrinderLike | null): string {
   if (dial == null || Number.isNaN(dial)) return "";
   const n = fmtGrindNumber(dial, g);
@@ -210,7 +263,7 @@ export function fmtGrind(dial: number | null | undefined, g?: GrinderLike | null
 }
 
 /**
- * A grind movement in the grinder's own units ("4 clicks coarser", "0.3 rotations finer", "2/3 setting coarser"). `move` is on the
+ * A grind movement in the grinder's own units ("4 clicks coarser", "0.3 rotations finer", "⅔ coarser"). `move` is on the
  * linear scale with positive = coarser (as dose and roast moves are), rounded to the grinder's step; "" when it rounds to nothing.
  */
 export function fmtGrindMove(move: number, g?: GrinderLike | null): string {
@@ -218,11 +271,10 @@ export function fmtGrindMove(move: number, g?: GrinderLike | null): string {
   const r = g ? effectiveRanges(g) : null;
   const word = move > 0 ? "coarser" : "finer";
   const unit = g?.units ? ` ${g.units}` : "";
-  if (r?.notation === "thirds") {
-    const thirds = Math.round(Math.abs(move) * 3);
-    if (!thirds) return "";
-    const whole = Math.floor(thirds / 3), rest = thirds % 3;
-    return `${whole ? whole : ""}${rest ? `${whole ? " " : ""}${rest}/3` : ""}${unit} ${word}`;
+  const parts = stepParts(r?.step);
+  if (parts) {
+    const ticks = Math.round(Math.abs(move) * parts);
+    return ticks ? `${mixed(ticks / parts, parts)}${unit} ${word}` : "";
   }
   const step = r?.step || 0.01;
   const amount = Math.round(Math.abs(move) / step) * step;
@@ -246,7 +298,7 @@ export function formatSetting(g: GrinderLike, value: number): string {
 /**
  * Parse a recorded grind-setting string into a number in the grinder's units.
  * Handles "5.0 rotations", "ZP6: 4.5-5" (range → midpoint), "72 clicks (dial 7.2)",
- * and Ode thirds notation ("setting 5.1" → 5⅓).
+ * fractions ("5⅓", "5 1/3"), and "5.1" on a dial in thirds, which is how those are often written (→ 5⅓).
  */
 export function parseSetting(text: string | null | undefined, g?: GrinderLike | null): number | null {
   if (!text) return null;
@@ -254,26 +306,22 @@ export function parseSetting(text: string | null | undefined, g?: GrinderLike | 
   // Drop a leading "Grinder name:" prefix and any parenthetical readouts.
   if (g?.name && s.toLowerCase().startsWith(g.name.toLowerCase())) s = s.slice(g.name.length);
   s = s.replace(/^[^:]*:/, "").replace(/\([^)]*\)/g, " ");
+  const words = Object.entries(FRACTIONS).find(([, c]) => s.includes(c));
+  const frac = words ? s.replace(words[1], ` ${words[0]}`).match(/(\d+)?\s*(\d+)\/(\d+)/) : s.match(/(?:(\d+)\s+)?(\d+)\/(\d+)/);
+  if (frac && Number(frac[3])) return Number(frac[1] ?? 0) + Number(frac[2]) / Number(frac[3]);
   const range = s.match(/(\d+(?:\.\d+)?)\s*(?:-|–|—|to)\s*(\d+(?:\.\d+)?)/);
-  const fix = (n: number) => {
-    if (g && effectiveRanges(g)?.notation === "thirds") {
-      const whole = Math.floor(n);
-      const frac = Math.round((n - whole) * 10);
-      return whole + Math.min(frac, 2) / 3;
-    }
-    return n;
-  };
+  const fix = (n: number) => (g && stepParts(effectiveRanges(g)?.step) === 3 ? fromThirds(n) : n);
   if (range) return (fix(parseFloat(range[1])) + fix(parseFloat(range[2]))) / 2;
   const one = s.match(/\d+(?:\.\d+)?/);
   return one ? fix(parseFloat(one[0])) : null;
 }
 
-/** Legacy text ("72 clicks (dial 7.2)", "ZP6: 4.5-5", "setting 5.1") or a number → dial number. */
+/** Text ("72 clicks (dial 7.2)", "ZP6: 4.5-5", "5⅓") or a number → dial number. */
 export function toGrindNumber(x: unknown, g?: GrinderLike | null): number | null {
   if (x == null || x === "") return null;
   if (typeof x === "number") return Number.isFinite(x) ? x : null;
   const s = String(x).trim();
-  if (/^-?\d+(\.\d+)?$/.test(s)) return parseFloat(s);
+  if (/^-?\d+(\.\d+)?$/.test(s)) return g && stepParts(effectiveRanges(g)?.step) === 3 ? fromThirds(parseFloat(s)) : parseFloat(s);
   const v = parseSetting(s, g);
   if (v == null) return null;
   return g ? valueToDial(g, v) : Math.round(v * 1000) / 1000;
@@ -441,7 +489,7 @@ export function grindMagnitude(g: GrinderLike, dial: number): number {
 export function trialGrindMove(g: GrinderLike, m: Method, dial: number, percent: number): number | null {
   if (!canGrind(g, m) || !Number.isFinite(dial) || !percent) return null;
   const r = effectiveRanges(g);
-  const step = r?.notation === "thirds" ? 1 / 3 : r?.step ?? 0.01;
+  const step = r?.step ?? 0.01;
   const ticks = grindMagnitude(g, dial) * Math.abs(percent) / 100 / step;
   return Math.max(1, Math.round(ticks + 1e-9)) * step;
 }
@@ -456,7 +504,7 @@ export function shiftGrind(g: GrinderLike, m: Method, dial: number, percent: num
   const span = adjustmentSpan(g, m);
   if (!span) return null;
   const er = effectiveRanges(g);
-  const step = er?.notation === "thirds" ? 1 / 3 : er?.step ?? 0;
+  const step = er?.step ?? 0;
   return moveGrind(g, dial, Math.sign(percent) * Math.max(Math.abs(percent) * span / 100, minSteps * step));
 }
 

@@ -4,6 +4,7 @@
 // knows about an item (grind category, ranges, water links …); unlike the full export it can be opened next to
 // what's already there.
 
+import { fromThirds } from "./grind.js";
 import { filterFitsBrewer } from "./coffeefilter.js";
 import { versionMatch } from "./variants.js";
 import { fmtMoney } from "./money.js";
@@ -70,6 +71,16 @@ export function readItemsFile(text: string): { ok: true; file: ItemsFile } | { o
     file[k] = v;
   }
   if (!ITEM_KINDS.some((k) => file[k].length)) return { ok: false, error: "That file has nothing in it." };
+  // Written before 0.26: a dial in thirds had 5.1 for 5⅓ (its recipes too).
+  const thirds = new Set(file.gear.filter((g) => g.grindRanges?.notation === "thirds").map((g) => g.id));
+  if (thirds.size) {
+    file.gear = file.gear.map((g) => {
+      if (!thirds.has(g.id)) return g;
+      const { notation: _n, ...ranges } = g.grindRanges;
+      return { ...g, grindRanges: { ...ranges, step: 1 / 3, ...(typeof ranges.contactDial === "number" ? { contactDial: fromThirds(ranges.contactDial) } : {}) } };
+    });
+    file.recipes = file.recipes.map((r) => (thirds.has(r.grinderId) && typeof r.grindSetting === "number" ? { ...r, grindSetting: fromThirds(r.grindSetting) } : r));
+  }
   return { ok: true, file };
 }
 

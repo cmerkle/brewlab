@@ -81,6 +81,10 @@
 
 ### Look and feel, and everything else
 
+- The grind setting has − and + buttons that move one click or mark of your grinder, and a number you type goes to the nearest one it has. For a
+  grinder without clicks, switch on *Stepless* in its editor (already on for the ones in the library) and what you type is kept.
+- *Dial notation* is gone. An Ode's settings between the numbers are now shown as what they are, 5⅓ and 5⅔, instead of 5.1 and 5.2. Your recipes and
+  brews are converted when you update.
 - Opening a recipe or a piece of gear closes the one that was open.
 - Fixed: editing a favorite recipe no longer takes it out of your favorites.
 - **Gear is in tabs: Grinders, Brewers and Filters.** The page opens on the tab you used last, and + adds the kind you're looking at. Its library lists only that kind, and the editor no longer asks whether it's a grinder or a brewer. With gear care on, a dot marks the tab with something due.

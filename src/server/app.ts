@@ -5,7 +5,7 @@ import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import cron from "node-cron";
 import { openDb, UPLOAD_DIR, DB_PATH, type DB } from "./db.js";
-import { seedIfNeeded, counts, linkGearToCatalog, normalizeGrindSettings, migrateGrindUnits, syncGearWithLibrary, migrateEspressoCapable, fillGearProfiles, fillGearAutomatic, fillGearFilterFits, fillGearCoffeeJson } from "./seed.js";
+import { seedIfNeeded, counts, linkGearToCatalog, normalizeGrindSettings, migrateGrindUnits, dropThirdsNotation, syncGearWithLibrary, migrateEspressoCapable, fillGearProfiles, fillGearAutomatic, fillGearFilterFits, fillGearCoffeeJson } from "./seed.js";
 import { loadCatalog, loadFilterCatalog, loadWaterCatalog } from "./catalog.js";
 import { brewRouter, sweepUploads, mayUsePhoto, mayViewBrewPhoto } from "./routes-brew.js";
 import { backupRouter, createBackup } from "./backup.js";
@@ -44,6 +44,7 @@ export function prepareDb(db: ReturnType<typeof openDb>) {
   const grinds = normalizeGrindSettings(db);
   if (grinds) console.log(`[grind] ${grinds} grind setting(s) converted to plain numbers`);
   for (const id of migrateGrindUnits(db)) console.log(`[grind] ${id}: converted to clicks`);
+  for (const id of dropThirdsNotation(db)) console.log(`[grind] ${id}: settings such as 5.1 are now the thirds they stood for (5⅓)`);
   const synced = syncGearWithLibrary(db);
   for (const id of synced.updated) console.log(`[catalog] ${id}: ranges updated from the gear library`);
   for (const m of synced.merged) console.log(`[catalog] ${m}: methods added from the gear library (your own ranges kept)`);

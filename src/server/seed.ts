@@ -10,7 +10,7 @@ import { householdSettings } from "./settings.js";
 import fs from "node:fs";
 import path from "node:path";
 import { type DB, nowIso, deriveStatus } from "./db.js";
-import { AUTOMATIC_KINDS, toGrindNumber } from "../shared/grind.js";
+import { AUTOMATIC_KINDS, fromThirds, toGrindNumber } from "../shared/grind.js";
 import { splitTags } from "../shared/stash.js";
 import { colorOf } from "../shared/coffeefilter.js";
 import { CATALOG_DIR, loadCatalog, catalogGear, catalogRecipe, gearFromCatalog, renderTemplate, rangeInfoFromCatalog, catalogWater, waterFromTemplate, loadFilterCatalog, filterFromCatalog, filterShapes, type OwnedGear, type GearRangeInfo } from "./catalog.js";
@@ -267,6 +267,7 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
     db.prepare("INSERT INTO meta (key, value) VALUES ('seededAt', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(t);
   })();
   normalizeGrindSettings(db);
+  dropThirdsNotation(db);
   fillGearAutomatic(db);
   return report;
 }
@@ -367,6 +368,48 @@ export function normalizeGrindSettings(db: DB): number {
   return changed;
 }
 
+/**
+ * Until 0.26 a dial in thirds was saved "5.1" for 5⅓ and "5.2" for 5⅔ (`grindRanges.notation: "thirds"`). The notation is gone: its recipes,
+ * brews, suggestions and burr contact become the numbers they meant, once, as the grinder loses the mark. Any other number stays as it is.
+ * Before `syncGearWithLibrary`, which would replace the mark with the library's ranges.
+ */
+export function dropThirdsNotation(db: DB): string[] {
+  const out: string[] = [];
+  db.transaction(() => {
+    for (const g of db.prepare("SELECT id, grindRanges FROM gear_items WHERE grindRanges LIKE '%\"notation\"%'").all() as { id: string; grindRanges: string }[]) {
+      const { notation, ...ranges } = JSON.parse(g.grindRanges);
+      if (notation === "thirds") {
+        ranges.step = 1 / 3;
+        if (typeof ranges.contactDial === "number") ranges.contactDial = fromThirds(ranges.contactDial);
+        if (typeof ranges.scale === "string") ranges.scale = ranges.scale.replace(" (5.1 = 5⅓, 5.2 = 5⅔)", "");
+        for (const table of ["recipes", "brews"] as const) {
+          const upd = db.prepare(`UPDATE ${table} SET grindSetting=? WHERE id=?`);
+          for (const r of db.prepare(`SELECT id, grindSetting FROM ${table} WHERE grinderId=? AND grindSetting IS NOT NULL`).all(g.id) as { id: number; grindSetting: string }[]) {
+            const n = Number(r.grindSetting);
+            if (Number.isFinite(n) && fromThirds(n) !== n) upd.run(fromThirds(n), r.id);
+          }
+        }
+        // What a CoffeeJSON recipe was opened with, or its grind would look changed since.
+        for (const r of db.prepare("SELECT id, coffeejson FROM recipes WHERE coffeejson IS NOT NULL AND json_valid(coffeejson)").all() as { id: number; coffeejson: string }[]) {
+          const cj = JSON.parse(r.coffeejson);
+          if (cj?.base?.grinder !== g.id || typeof cj.base.grindSetting !== "number") continue;
+          cj.base.grindSetting = fromThirds(cj.base.grindSetting);
+          db.prepare("UPDATE recipes SET coffeejson=? WHERE id=?").run(JSON.stringify(cj), r.id);
+        }
+        for (const r of db.prepare("SELECT brewId, userId, advice FROM brew_suggestions WHERE json_valid(advice)").all() as { brewId: number; userId: number; advice: string }[]) {
+          const advice = JSON.parse(r.advice);
+          let edited = false;
+          for (const c of advice?.changes ?? []) if (c?.kind === "grind" && c.grinderId === g.id) for (const k of ["from", "to"]) if (typeof c[k] === "number") { c[k] = fromThirds(c[k]); edited = true; }
+          if (edited) db.prepare("UPDATE brew_suggestions SET advice=? WHERE brewId=? AND userId=?").run(JSON.stringify(advice), r.brewId, r.userId);
+        }
+        out.push(g.id);
+      }
+      db.prepare("UPDATE gear_items SET grindRanges=? WHERE id=?").run(JSON.stringify(ranges), g.id);
+    }
+  })();
+  return out;
+}
+
 /** Convert known legacy catalog units and every linked numeric setting in one transaction. */
 export function migrateGrindUnits(db: DB, manual?: { id: string; from: string; factor: number }): string[] {
   const file = path.join(CATALOG_DIR, "grind-unit-migrations.json");
@@ -383,7 +426,6 @@ export function migrateGrindUnits(db: DB, manual?: { id: string; from: string; f
     if (!m || !lib || lib.units !== "clicks" || (row.units ?? "") !== m.from || (!manual && (row.catalogVersion ?? 0) >= lib.version) || !row.grindRanges) continue;
     try { const migrated = db.transaction(() => {
       const ranges = JSON.parse(row.grindRanges) as GrindRanges;
-      if (ranges.notation === "thirds") return false;
       const defaultStep = !manual && "defaultStepFrom" in m && ranges.step === m.defaultStepFrom;
       for (const key of ["min", "max", "safeMin", "safeMax", "step", "contactDial"] as const) if (typeof ranges[key] === "number") ranges[key] = scale(ranges[key]!, m.factor);
       if (defaultStep && "defaultStepTo" in m && typeof m.defaultStepTo === "number") ranges.step = m.defaultStepTo;
@@ -491,7 +533,7 @@ export function syncGearWithLibrary(db: DB): { updated: string[]; merged: string
       const newer = (r.catalogVersion ?? 0) < c.version;
       if (newer && untouched) {
         // Personal adjustment calibration is independent of the library's brewing ranges.
-        const calibrated = { ...lib, ...(mine?.adjustmentSpans ? { adjustmentSpans: mine.adjustmentSpans } : {}), ...(mine?.direction ? { direction: mine.direction } : {}), ...(mine?.safeMin != null ? { safeMin: mine.safeMin } : {}), ...(mine?.safeMax != null ? { safeMax: mine.safeMax } : {}), ...(mine?.secondaryLabel !== undefined ? { secondaryLabel: mine.secondaryLabel } : {}), ...(mine?.contactDial !== undefined ? { contactDial: mine.contactDial } : {}) };
+        const calibrated = { ...lib, ...(mine?.adjustmentSpans ? { adjustmentSpans: mine.adjustmentSpans } : {}), ...(mine?.direction ? { direction: mine.direction } : {}), ...(mine?.safeMin != null ? { safeMin: mine.safeMin } : {}), ...(mine?.safeMax != null ? { safeMax: mine.safeMax } : {}), ...(mine?.secondaryLabel !== undefined ? { secondaryLabel: mine.secondaryLabel } : {}), ...(mine?.contactDial !== undefined ? { contactDial: mine.contactDial } : {}), ...(mine?.stepless !== undefined ? { stepless: mine.stepless } : {}) };
         upd.run(JSON.stringify(calibrated), JSON.stringify(rangeInfoFromCatalog(c)), c.version, t, r.id);
         out.updated.push(r.id);
       } else if (newer) {
@@ -503,7 +545,7 @@ export function syncGearWithLibrary(db: DB): { updated: string[]; merged: string
         const libEst = c.rangeInfo?.estimated ?? [];
         const next: GearRangeInfo = { ...(info ?? {}), estimated: [...new Set([...(info?.estimated ?? []), ...add.filter((m) => libEst.includes(m))])] };
         if (add.length) next.note = [info?.note, `Added from the gear library (v${c.version}): ${add.join(", ")}.`].filter(Boolean).join(" ");
-        upd.run(JSON.stringify({ ...mine, safeMin: mine!.safeMin ?? lib.safeMin, safeMax: mine!.safeMax ?? lib.safeMax, secondaryLabel: mine!.secondaryLabel ?? lib.secondaryLabel, ...(mine!.contactDial === undefined && lib.contactDial != null ? { contactDial: lib.contactDial } : {}), methods, ...(unsupported.length ? { unsupported } : {}) }), JSON.stringify(next), c.version, t, r.id);
+        upd.run(JSON.stringify({ ...mine, safeMin: mine!.safeMin ?? lib.safeMin, safeMax: mine!.safeMax ?? lib.safeMax, secondaryLabel: mine!.secondaryLabel ?? lib.secondaryLabel, ...(mine!.contactDial === undefined && lib.contactDial != null ? { contactDial: lib.contactDial } : {}), ...(mine!.stepless === undefined && lib.stepless ? { stepless: true } : {}), methods, ...(unsupported.length ? { unsupported } : {}) }), JSON.stringify(next), c.version, t, r.id);
         if (add.length) out.merged.push(`${r.id} (+${add.join(", ")})`);
       } else if (mine && mine.contactDial === undefined && lib.contactDial != null) {
         // The burr contact point arrived in the library after this grinder was installed. It's filled in on edited copies too:

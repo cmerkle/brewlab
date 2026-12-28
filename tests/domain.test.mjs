@@ -1,7 +1,7 @@
 // Domain checks for maths that must be exact. Run: npm run build:server && npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { convertSetting, parseSetting, validateRanges, recommend, canGrind, rangeFor, toGrindNumber, dialToValue, valueToDial, fmtGrind, fmtDialReference, doseAdjustedGrind, shiftGrind, roastPercent, roastShift, dosePercent, DEFAULT_ROAST_NUDGE, activeGrindInCurrentUnits } from "../dist/shared/grind.js";
+import { convertSetting, parseSetting, validateRanges, recommend, canGrind, rangeFor, toGrindNumber, dialToValue, valueToDial, fmtGrind, fmtGrindMove, snapDial, stepDial, fmtDialReference, doseAdjustedGrind, shiftGrind, roastPercent, roastShift, dosePercent, DEFAULT_ROAST_NUDGE, activeGrindInCurrentUnits } from "../dist/shared/grind.js";
 import { scaleSteps, applyRatio, validateBrewPlan, hasUnscaledQuantities, incompleteWaterTarget, noWaterTargets } from "../dist/shared/brew.js";
 import { applyMatchingRules } from "../dist/server/rules.js";
 import { switchOnExcludes } from "../dist/server/settings.js";
@@ -113,23 +113,44 @@ test("parseSetting handles recorded strings", () => {
   assert.ok(Math.abs(parseSetting("setting 5.1", ode) - (5 + 1 / 3)) < 1e-9);
 });
 
-test("grind settings are plain numbers: the dial reading (Ode thirds 5.1 = 5⅓ on the linear scale)", () => {
+test("grind settings are plain numbers: the dial reading (an Ode in exact thirds, shown as fractions)", () => {
   assert.equal(toGrindNumber("72 clicks (dial 7.2)", kul), 72);
   assert.equal(toGrindNumber("ZP6: 4.5-5", zp6), 4.8); // midpoint, rounded to the 0.1 step
-  assert.equal(toGrindNumber("setting 5.1", ode), 5.1);
+  for (const t of ["setting 5.1", "5.1", "5⅓", "5 1/3"]) assert.ok(Math.abs(toGrindNumber(t, ode) - 16 / 3) < 1e-9, t);
+  assert.equal(toGrindNumber("5.1", zp6), 5.1);
   assert.equal(toGrindNumber("88"), 88);
   assert.equal(toGrindNumber(5.5), 5.5);
   assert.equal(toGrindNumber("fine"), null);
   assert.equal(toGrindNumber(""), null);
-  assert.ok(Math.abs(dialToValue(ode, 5.2) - (5 + 2 / 3)) < 1e-9);
-  assert.equal(valueToDial(ode, 5 + 2 / 3), 5.2);
+  assert.equal(dialToValue(ode, 5.67), 17 / 3, "a rounded third is the third");
+  assert.equal(dialToValue(ode, 5.5), 5.5, "between two thirds stays as recorded");
+  assert.equal(valueToDial(ode, 5.6), 17 / 3);
   assert.equal(valueToDial(ode, 5.99), 6);
   assert.equal(fmtGrind(5, zp6), "5.0 rotations");
   assert.equal(fmtGrind(88, kul), "88 clicks");
-  assert.equal(fmtGrind(5.1, ode), "5.1");
+  assert.deepEqual([16 / 3, 17 / 3, 6, 1 / 3, 5.5].map((n) => fmtGrind(n, ode)), ["5⅓", "5⅔", "6", "⅓", "5.5"]);
+  assert.deepEqual([fmtGrindMove(2 / 3, ode), fmtGrindMove(-4 / 3, ode)], ["⅔ coarser", "1⅓ finer"]);
   // Ode → ZP6 reads the Ode dial on its linear scale first
-  const t = convertSetting(5.1, ode, zp6, "pourover");
+  const t = convertSetting(16 / 3, ode, zp6, "pourover");
   assert.ok(t.ok); assert.equal(t.value, 5.2); // 5⅓ is ⅔ through 4–6 → ⅔ through 4.5–5.5 = 5.17 → 5.2
+});
+
+test("a typed setting goes to the nearest one the grinder has; − and + move one step", () => {
+  const near = (a, b) => assert.ok(a != null && Math.abs(a - b) < 1e-9, `${a} is ${b}`);
+  const lim = (g, x) => ({ ...g, grindRanges: { ...g.grindRanges, ...x } });
+  const o = lim(ode, { min: 1, max: 11 });
+  for (const [typed, is] of [[5.3, 16 / 3], [5.5, 17 / 3], [5.1, 5], [5.7, 17 / 3], [5.9, 6], [0, 1], [40, 11]]) near(snapDial(o, typed), is);
+  near(stepDial(o, 5, 1), 16 / 3); near(stepDial(o, 16 / 3, 1), 17 / 3); near(stepDial(o, 17 / 3, 1), 6); near(stepDial(o, 5, -1), 14 / 3);
+  near(stepDial(o, 5.5, 1), 17 / 3); near(stepDial(o, 5.5, -1), 16 / 3);
+  assert.deepEqual([stepDial(o, 11, 1), stepDial(o, 1, -1), stepDial(o, null, 1)], [null, null, null], "the ends, and an empty field");
+  assert.deepEqual([snapDial(kul, 72.4), stepDial(kul, 72, 1), stepDial(kul, 0, -1)], [72, 73, null]);
+  assert.deepEqual([snapDial(zp6, 5.04), stepDial(zp6, 5.2, 1)], [5, 5.3]);
+  // Stepless: typed settings are kept (inside the dial), and shown as typed.
+  const free = { id: "f", name: "F", units: "", grindRanges: { step: 1, stepless: true, min: 0, max: 90, methods: {} } };
+  assert.deepEqual([snapDial(free, 15.5), snapDial(free, 95), stepDial(free, 15.5, 1), stepDial(free, 89.5, 1), stepDial(free, 90, 1)], [15.5, 90, 16.5, 90, null]);
+  assert.deepEqual([fmtGrind(15.5, free), fmtGrind(15, free)], ["15.5", "15"]);
+  // No step: nothing to go by.
+  assert.deepEqual([snapDial(G("x", "X", "clicks"), 7.77), stepDial(G("x", "X", "clicks"), 7, 1), snapDial(null, 3.3)], [7.77, null, 3.3]);
 });
 
 test("dose nudge: drip methods go coarser for a bigger dose, finer for a smaller one", () => {
@@ -145,7 +166,7 @@ test("dose nudge: drip methods go coarser for a bigger dose, finer for a smaller
   // ZP6 fixture 4.5–5.5 rotations: 20 g → 30 g = +0.4 × log2(1.5) ≈ +0.234 → +0.2
   assert.equal(doseAdjustedGrind(zp6, "pourover", 5.0, 20, 30).dial, 5.2);
   // Ode thirds: 4–6 range, doubling → +0.8 → lands on the second third
-  assert.equal(doseAdjustedGrind(ode, "pourover", 5, 20, 40).dial, 5.2);
+  assert.equal(doseAdjustedGrind(ode, "pourover", 5, 20, 40).dial, 17 / 3);
   // No range for the method → no nudge
   assert.equal(doseAdjustedGrind(G("x", "X", "clicks"), "pourover", 10, 20, 40), null);
   // The settings: off, a different share per doubling, other methods.

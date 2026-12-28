@@ -362,7 +362,7 @@ export const GrindRangesSchema = z
     safeMin: z.number().nullable().optional(),
     safeMax: z.number().nullable().optional(),
     step: z.number().positive().nullable().optional(),
-    notation: z.enum(["decimal", "thirds"]).optional(),
+    stepless: z.boolean().optional(),
     dialDivisor: z.number().positive().nullable().optional(),
     secondaryLabel: z.string().max(100).optional(),
     adjustmentSpans: z.partialRecord(z.enum(METHODS), z.number().positive()).optional(),

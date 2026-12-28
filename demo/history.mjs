@@ -69,12 +69,8 @@ export async function addHistory(api) {
   // Each grinder's setting for each method: inside its library range for that method (pour-over / AeroPress / French press).
   const GRINDERS = [["ode-gen2", "Fellow Ode Gen 2", { pourover: 5.5, aeropress: 4.5, immersion: 9 }], ["comandante-c40", "Comandante C40", { pourover: 22, aeropress: 18, immersion: 30 }],
     ["k-ultra", "1Zpresso K-Ultra", { pourover: 85, aeropress: 60, immersion: 95, espresso: 38 }]];
-  // The setting as the grinder's dial reads it: whole clicks, or the Ode's thirds (5⅓ reads 5.1, 5⅔ reads 5.2).
-  const grindOn = (id, v) => {
-    if (id !== "ode-gen2") return Math.round(v);
-    const t = Math.round(v * 3) / 3, whole = Math.floor(t + 1e-9);
-    return whole + Math.round((t - whole) * 3) / 10;
-  };
+  // What the grinder can be set to: whole clicks, or the Ode's thirds.
+  const grindOn = (id, v) => (id === "ode-gen2" ? Math.round(v * 3) / 3 : Math.round(v));
   // Two papers for the V60 (demo/filters.json), every other cup each: the second one finishes about half a minute sooner (made up, like the
   // rest). The timer's record goes on these brews, so Insights shows the brew times and the last pour to finish.
   const papers = (await api("GET", "/api/filters")).sort((a, b) => a.id - b.id).slice(0, 2);

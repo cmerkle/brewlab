@@ -11,6 +11,7 @@ import { CoffeeField } from "./CoffeeField";
 import { AIDEN_START, BASKETS, BASKET_METHOD, recipeFingerprint, type AidenBasket, sameProfile, type AidenProfile } from "../../shared/aiden";
 import { asAidenRecipe, withProgram } from "../../shared/aidenfit";
 import { httpUrl } from "../../shared/url";
+import { GrindInput } from "./GrindInput";
 import { FilterStackView, useStack } from "./FilterStack";
 import { AidenAmountFields, AidenBasketPick, AidenFitNotes, AidenProgramFields, AidenSendSheet, aidenCold, ImportBrewLink, onAiden, useAidenBrewers, takesAidenProfile } from "./AidenProfile";
 import { CoffeeJsonFlow, ShareCoffeeJson } from "./CoffeeJson";
@@ -630,8 +631,8 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
           {!isAiden && category}
           {blade ? <BladeFields idPrefix="re" value={bladeValue(f)} grinderId={f.grinderId} method={effMethod} doseG={held.dose} from={recipe && recipe.grinderId === f.grinderId ? recipe : null}
             onChange={(v) => { setF((x) => ({ ...x, ...v })); setGrindMessage(null); grindOrigin.current = { grinderId: f.grinderId, grindSetting: f.grindSetting, ...v }; }} />
-          : <Field label={`Grind setting${grinders.find((g) => g.id === f.grinderId)?.units ? ` (${grinders.find((g) => g.id === f.grinderId)!.units})` : ""}`} htmlFor="re-grind" hint="Just the number you set on the grinder, e.g. 5.0, 72 or 5.1">
-            <NumInput id="re-grind" value={f.grindSetting} onChange={(n) => { set("grindSetting", n); setGrindMessage(null); grindBasket.current = null; grindOrigin.current = { grinderId: f.grinderId, grindSetting: n, ...bladeValue(null) }; }} min={0} max={10000} decimals={2} />
+          : <Field label={`Grind setting${grinders.find((g) => g.id === f.grinderId)?.units ? ` (${grinders.find((g) => g.id === f.grinderId)!.units})` : ""}`} htmlFor="re-grind">
+            <GrindInput id="re-grind" grinder={grinders.find((g) => g.id === f.grinderId)} value={f.grindSetting} onChange={(n) => { set("grindSetting", n); setGrindMessage(null); grindBasket.current = null; grindOrigin.current = { grinderId: f.grinderId, grindSetting: n, ...bladeValue(null) }; }} />
           </Field>}
         {grindMessage && <div className="hint" role="status">{grindMessage}</div>}
         {!blade && (grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || f.grindSecondary) && <Field label={`${grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || "Secondary grind setting"} (optional)`} htmlFor="re-grind-secondary" info="This separate adjustment is recorded but not included in conversions."><input id="re-grind-secondary" maxLength={100} value={f.grindSecondary} onChange={(e) => set("grindSecondary", e.target.value)} /></Field>}

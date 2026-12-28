@@ -8,7 +8,7 @@ import { type DB, nowIso } from "./db.js";
 import { tidyBags, moveBagNotes } from "./bags.js";
 import { getSettings, setSettings, isOnboarded, setOnboarded } from "./settings.js";
 import { templatesByBrewer, renderTemplate, catalogRecipe, LIBRARY_REPO } from "./catalog.js";
-import { ownedGear, runSeed, linkGearToCatalog, normalizeGrindSettings, migrateGrindUnits, migrateEspressoCapable, fillGearProfiles, fillGearAutomatic, fillGearFilterFits, fillGearCoffeeJson, syncGearWithLibrary } from "./seed.js";
+import { ownedGear, runSeed, linkGearToCatalog, normalizeGrindSettings, migrateGrindUnits, dropThirdsNotation, migrateEspressoCapable, fillGearProfiles, fillGearAutomatic, fillGearFilterFits, fillGearCoffeeJson, syncGearWithLibrary } from "./seed.js";
 import { recipeRow } from "./routes-brew.js";
 import { llmConfig, pingLlm, PROVIDERS, ownKey, setOwnKey, aiUse } from "./llm.js";
 import { readSecrets, writeSecrets } from "./secrets.js";
@@ -255,6 +255,7 @@ export function setupRouter(db: DB) {
         db.prepare("UPDATE refresh_candidates SET data=json_set(data,'$.priceCurrency','USD') WHERE json_valid(data) AND json_extract(data,'$.priceAmount') IS NOT NULL AND json_extract(data,'$.priceCurrency') IS NULL").run();
         normalizeGrindSettings(db); // exports from before numeric grind settings
         migrateGrindUnits(db); // old library grinder settings and linked records move together
+        dropThirdsNotation(db); // exports from when a dial in thirds was written 5.1 for 5⅓
         syncGearWithLibrary(db); // the same as at startup: newer library data such as the burr contact point
         tidyBags(db);
         moveBagNotes(db);

@@ -29,7 +29,7 @@ import { z } from "zod";
 import { llmEnabled, recommendRecipe, askAssistant, AssistantTooLong, normUrl, researchSupported, type AssistantOutT } from "./llm.js";
 import { httpUrl } from "../shared/url.js";
 import { assistantContext, visibleRecipe } from "./assistant-tools.js";
-import { canGrind, dialToValue, rangeFor, safeRecommendedDial } from "../shared/grind.js";
+import { canGrind, dialToValue, rangeFor, safeRecommendedDial, snapDial } from "../shared/grind.js";
 import { scaleSteps, validateBrewPlan } from "../shared/brew.js";
 import { publicResearchUrl } from "./imports.js";
 import { imageKind, uidOf } from "./auth.js";
@@ -495,12 +495,12 @@ export function brewRouter(db: DB) {
     }
     const blade = g.type === "grinder" && isBlade(g);
     if (g.type !== "grinder" || blade) ranges = null;
-    // An older client doesn't send contactDial: keep the grinder's own (a number, or null = cleared by the person, which the
+    // An older client doesn't send contactDial or stepless: keep the grinder's own (a number, or null = cleared by the person, which the
     // library mustn't refill), rather than dropping it.
-    if (id && ranges && !Object.hasOwn(ranges, "contactDial")) {
+    if (id && ranges && !(Object.hasOwn(ranges, "contactDial") && Object.hasOwn(ranges, "stepless"))) {
       const was = db.prepare("SELECT grindRanges FROM gear_items WHERE id=?").get(id) as { grindRanges: string | null } | undefined;
       const old = was?.grindRanges ? JSON.parse(was.grindRanges) : null;
-      if (old && Object.hasOwn(old, "contactDial")) ranges = { ...ranges, contactDial: old.contactDial };
+      for (const k of ["contactDial", "stepless"] as const) if (old && !Object.hasOwn(ranges, k) && Object.hasOwn(old, k)) ranges = { ...ranges, [k]: old[k] };
     }
     const t = nowIso();
     const row = {
@@ -1628,6 +1628,7 @@ export function brewRouter(db: DB) {
       if (method && !canGrind(grinder, method)) { d.grindSetting = null; warn(`${grinder.name} can't grind for that method, so the grind setting was left empty.`); }
       else if ((r?.min != null && linear < r.min) || (r?.max != null && linear > r.max) || (r?.safeMin != null && linear < r.safeMin) || (r?.safeMax != null && linear > r.safeMax)) { d.grindSetting = null; warn(`The suggested grind was outside ${grinder.name}'s dial, so it was left empty.`); }
       else if (method && isRecipe && !rangeFor(grinder, method)) { d.grindSetting = null; warn(`${grinder.name} has no range for that method yet, so the grind setting was left empty.`); }
+      else d.grindSetting = snapDial(grinder, d.grindSetting); // a setting the dial has
     };
     const filterVocab = loadBrewVocab().vocab;
     /** The filters of a brew or recipe draft: yours by id (else by exact name), a name alone for one you don't have; null = not said, [] = none used. */

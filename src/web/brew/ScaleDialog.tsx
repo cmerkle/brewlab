@@ -1,3 +1,4 @@
+import { GrindInput, HoldButton } from "./GrindInput";
 import { filtersWords, otherBasketOnly, type FiltersUsed } from "../../shared/coffeefilter";
 import { FilterSelect, filterNote, useFilterStart } from "./FilterSelect";
 import { filterTimeLine } from "../../shared/filtertime";
@@ -21,7 +22,7 @@ import { againstTarget, fmtTarget, scaleTarget, targetWords } from "../../shared
 import { fmtRatio, ratioOf, scaleSteps, scaleStepTimes, timeFactor, RATIO_TOGGLES, fmtG, stepTimes, timerState, nextStepNow, adjustPour, pouredWater, pourWeights, type Pours, type Step, type StepShift, hasUnscaledQuantities, hasTimeText, incompleteWaterTarget } from "../../shared/brew";
 import { DrankAmounts, pickKeys } from "./Drank";
 import { GrinderSwitcher, grindFor, grindLabel, useGrinders, methodOf } from "../grindui";
-import { doseGrindMove, roastGrindMove, moveGrind, fmtGrindMove, effectiveRanges, fmtGrind, toGrindNumber, settingForMethod, METHOD_LABELS, rangeFor, dialToValue, activeGrindInCurrentUnits } from "../../shared/grind";
+import { doseGrindMove, roastGrindMove, moveGrind, fmtGrindMove, effectiveRanges, fmtGrind, toGrindNumber, settingForMethod, METHOD_LABELS, rangeFor, dialToValue, activeGrindInCurrentUnits, fromThirds, stepParts } from "../../shared/grind";
 import { roastLevelOf } from "../../shared/stash";
 import { RatioCalculator, RatioFields, useHeldRatio } from "./RatioCalculator";
 import { MachineBrewScreen, TargetNow } from "./MachineBrew";
@@ -202,10 +203,14 @@ export function ResumeScaleDialog({ resume, onClose }: { resume: ActiveBrew; onC
       <button type="button" onClick={() => setAcceptedUnknownUnits(true)}>Continue with the saved setting</button>
     </div>
   </FullScreen>;
-  const adapt = (value: number | null, id: string | null, marker?: string | null) => activeGrindInCurrentUnits(value, gear.find((item) => item.id === id), resume.grindUnitVersion, marker);
+  const adapt = (value: number | null, id: string | null, marker?: string | null) => {
+    const g = gear.find((item) => item.id === id), v = activeGrindInCurrentUnits(value, g, resume.grindUnitVersion, marker);
+    // Kept by a version that wrote a dial in thirds as 5.1 for 5⅓.
+    return v != null && (resume.grindUnitVersion ?? 0) < 3 && stepParts(g?.grindRanges?.step) === 3 ? fromThirds(v) : v;
+  };
   const adjusted: ActiveBrew = {
     ...resume,
-    grindUnitVersion: 2,
+    grindUnitVersion: 3,
     grindMigrationMarker: gear.find((g) => g.id === resume.grinderId)?.grindUnitMigratedAt ?? null,
     planGrindMigrationMarker: gear.find((g) => g.id === resume.plan.grinderId)?.grindUnitMigratedAt ?? null,
     grind: adapt(resume.grind, resume.grinderId, resume.grindMigrationMarker),
@@ -594,7 +599,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
   useEffect(() => {
     if (savedToLog.current || phase === "done") { persisted.current = false; return; }
     const log = phase === "log" ? { rating, notes, photos, drinkers, brewerDrank, drankMl, drinkerMl, tasteTags, processTags, sliders, roasterNoteScores, dose: logDose, water: logWater, time: logTime, tempC: logTemp, timeline: logTl } : undefined;
-    const snap = { opId, uid, firstSave, origin: origin ?? resume?.origin, drink, plan, dose, water, grinderId, grind, bladePick, groundPick, grindSecondary, tempC, inventoryId, waterId, filterPick, suggestionFrom, trialUndo, trialWaterName, techniqueTip, techniqueTried, pulses, aidenRun, aidenPick, aidenRatio: ratioPick, tempSet, aidenBasis, grindUnitVersion: 2, grindMigrationMarker, planGrindMigrationMarker, timePct, log, own };
+    const snap = { opId, uid, firstSave, origin: origin ?? resume?.origin, drink, plan, dose, water, grinderId, grind, bladePick, groundPick, grindSecondary, tempC, inventoryId, waterId, filterPick, suggestionFrom, trialUndo, trialWaterName, techniqueTip, techniqueTried, pulses, aidenRun, aidenPick, aidenRatio: ratioPick, tempSet, aidenBasis, grindUnitVersion: 3, grindMigrationMarker, planGrindMigrationMarker, timePct, log, own };
     if (startAt) setPref(ACTIVE_KEY, { ...snap, phase, startAt, endAt, shifts, waitFor, pours } satisfies ActiveBrew);
     else setPref(ACTIVE_KEY, { ...snap, phase, notStarted: true, startAt: setupSavedAt.current, endAt: null, shifts: [], waitFor: null, pours: {} } satisfies ActiveBrew);
     persisted.current = true;
@@ -880,7 +885,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
 
   const grindField = (id: string, hint?: string) => (
     <Field label={`Grind setting${grinder?.units ? ` (${grinder.units})` : ""}`} htmlFor={id} hint={hint}>
-      <NumInput id={id} value={grind} onChange={(n) => setTypedGrind({ value: n })} min={0} max={10000} decimals={2} />
+      <GrindInput id={id} grinder={grinder} value={grind} onChange={(n) => setTypedGrind({ value: n })} />
     </Field>
   );
 
@@ -1205,24 +1210,8 @@ const fmtDiff = (d: number) => `${d > 0 ? "+" : "−"}${fmtG(Math.abs(d))} g`;
  */
 function PourAdjust({ target, poured, stepG, label, testId, onStep }: { target: number; poured?: number; stepG: number; label: string; testId?: string; onStep: (d: number) => void }) {
   const value = poured ?? target;
-  const timer = useRef<{ t?: number; i?: number; pointer?: boolean }>({});
-  const stop = () => { window.clearTimeout(timer.current.t); window.clearInterval(timer.current.i); timer.current.t = timer.current.i = undefined; };
-  useEffect(() => stop, []);
   const btn = (d: number, sign: string, name: string) => (
-    <button type="button" className="pour-btn" aria-label={`${name} ${fmtG(stepG)} g`} data-testid={d < 0 ? "pour-less" : "pour-more"}
-      disabled={d < 0 && value <= 0}
-      onPointerDown={(e) => {
-        if (e.button !== 0) return;
-        timer.current.pointer = true;
-        onStep(d);
-        stop();
-        timer.current.t = window.setTimeout(() => { timer.current.i = window.setInterval(() => onStep(d), 90); }, 450);
-      }}
-      onPointerUp={stop} onPointerLeave={stop} onPointerCancel={stop} onContextMenu={(e) => e.preventDefault()}
-      // Keyboard (Enter/Space) arrives as a click without a pointer press.
-      onClick={() => { if (timer.current.pointer) { timer.current.pointer = false; return; } onStep(d); }}>
-      {sign}
-    </button>
+    <HoldButton label={`${name} ${fmtG(stepG)} g`} testId={d < 0 ? "pour-less" : "pour-more"} disabled={d < 0 && value <= 0} onStep={() => onStep(d)}>{sign}</HoldButton>
   );
   return (
     <div className="pour-adjust">

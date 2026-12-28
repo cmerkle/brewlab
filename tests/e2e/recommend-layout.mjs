@@ -17,9 +17,9 @@ try {
     await page.getByRole("button", { name: /^More actions for/ }).first().click(); await page.getByRole("menuitem", { name: "Recommend a brew…" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Recommend a brew" }).click();
     await page.getByRole("button", { name: "Brew now" }).waitFor();
-    const bounds = await page.evaluate(() => Object.fromEntries(["re-brewer", "re-method", "re-dose", "re-water", "re-ratio", "re-grinder", "re-grind"].map((id) => { const el = document.getElementById(id), r = el.getBoundingClientRect(); return [id, { x: r.x, y: r.y, w: r.width, end: r.right - (el.tagName === "INPUT" ? parseFloat(getComputedStyle(el).paddingRight) : 0) }]; })));
+    const bounds = await page.evaluate(() => Object.fromEntries(["re-brewer", "re-method", "re-dose", "re-water", "re-ratio", "re-grinder", "re-grind"].map((id) => { const el = document.getElementById(id), box = el.closest(".grind-input") ?? el, r = box.getBoundingClientRect(); return [id, { x: r.x, y: r.y, w: r.width, end: r.right - (box.tagName === "INPUT" ? parseFloat(getComputedStyle(el).paddingRight) : box !== el ? 8 : 0) }]; })));
     // Grouped form: coffee / water / ratio side by side at every width (water a little wider for its g/oz switch); pickers and the grind are rows
-    // with their values lined up on the right (a number's box reaches further, so its text lines up).
+    // with their values lined up on the right (a number's box, and the grind's + button, reach 8px further, like every box in a group).
     for (const [a, b] of [["re-dose", "re-water"], ["re-water", "re-ratio"]]) {
       assert.ok(Math.abs(bounds[a].y - bounds[b].y) < 2, `${width}: ${a} and ${b} are not side by side`);
     }

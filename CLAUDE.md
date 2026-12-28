@@ -44,14 +44,19 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   grinder uses its saved `grindRanges` — copied from the gear library when installed, or entered
   by the user. No ranges for a method → "no conversion data yet", and the grinder stays selectable
   with a typed setting. Microns per click is a note only.
-- **Grind settings are numbers** (`grindSetting: number | null`) — the "dial" reading you set on
-  the grinder; the unit word comes from the grinder (`fmtGrind`). Conversion math runs on the
-  linear scale (`dialToValue`/`valueToDial`; they differ only for Ode-style `thirds`: dial 5.1 = 5⅓).
-  Legacy text is converted by `normalizeGrindSettings` (startup, seed, restore) and the API schema.
+- **Grind settings are numbers** (`grindSetting: number | null`) — what you set on the grinder; the unit word comes from the grinder
+  (`fmtGrind`). A dial whose step isn't a decimal (the Ode's ⅓: `stepParts`) keeps the exact fraction and shows it as one, "5⅓"; the old way of
+  writing those as 5.1 / 5.2 (`notation: "thirds"`) is gone (owner's choice 2026-12-27). `dropThirdsNotation` (startup, restore, seed; before
+  `syncGearWithLibrary`) converts what was saved, once; `fromThirds` also reads older items files, unfinished brews (`grindUnitVersion` < 3), queued
+  brews (`exactGrind`) and text like "5.1" for such a grinder. Legacy text is converted by `normalizeGrindSettings` (startup, seed, restore) and the API schema.
+- **Entering a grind** is always `GrindInput` (owner's choice 2026-12-27; Brew setup, the log, Log a brew / Edit brew, the recipe editor, the converter):
+  − / + move one step (`stepDial`; hold to repeat, ↑/↓ too), typing goes to the nearest step inside the physical min/max (`snapDial`), as you type, so a
+  Save straight from the field has it. `grindRanges.stepless` (gear editor *Stepless*, library data; missing = stepped, filled in by
+  `syncGearWithLibrary`, yours kept) keeps what's typed. No step = a plain number. A saved setting between the steps stays until it's changed.
 - **Dose nudge** (`doseGrindMove`, `settings.doseNudge`): on by default for rapid, pour-over and batch.
   Set a percentage of the starting grind setting per doubling, per grinder and method. Legacy
   percentage coefficients calibrate the automatic values. The starting setting is read on the
-  linear scale, including for dials marked in thirds, as its distance from **burr contact** (owner's choice 2026-12-21:
+  exact scale, as its distance from **burr contact** (owner's choice 2026-12-21:
   `grindRanges.contactDial`, `grindMagnitude`; library value only where the entry's scale counts from closed burrs, else
   blank; gear editor *Burrs touch at*). Unknown contact = burrs assumed to touch at 0, and Settings' grind sections and
   Brew setup's grind note say so (`contactAssumed`, `ContactAssumedNote`) and point to calibrating it. Method ranges are starting points and conversion data: they never clamp or size a move,
@@ -68,7 +73,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
 - **Prefer settings and data over constants.** Brewlab aims to be highly configurable: a
   behaviour with a tunable number or list belongs in `settings` (with a default) or in `catalog/`,
   not hard-coded. Library gear and custom gear share one shape — every field a library entry can
-  carry (ranges, per-method notes, notation, dial divisor, where-from/source/note, estimated rows
+  carry (ranges, per-method notes, stepless, dial divisor, where-from/source/note, estimated rows
   and how they were estimated) is editable in the gear editor. Two tests hold this: every library
   entry POSTed as custom gear matches its installed copy (`tests/setup.test.mjs`), and the
   onboarding e2e rebuilds four entries by hand in the editor. A new catalog field needs an editor

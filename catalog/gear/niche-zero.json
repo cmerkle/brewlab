@@ -1,6 +1,6 @@
 {
   "id": "niche-zero",
-  "version": 3,
+  "version": 4,
   "name": "Niche Zero",
   "brand": "Niche",
   "type": "grinder",
@@ -13,6 +13,7 @@
     "scale": "dial numbers",
     "min": 0,
     "step": 1,
+    "stepless": true,
     "methods": {
       "turkish": {
         "low": 0,

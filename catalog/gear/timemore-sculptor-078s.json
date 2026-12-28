@@ -1,6 +1,6 @@
 {
   "id": "timemore-sculptor-078s",
-  "version": 2,
+  "version": 3,
   "name": "Timemore Sculptor 078S",
   "brand": "Timemore",
   "type": "grinder",
@@ -15,6 +15,7 @@
     "min": 0,
     "max": 18,
     "step": 0.1,
+    "stepless": true,
     "methods": {
       "espresso": {
         "low": 0,

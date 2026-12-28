@@ -4,6 +4,7 @@
 import { filtersKey, filtersWords, sameFilters, type FiltersUsed } from "./coffeefilter.js";
 import { bladeWords } from "./blade.js";
 import type { Step } from "./brew.js";
+import { stepParts } from "./grind.js";
 import { groundWith, preGroundWords, PRE_GROUND } from "./grindsize.js";
 import { basketOf, basketWords, pulseCount, pulsesLogged, type AidenProfile } from "./aiden.js";
 
@@ -144,10 +145,10 @@ export function settingStrip<T extends DialBrew>(brews: T[], value: (b: T) => nu
 
 /* ---------- The Settings tab: each setting against an outcome, over comparable cups ---------- */
 
-/** What a grinder's dial allows: min/max and the Ode's thirds (5, 5.1 = 5⅓, 5.2 = 5⅔). */
-export interface DialLimits { grindRanges?: { min?: number | null; max?: number | null; notation?: string | null } | null }
+/** What a grinder's dial allows: min/max and, on a dial in fractions (the Ode's thirds), its steps. */
+export interface DialLimits { grindRanges?: { min?: number | null; max?: number | null; step?: number | null; stepless?: boolean } | null }
 /**
- * Whether a setting can exist on its grinder: within the dial's min/max and, on a thirds dial, on a third (.0/.1/.2).
+ * Whether a setting can exist on its grinder: within the dial's min/max and, on a dial in fractions, on one of them.
  * A setting that can't (an Ode at 100) is left out of analysis and counted, never rewritten. Unknown grinder: true.
  */
 export function onDial(setting: number, g: DialLimits | null | undefined): boolean {
@@ -155,7 +156,8 @@ export function onDial(setting: number, g: DialLimits | null | undefined): boole
   if (!r) return true;
   if (r.min != null && setting < r.min - 1e-9) return false;
   if (r.max != null && setting > r.max + 1e-9) return false;
-  if (r.notation === "thirds") { const tenth = Math.round((setting - Math.floor(setting)) * 100) / 10; if (Math.abs(tenth - Math.round(tenth)) > 0.01 || Math.round(tenth) > 2) return false; }
+  const n = r.stepless ? null : stepParts(r.step);
+  if (n && Math.abs(Math.round(setting * n) / n - setting) >= 0.005) return false;
   return true;
 }
 

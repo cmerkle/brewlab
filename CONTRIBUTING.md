@@ -47,6 +47,8 @@ A grinder may include `grindRanges` — the low/high setting **per brew method**
 "rangeInfo": { "confidence": "manufacturer", "source": "https://…", "note": "What the source says, quoted." }
 ```
 
+`step` is one click or mark of the dial. If the dial also stops between them, add `"stepless": true`, so a setting someone types is kept as it is.
+
 - `confidence`: `manufacturer` (the maker's manual, chart or site) or `community` (a published community chart). Both **must** cite a `source` URL.
 - Brew methods, finest to coarsest: `turkish`, `espresso`, `moka`, `aeropress`, `rapid` (OXO Rapid Brewer), `pourover` (V60), `batch` (drip coffee maker), `immersion` (French press), `coldbrew` — keep this order in `methods`, `notes`, `unsupported` and `estimated`. Give every method the grinder can do a range; list the ones it can't do in `grindRanges.unsupported` (e.g. `["turkish", "espresso"]` for a filter grinder) and say why in a `notes` entry (`npm test` checks every method is one or the other). There's no `espressoCapable` field any more: that's `"espresso"` in `unsupported`.
 - Transcribe what the source says per brew method. Don't convert microns or size bands into methods yourself.

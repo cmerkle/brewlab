@@ -163,7 +163,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
     ...(g.type === "brewer" && g.filterFits?.length ? { takesFilters: g.filterFits.map((x: any) => shapeLabel(x.fit)) } : {}),
     ...(isBlade(g) ? { bladeGrinder: true } : g.type === "grinder" ? { dial: { min: g.grindRanges?.min ?? null, max: g.grindRanges?.max ?? null },
       // Grind moves (dose, roast, trials) are a percentage of the distance from here; null = not calibrated, 0 assumed.
-      burrContact: g.grindRanges?.contactDial ?? null, methodRanges: g.grindRanges?.methods ?? {}, cannotGrind: g.grindRanges?.unsupported ?? [] } : {}) });
+      burrContact: g.grindRanges?.contactDial ?? null, step: g.grindRanges?.step ?? null, ...(g.grindRanges?.stepless ? { stepless: true } : {}), methodRanges: g.grindRanges?.methods ?? {}, cannotGrind: g.grindRanges?.unsupported ?? [] } : {}) });
   // brewedOn is the local day, the one the log shows and from/to filter on.
   const brewBrief = (b: any) => ({ id: b.id, brewedAt: b.brewedAt, brewedOn: localDayOf(b.brewedAt), coffee: b.coffee, bagId: b.inventoryId, recipeId: b.recipeId, recipeName: b.recipeName, brewerName: b.brewerName,
     grinderName: b.grinderName, method: b.method, doseG: b.doseG, waterG: b.waterG, tempC: b.tempC, grindSetting: b.grindSetting, ...(b.preGround ? { preGround: true, grindSize: b.grindSize ?? null } : bladeFields(b)), rating: b.rating, tasteTags: b.tasteTags,

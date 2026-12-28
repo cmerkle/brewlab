@@ -1,3 +1,4 @@
+import { GrindInput } from "./GrindInput";
 import { BladeFields, GroundFields, beansChange, bladeValue, groundValue, type GroundValue } from "./GrindFields";
 import { byBlade, isBlade } from "../../shared/blade";
 import { drinkWords } from "../../shared/drinks";
@@ -743,7 +744,7 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
           </Field>
           {blade ? <BladeFields idPrefix="bl" value={bladeValue(f)} onChange={(v) => setF((x) => ({ ...x, ...v }))} grinderId={f.grinderId} method={itsMethod ?? brew?.method ?? pickedRecipe?.method ?? null} doseG={held.dose} />
           : <Field label={`Grind setting${grinders.find((g) => g.id === f.grinderId)?.units ? ` (${grinders.find((g) => g.id === f.grinderId)!.units})` : ""}`} htmlFor="bl-grind">
-            <NumInput id="bl-grind" value={f.grindSetting} onChange={(n) => set("grindSetting", n)} min={0} max={10000} decimals={2} />
+            <GrindInput id="bl-grind" grinder={grinders.find((g) => g.id === f.grinderId)} value={f.grindSetting} onChange={(n) => set("grindSetting", n)} />
           </Field>}
         {!blade && (grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || f.grindSecondary) && <Field label={`${grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || "Secondary grind setting"} (optional)`} htmlFor="bl-grind-secondary" hint="This separate adjustment is not included in conversions."><input id="bl-grind-secondary" maxLength={100} value={f.grindSecondary} onChange={(e) => set("grindSecondary", e.target.value)} /></Field>}
         </div>}

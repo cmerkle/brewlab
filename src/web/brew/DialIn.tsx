@@ -17,7 +17,7 @@ import { useWidth, DriverList, rateColor } from "../insights/charts";
 import { ratingDrivers } from "../../shared/insights";
 import { programWords, bestCup, dialSteps, compassPoints, ratioOf, onDial, nextCup, comparePair, changesBetween, outcomesOf, outcomeOf, scatterOf, trendOf, bestGroup, applyFilter, comparableTo, filterOptions, FILTER_KEYS, ANY, type DialBrew, type DialFilter, type Outcome } from "../../shared/dialin";
 import { agesAt, type BagLife } from "../../shared/coffee";
-import { dialToValue, valueToDial, fmtGrind } from "../../shared/grind";
+import { dialToValue, valueToDial, fmtGrind, fmtGrindNumber, stepParts } from "../../shared/grind";
 import { adviseFromRules, fitBracketToAiden, stepWord, type AdviceInput, type SliderDef } from "../../shared/suggest";
 import { bracketAdvice } from "../../shared/brew-trial";
 import { AIDEN_PROFILES } from "../../shared/aiden";
@@ -82,7 +82,6 @@ function DialSummary({ rated }: { rated: Brew[] }) {
 /** One row of a side-by-side: label, the value as shown, and how cup a differs from cup b in words ("+2°C"), when it can say. */
 type CmpRow = { label: string; get: (x: Brew) => string | null; change?: (a: Brew, b: Brew) => string | null };
 const signed = (n: number, digits = 0) => `${n > 0 ? "+" : "−"}${Math.abs(n).toFixed(digits).replace(/\.0+$/, "")}`;
-const THIRDS = ["", "⅓", "⅔"];
 /** The settings of two cups side by side, in one order for the Compare tab and Next cup. */
 function cmpRows(bag: BagLife, gear: Gear[], fmt: Fmt): CmpRow[] {
   const day = (x: Brew) => { const d = agesAt(bag, new Date(x.brewedAt)).day; return d == null ? null : Math.floor(d); };
@@ -95,7 +94,7 @@ function cmpRows(bag: BagLife, gear: Gear[], fmt: Fmt): CmpRow[] {
       const g = gear.find((x) => x.id === a.grinderId) ?? null;
       const dv = g ? dialToValue(g, a.grindSetting) - dialToValue(g, b.grindSetting) : a.grindSetting - b.grindSetting;
       if (Math.abs(dv) < 1e-6) return null;
-      if (g?.grindRanges?.notation === "thirds") { const n = Math.round(Math.abs(dv) * 3), w = Math.floor(n / 3); return `${dv > 0 ? "+" : "−"}${w || ""}${THIRDS[n % 3]}`; }
+      if (stepParts(g?.grindRanges?.step)) return `${dv > 0 ? "+" : "−"}${fmtGrindNumber(Math.abs(dv), g)}`;
       const shown = fmt.grind(a, a.grindSetting), unit = shown.replace(/^[^A-Za-z]*/, "");
       return `${signed(dv, Number.isInteger(dv) ? 0 : 1)}${unit ? ` ${unit}` : ""}`;
     } },

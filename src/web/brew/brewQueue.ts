@@ -1,13 +1,16 @@
 // Brews saved without a connection: kept on this device, per person, and sent when the server answers again. Each has an
 // operation id the server remembers (`brew_ops`), so sending one twice (a reply that got lost) never adds a second brew.
 import { useSyncExternalStore } from "react";
-import { api, ApiError, type Brew, type FollowUp } from "../api";
+import { api, ApiError, type Brew, type FollowUp, type Gear } from "../api";
+import { fromThirds, stepParts } from "../../shared/grind";
 
 export interface QueuedBrew {
   opId: string;
   /** What Save would have posted (with its `brewedAt`). */
   body: Record<string, any>;
   savedAt: string;
+  /** Missing: kept before 0.26, when a dial in thirds was written 5.1 for 5⅓ (`readOldThirds`). */
+  exactGrind?: true;
   /** Why the server wouldn't take it (a bag deleted since, say): it waits for you rather than being sent again. */
   refused?: string | null;
 }
@@ -38,7 +41,7 @@ function write(uid: number, list: QueuedBrew[]): boolean {
 }
 /** Keep a brew to send later. The same form saved again replaces its earlier copy. */
 export const queueBrew = (uid: number, opId: string, body: QueuedBrew["body"]): boolean =>
-  write(uid, [...queuedBrews(uid).filter((q) => q.opId !== opId), { opId, body, savedAt: new Date().toISOString() }]);
+  write(uid, [...queuedBrews(uid).filter((q) => q.opId !== opId), { opId, body, savedAt: new Date().toISOString(), exactGrind: true }]);
 export const discardQueued = (uid: number, opId: string) => write(uid, queuedBrews(uid).filter((q) => q.opId !== opId));
 /** Try a refused brew again without the links that have gone since (its bag, water, photos or people); the names stay. */
 export const repairQueued = (uid: number, opId: string) => write(uid, queuedBrews(uid).map((q) => (q.opId !== opId ? q : { ...q, refused: null, body: { ...q.body, repair: true } })));
@@ -84,6 +87,13 @@ export const askSaved = (opId: string): Promise<{ saved: boolean } | null> =>
   timed((signal) => api.get<{ known?: boolean; saved: boolean }>(`/api/brews/ops/${encodeURIComponent(opId)}`, signal)).then((r) => (typeof r?.known === "boolean" ? r : null), () => null);
 
 export interface Sent { sent: number; /** Refused this time: listed with the reason. */ refused: number; /** Why it stopped early, in words. */ stopped: string | null }
+/** Brews kept by an older version, before they're sent. */
+async function readOldThirds(uid: number) {
+  if (!queuedBrews(uid).some((q) => !q.exactGrind && typeof q.body.grindSetting === "number")) return;
+  const gear = await timed((s) => api.get<Gear[]>("/api/gear", s));
+  write(uid, queuedBrews(uid).map((q) => (q.exactGrind ? q : { ...q, exactGrind: true, body: typeof q.body.grindSetting === "number" && stepParts(gear.find((g) => g.id === q.body.grinderId)?.grindRanges?.step) === 3
+    ? { ...q.body, grindSetting: fromThirds(q.body.grindSetting) } : q.body })));
+}
 let sending = false;
 const setSending = (v: boolean) => { sending = v; window.dispatchEvent(new Event(EVENT)); };
 export const useSending = () => useSyncExternalStore(subscribe, () => sending);
@@ -95,7 +105,7 @@ export async function sendQueued(uid: number): Promise<Sent | null> {
   setSending(true);
   try {
     // A server put back to a version from before the ids would add a brew again each time: wait until it knows them.
-    try { if (typeof (await timed((s) => api.get<{ known?: boolean }>(`/api/brews/ops/${queuedBrews(uid)[0].opId}`, s)))?.known !== "boolean") throw new TypeError("cut off"); }
+    try { await readOldThirds(uid); if (typeof (await timed((s) => api.get<{ known?: boolean }>(`/api/brews/ops/${queuedBrews(uid)[0].opId}`, s)))?.known !== "boolean") throw new TypeError("cut off"); }
     catch (e) {
       out.stopped = e instanceof ApiError && e.status === 404 ? "This Brewlab server is an older version. Waiting brews are sent once it's updated." : e instanceof ApiError && e.status === 401 ? "Sign in to send it." : "Brewlab still can't be reached.";
       return out;

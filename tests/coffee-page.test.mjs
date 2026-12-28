@@ -228,8 +228,8 @@ test("coffee page stats: used, cups left, cost per cup, last brewed, usual recip
 
 test("dialing in: settings that can't exist on the dial are left out, never rewritten", async () => {
   const { onDial } = await import("../dist/shared/dialin.js");
-  const ode = { grindRanges: { min: 1, max: 11, notation: "thirds" } };
-  assert.ok(onDial(5.1, ode) && onDial(5, ode) && onDial(5.2, ode) && onDial(11, ode));
+  const ode = { grindRanges: { min: 1, max: 11, step: 1 / 3 } };
+  assert.ok(onDial(16 / 3, ode) && onDial(5, ode) && onDial(5.67, ode) && onDial(11, ode));
   assert.ok(!onDial(5.5, ode), "not a third");
   assert.ok(!onDial(100, ode), "off the dial");
   assert.ok(!onDial(0.5, ode), "below the dial");

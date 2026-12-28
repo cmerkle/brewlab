@@ -161,13 +161,13 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
     coffeejsonId: src?.coffeejsonId ?? "",
     filterFits: (src?.filterFits ?? []) as FilterFit[],
     step: base?.step ?? null as number | null,
+    stepless: base?.stepless === true,
     min: base?.min ?? null as number | null,
     max: base?.max ?? null as number | null,
     safeMin: base?.safeMin ?? null as number | null,
     contactDial: base?.contactDial ?? null as number | null,
     safeMax: base?.safeMax ?? null as number | null,
     scale: base?.scale ?? "",
-    notation: (base?.notation ?? "decimal") as "decimal" | "thirds",
     dialDivisor: base?.dialDivisor ?? null as number | null,
     secondaryLabel: base?.secondaryLabel ?? "",
     secondaryEnabled: Boolean(base?.secondaryLabel),
@@ -227,7 +227,7 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
     }
     const methods: GrindRanges["methods"] = {};
     for (const m of filledRows) methods[m] = { low: ranges[m]!.low!, high: ranges[m]!.high! };
-    const r = estimateRanges({ methods, step: f.step, min: f.min, max: f.max, notation: f.notation, unsupported: cannot }, emptyRows, rules);
+    const r = estimateRanges({ methods, step: f.step, min: f.min, max: f.max, unsupported: cannot }, emptyRows, rules);
     const made = METHODS.filter((m) => r.methods[m]);
     setRanges((x) => {
       const next = { ...x };
@@ -281,10 +281,10 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
       const unsupported = METHODS.filter((m) => cannot.includes(m));
       grindRanges = Object.keys(methods).length || unsupported.length || f.secondaryEnabled || base?.secondaryLabel !== undefined
         || [f.min, f.max, f.step, f.safeMin, f.safeMax, f.contactDial, f.dialDivisor].some((v) => v != null)
-        ? { methods, ...(unsupported.length ? { unsupported } : {}), step: f.step, min: f.min, max: f.max, safeMin: f.safeMin, safeMax: f.safeMax, scale: f.scale || undefined,
+        ? { methods, ...(unsupported.length ? { unsupported } : {}), step: f.step, stepless: f.stepless || (base?.stepless === undefined ? undefined : false), min: f.min, max: f.max, safeMin: f.safeMin, safeMax: f.safeMax, scale: f.scale || undefined,
             // Left unset (not null) while still unknown, so the library can fill it in later; null = cleared by you.
             contactDial: f.contactDial ?? (base?.contactDial === undefined ? undefined : null),
-            notation: f.notation === "thirds" ? "thirds" : undefined, dialDivisor: f.dialDivisor, secondaryLabel: f.secondaryEnabled ? f.secondaryLabel.trim() : (base?.secondaryLabel !== undefined ? "" : undefined),
+            dialDivisor: f.dialDivisor, secondaryLabel: f.secondaryEnabled ? f.secondaryLabel.trim() : (base?.secondaryLabel !== undefined ? "" : undefined),
             notes: Object.keys(cleanNotes).length ? cleanNotes : undefined,
             adjustmentSpans: Object.keys(spans).length ? spans : undefined, direction: f.direction === "finer-up" ? f.direction : undefined }
         : null;
@@ -486,12 +486,15 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
             </Field>
             </div>
             <div className="group"><div className="cols cols-3">
-              <Field label="Step (rounding)" htmlFor="ge-step" info="Automatic recommendations round to this increment. For a stepless grinder, choose a useful dial-reading precision; it does not imply physical clicks."><NumInput id="ge-step" value={f.step} onChange={(n) => set("step", n)} decimals={3} fractions /></Field>
+              <Field label="Step" htmlFor="ge-step" info="One click or mark on the dial. The − and + by a grind setting move by it, and what you type goes to the nearest one."><NumInput id="ge-step" value={f.step} onChange={(n) => set("step", n)} decimals={3} fractions /></Field>
               <Field label="Physical min" htmlFor="ge-min"><NumInput id="ge-min" value={f.min} onChange={(n) => set("min", n)} decimals={2} /></Field>
               <Field label="Physical max" htmlFor="ge-max"><NumInput id="ge-max" value={f.max} onChange={(n) => set("max", n)} decimals={2} /></Field>
             </div>
+            <Field label="Stepless" htmlFor="ge-stepless" info="The dial also stops between the steps, so a setting you type is kept as it is. The step is then how far − and + move, and what suggestions round to.">
+              <Switch id="ge-stepless" checked={f.stepless} onChange={(v) => set("stepless", v)} aria-label="Stepless" />
+            </Field>
             <Field label="Burrs touch at" htmlFor="ge-contact" hint={<>The setting where the burrs just touch (often 0 when the dial counts from closed burrs). Brew setup and suggestions size grind moves as a percentage of the distance from here. Empty = not known: 0 is assumed.</>}>
-              <NumInput id="ge-contact" value={f.contactDial} onChange={(n) => set("contactDial", n)} decimals={2} fractions={f.notation === "thirds"} placeholder="not known" />
+              <NumInput id="ge-contact" value={f.contactDial} onChange={(n) => set("contactDial", n)} decimals={2} fractions placeholder="not known" />
             </Field>
             </div>
             <details><summary>Advanced grind adjustments</summary>
@@ -503,11 +506,6 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
             </details>
             <div className="group">
             <Field label="Scale description" htmlFor="ge-scale"><input id="ge-scale" value={f.scale} onChange={(e) => set("scale", e.target.value)} /></Field>
-              <Field label="Dial notation" htmlFor="ge-notation" info="Thirds: the digit after the point counts thirds, like the Fellow Ode (5.1 = 5⅓, 5.2 = 5⅔).">
-                <select id="ge-notation" value={f.notation} onChange={(e) => set("notation", e.target.value as "decimal" | "thirds")}>
-                  <option value="decimal">Decimal (5.5 = halfway)</option><option value="thirds">Thirds (5.1 = 5⅓)</option>
-                </select>
-              </Field>
               <Field label="Dial shows setting ÷" htmlFor="ge-divisor" hint="Note only, e.g. 10 for a dial that reads 7.2 at 72 clicks.">
                 <NumInput id="ge-divisor" value={f.dialDivisor} onChange={(n) => set("dialDivisor", n)} decimals={2} />
               </Field>

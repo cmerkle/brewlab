@@ -300,7 +300,7 @@ function CustomGrinder({ onDone }: { onDone: () => void }) {
     act(async () => {
       await api.post("/api/gear", {
         name: name.trim(), type: "grinder", category, units: blade ? null : units,
-        grindRanges: valid ? { step, methods: { pourover: { low, high } } } : null,
+        grindRanges: valid ? { step, ...(units === "clicks" ? {} : { stepless: true }), methods: { pourover: { low, high } } } : null,
       });
       await reload(["gear"]);
       onDone();

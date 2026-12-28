@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { useData, NumInput, usePref, CardHead } from "../ui";
+import { useData, usePref, CardHead } from "../ui";
+import { GrindInput } from "./GrindInput";
 import { useDialGrinders, useGrinders } from "../grindui";
 import { isBlade } from "../../shared/blade";
 import { sizeLabel, sizeRange } from "../../shared/grindsize";
@@ -133,7 +134,7 @@ function Converter({ onEditGrinder }: { onEditGrinder: (id: string) => void }) {
         </div>
         <div className="field">
           <label htmlFor="cv-value">Setting{from?.units ? ` (${from.units})` : ""}</label>
-          <NumInput id="cv-value" value={value} onChange={onValue} decimals={2} />
+          <GrindInput id="cv-value" grinder={from} value={value} onChange={onValue} />
         </div>
       {from && !fromRange && (
         <div className="muted">

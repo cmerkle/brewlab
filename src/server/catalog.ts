@@ -28,7 +28,7 @@ const GrindRangesSchema = z.object({
   safeMin: z.number().nullable().optional(),
   safeMax: z.number().nullable().optional(),
   step: z.number().positive().nullable().optional(),
-  notation: z.enum(["decimal", "thirds"]).optional(),
+  stepless: z.boolean().optional(),
   dialDivisor: z.number().positive().nullable().optional(),
   secondaryLabel: z.string().max(100).optional(),
   adjustmentSpans: z.partialRecord(z.enum(METHODS), z.number().positive()).optional(),
@@ -126,7 +126,6 @@ export const CatalogGear = z.object({
       if (r.min != null && v.low < r.min) issue(`${m}: low ${v.low} is below the grinder's min ${r.min}`, ["grindRanges", "methods", m]);
       if (r.max != null && v.high > r.max) issue(`${m}: high ${v.high} is above the grinder's max ${r.max}`, ["grindRanges", "methods", m]);
     }
-    if (r.notation === "thirds" && r.step != null && Math.abs(r.step - 1 / 3) > 1e-6) issue('notation "thirds" needs step 1/3', ["grindRanges", "step"]);
   }
 });
 export type CatalogGearT = z.infer<typeof CatalogGear>;
