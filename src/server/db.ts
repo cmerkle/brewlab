@@ -481,6 +481,8 @@ function migrate(db: DB) {
   if (!has("gear_items", "filterFits")) db.exec("ALTER TABLE gear_items ADD COLUMN filterFits TEXT");
   // The baskets a brewer has, JSON [{id, name, grams, fit}] (NULL = follow the library, filled by fillGearBaskets; [] = none), and the one a recipe or brew used {id, name, grams}.
   for (const [t, c] of [["gear_items", "baskets"], ["recipes", "basket"], ["brews", "basket"]]) if (!has(t, c)) db.exec(`ALTER TABLE ${t} ADD COLUMN ${c} TEXT`);
+  // Puck prep, JSON [{step, id, name}] (the accessory used); NULL = not recorded.
+  for (const t of ["recipes", "brews"]) if (!has(t, "puckPrep")) db.exec(`ALTER TABLE ${t} ADD COLUMN puckPrep TEXT`);
   if (!has("recipes", "aidenProfile")) db.exec("ALTER TABLE recipes ADD COLUMN aidenProfile TEXT");
   // Target time: when the brew should finish, in seconds; a brew keeps the target it was brewed to.
   for (const t of ["recipes", "brews"]) if (!has(t, "targetSec")) db.exec(`ALTER TABLE ${t} ADD COLUMN targetSec INTEGER`);

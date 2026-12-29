@@ -1,3 +1,4 @@
+import { MAX_PREP } from "../shared/puckprep.js";
 import { MAX_BASKETS } from "../shared/basket.js";
 import { BREW_PHOTO_PATH, GEAR_PHOTO_PATH, MAX_BREW_PHOTOS } from "../shared/brew-photos.js";
 import { CATEGORIES, GearCareOwnSchema } from "./catalog.js";
@@ -84,6 +85,9 @@ const usedFilters = z.array(z.object({
 /** The basket a recipe asks for or a brew used (one of its brewer's; a name alone for one it doesn't have). Null = not recorded; left out = kept. */
 const usedBasket = z.object({ id: str(60), name: z.string().trim().min(1, "Give the basket a name").max(100), grams: z.number().positive().max(200, "A basket holds at most 200 g").nullable().optional() }).nullable().optional();
 
+/** Puck prep steps and the accessory for each. Null = not recorded; left out = kept. */
+const usedPrep = z.array(z.object({ step: z.string().trim().min(1, "Name the puck prep step").max(60), id: str(100), name: str(200) })).max(MAX_PREP, `At most ${MAX_PREP} puck prep steps`).nullable().optional();
+
 export const RecipeSchema = z.object({
   name: z.string().trim().min(1, "Name is required").max(200),
   brewerId: str(100),
@@ -112,6 +116,7 @@ export const RecipeSchema = z.object({
   /** Coffee filters: null = not recorded, [] = none used. Left out = kept. */
   filters: usedFilters,
   basket: usedBasket,
+  puckPrep: usedPrep,
   waterId: z.number().int().nullable().optional(),
   waterName: str(200),
   /** The roast the recipe was written for (a roast level; null = the roast nudge's baseline). */
@@ -180,6 +185,7 @@ export const BrewSchema = z.object({
   /** Coffee filters: null = not recorded, [] = none used. Left out = kept. */
   filters: usedFilters,
   basket: usedBasket,
+  puckPrep: usedPrep,
   waterId: z.number().int().nullable().optional(),
   waterName: str(200),
   /** How it tasted (your own) and how it went (the brewer's): tags, like a bag's tasting notes. */

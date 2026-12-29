@@ -138,7 +138,7 @@ export function coffeeJsonRouter(db: DB) {
     name: rec.name, method: isMethod(rec.method) ? rec.method : null, doseG: rec.doseG, waterG: rec.waterG, tempC: rec.tempC ?? null,
     grindSetting: rec.grindSetting ?? null, grindSize: rec.grindSize ?? null, grindTimeSec: rec.grindTimeSec ?? null, steps: rec.steps ?? [], notes: rec.notes ?? null,
     brewerId: rec.brewerId, brewerName: rec.brewerName, grinderId: rec.grinderId, grinderName: rec.grinderName, targetSec: rec.targetSec ?? null,
-    drink: rec.drink ?? null, milkG: rec.milkG ?? null, milkType: rec.milkType ?? null, basket: rec.basket ?? null,
+    drink: rec.drink ?? null, milkG: rec.milkG ?? null, milkType: rec.milkType ?? null, basket: rec.basket ?? null, puckPrep: rec.puckPrep ?? null,
     filters: (rec.filters ?? null)?.map((f: UsedFilter) => ({ ...f, material: f.id != null ? materialOf(f.id) : null })) ?? null,
   });
   const gearFor = (gear: Grinder[], rec: any) => {

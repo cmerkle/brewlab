@@ -27,7 +27,7 @@ export const FIELDS: Record<ItemKind, string[]> = {
   filters: ["id", "catalogId", "catalogSize", "name", "brand", "material", "color", "size", "fits", "packSize", "notes", "source"],
   waters: ["id", "catalogId", "name", "baseId", "baseName", "baseGh", "baseKh", "volume", "volumeUnit", "additives", "concentrate", "notes", "source"],
   bags: ["id", "name", "roaster", "origin", "processMethod", "decaffeination", "variety", "producer", "elevationLow", "elevationHigh", "species", "components", "roastLevel", "roastDate", "restWindow", "amountG", "url", "tastingNotes", "preGround", "grindSize"],
-  recipes: ["id", "name", "brewerId", "brewerName", "method", "coffee", "doseG", "waterG", "tempC", "grinderId", "grinderName", "grindSetting", "grindSecondary", "preGround", "grindSize", "grindTimeSec", "steps", "notes", "favorite", "inventoryId", "waterId", "waterName", "roastLevel", "targetSec", "drink", "milkG", "milkType", "filters", "basket"],
+  recipes: ["id", "name", "brewerId", "brewerName", "method", "coffee", "doseG", "waterG", "tempC", "grinderId", "grinderName", "grindSetting", "grindSecondary", "preGround", "grindSize", "grindTimeSec", "steps", "notes", "favorite", "inventoryId", "waterId", "waterName", "roastLevel", "targetSec", "drink", "milkG", "milkType", "filters", "basket", "puckPrep"],
 };
 /** A bag's own history and opinions: only with "Include personal details". Photos never travel (they're uploads). */
 export const PERSONAL_BAG_FIELDS = ["purchaseDate", "openedDate", "finishedDate", "frozenPeriods", "price", "rating", "notes"];
@@ -146,6 +146,7 @@ export function bodyFor(kind: ItemKind, item: Row, ids: IdMap): Row {
     if (Array.isArray(item.filters)) b.filters = item.filters.map((f: Row) => ({ ...f, id: look(ids.filters, f.id) }));
     // The basket is found again by name: its brewer here may be one of your own.
     if (item.basket) b.basket = { ...item.basket, id: null };
+    if (Array.isArray(item.puckPrep)) b.puckPrep = item.puckPrep.map((x: Row) => ({ ...x, id: look(ids.gear, x.id) }));
     // An unlinked grinder keeps its setting only with its name (the setting means nothing on another grinder).
     if (b.grinderId == null && item.grinderId != null && !b.grinderName) b.grindSetting = null;
     // An Aiden profile only rides with a brewer it links to.
@@ -236,6 +237,7 @@ export function linkedChoice(data: Record<ItemKind, Row[]>, kind: ItemKind, id: 
     for (const g of [r.brewerId, r.grinderId]) if (has("gear", g)) c.gear.add(g);
     addWater(r.waterId);
     for (const f of r.filters ?? []) if (has("filters", f.id)) c.filters.add(f.id);
+    for (const x of r.puckPrep ?? []) if (has("gear", x.id)) c.gear.add(x.id);
     if (withBag && has("bags", r.inventoryId)) c.bags.add(r.inventoryId);
   };
   if (kind === "filters" && has("filters", id)) c.filters.add(id);

@@ -121,6 +121,8 @@ export const researchSupported = () => llmConfig().researchSupported;
 const DecaffeinationOut = z.enum(Object.keys(DECAFFEINATION_METHODS) as Decaffeination[]).nullable().default(null)
   .describe("Decaffeination separate from the cherry process, only when stated. ea means ethyl acetate or sugarcane, decaf means the method is unknown, and none means explicitly not decaffeinated.");
 
+/** What was done to the coffee before an espresso shot. */
+const PrepOut = z.array(z.object({ step: z.string().max(60), toolId: z.string().max(100).nullable().describe("the id of the person's accessory it was done with, else null") })).max(10).nullable().default(null).describe("espresso only: the puck prep steps, only when stated or taken from a recipe; null when not said");
 /** One of the brewer's own baskets, by name. */
 const BasketNameOut = z.string().max(120).nullable().default(null).describe("the basket used, by the name in that brewer's baskets; only when stated or taken from a recipe, else null");
 /** The coffee filters of a brew or recipe draft. "No filter" is its own answer: an empty list only means nothing was said. */
@@ -350,7 +352,7 @@ const BrewDraftOut = z.object({
   drink: z.string().max(60).nullable().default(null).describe("espresso or moka only: what it was made into, in Brewlab's words when one fits (listed in the instructions), else as stated; null when not said"),
   milkG: z.number().min(0).max(2000).nullable().default(null).describe("milk in grams, only when stated"), milkType: z.string().max(60).nullable().default(null).describe("the milk, in Brewlab's words when one fits (listed in the instructions); only when stated"),
   drankMl: z.number().min(1).max(5000).nullable().default(null).describe("how much of the brew the person drank, in ml (1 fl oz = 29.6 ml), only when they say they had part of it; else null"),
-  filters: UsedFiltersOut, noFilter: NoFilterOut, basket: BasketNameOut,
+  filters: UsedFiltersOut, noFilter: NoFilterOut, basket: BasketNameOut, puckPrep: PrepOut,
   preGround: z.boolean().nullable().default(null).describe("true when the coffee was bought ground (no grinder or grind setting then); null = as the bag is"), grindSize: GrindSizeOut, grindTimeSec: GrindTimeOut,
   /** The scales (How it brewed / Flavour): a scale id and its stop, 1–5 (3 = the middle). */
   scales: z.array(z.object({ id: z.string().max(40), stop: z.number().int().min(1).max(5) })).max(10).default([])
@@ -369,7 +371,7 @@ const RecipeDraftOut = z.object({ editId: editId("recipe"), name: z.string().max
   coffee: z.string().max(200).nullable().describe("the coffee's name when it isn't a bag in the Stash (inventoryId null); null when inventoryId is set"), method: z.enum(METHODS).nullable(), roastLevel: z.string().max(200).nullable(), doseG: z.number().min(0.1).max(500).nullable(), waterG: z.number().min(1).max(5000).nullable(), tempC: z.number().min(0).max(100).nullable(), grindSetting: z.number().min(0).max(10000).nullable(), preGround: z.boolean().nullable().default(null).describe("true when the recipe is for coffee bought ground (no grinder or grind setting then); null = as its coffee is"), grindSize: GrindSizeOut, grindTimeSec: GrindTimeOut, targetSec: z.number().int().min(1).max(36000).nullable().describe("when the whole brew should finish, in seconds (e.g. 30 for an espresso shot); null when unknown"),
   drink: z.string().max(60).nullable().default(null).describe("espresso or moka only: what it was made into, in Brewlab's words when one fits (listed in the instructions), else as stated; null when not said"),
   milkG: z.number().min(0).max(2000).nullable().default(null).describe("milk in grams, only when stated"), milkType: z.string().max(60).nullable().default(null).describe("the milk, in Brewlab's words when one fits (listed in the instructions); only when stated"),
-  filters: UsedFiltersOut, noFilter: NoFilterOut, basket: BasketNameOut,
+  filters: UsedFiltersOut, noFilter: NoFilterOut, basket: BasketNameOut, puckPrep: PrepOut,
   notes: z.string().max(5000).nullable(), steps: z.array(z.object({ label: z.string().max(200), detail: z.string().max(500).nullable(), atSec: z.number().min(0).max(36000).nullable(), targetWaterG: z.number().min(0).max(5000).nullable() })).max(50) ,
   aidenProfile: AidenDraftOut.nullable().describe("for every new recipe whose brewer takesAidenProfiles; else null") });
 /** What gear or a pack of filters cost and when it was bought. */

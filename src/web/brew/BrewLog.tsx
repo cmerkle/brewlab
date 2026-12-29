@@ -1,3 +1,5 @@
+import { prepWords, type PuckPrep } from "../../shared/puckprep";
+import { PrepFields, prepPayload, usePrepStart } from "./PuckPrep";
 import { basketWords, type BasketUsed } from "../../shared/basket";
 import { BasketNote, BasketSelect, useBasketStart } from "./BasketSelect";
 import { offered } from "../../shared/gear";
@@ -367,6 +369,7 @@ export function BrewFacts({ brew: b, stepsOpen = false }: { brew: Brew; stepsOpe
     ...(bt != null && b.totalTimeSec == null ? [["Target time", fmtTarget(bt)] as [string, string]] : []),
     ["Water recipe", b.waterName],
     ["Basket", basketWords(b.basket)],
+    ["Puck prep", prepWords(b.puckPrep)],
     ["Filter", filtersWords(b.filters)],
   ];
   return (
@@ -510,7 +513,7 @@ const recipeBeans = (x: { preGround: boolean; grindSize: string | null; inventor
   return x.inventoryId == null && !x.grinderId && untouched && (r.preGround || x.preGround) ? groundValue(r.preGround ? r : null) : groundValue(x);
 };
 
-export type AssistantBrewDraft = { photo?: string | null; photoId?: string | null; coffee: string | null; inventoryId: number | null; recipeId: number | null; brewedOn: string | null; brewerId: string | null; grinderId: string | null; doseG: number | null; waterG: number | null; tempC: number | null; grindSetting: number | null; grindTimeSec?: number | null; preGround?: boolean | null; grindSize?: string | null; rating: number | null; tasteTags: string[]; processTags: string[]; notes: string | null; totalTimeSec: number | null; scales?: { id: string; stop: number }[]; drink?: string | null; basket?: BasketUsed; milkG?: number | null; milkType?: string | null; drankMl?: number | null; filters?: FiltersUsed };
+export type AssistantBrewDraft = { photo?: string | null; photoId?: string | null; coffee: string | null; inventoryId: number | null; recipeId: number | null; brewedOn: string | null; brewerId: string | null; grinderId: string | null; doseG: number | null; waterG: number | null; tempC: number | null; grindSetting: number | null; grindTimeSec?: number | null; preGround?: boolean | null; grindSize?: string | null; rating: number | null; tasteTags: string[]; processTags: string[]; notes: string | null; totalTimeSec: number | null; scales?: { id: string; stop: number }[]; drink?: string | null; basket?: BasketUsed; puckPrep?: PuckPrep; milkG?: number | null; milkType?: string | null; drankMl?: number | null; filters?: FiltersUsed };
 export function BrewForm({ brew, copyOf, onClose, draft, onSaved, resume, onEdit, warnings, aiEdit, changes, onDiscard, bagId = null, keep = false }: { brew: Brew | null; /** A new log starting from how this one was made; how it tasted, its photos and notes start empty. */ copyOf?: Brew; onClose: () => void; draft?: AssistantBrewDraft; onSaved?: () => void; /** A new log with this bag picked (a coffee's page). */ bagId?: number | null;
   /** Keep what's typed for a page reload (`useKeepForReload`; `resume` then carries it back, with `base` = the form as first opened). */ keep?: boolean } & DraftProps) {
   const { limits, gear, bags, recipes, reload, toast, act, settings, filters: myFilters } = useData();
@@ -552,6 +555,7 @@ export function BrewForm({ brew, copyOf, onClose, draft, onSaved, resume, onEdit
     filters: (src ? src.filters ?? null : draft?.filters ?? undefined) as FiltersUsed | undefined,
     // …and the basket, the same way.
     basket: (src ? src.basket ?? null : draft?.basket ?? undefined) as BasketUsed | undefined,
+    puckPrep: (src ? src.puckPrep ?? null : draft?.puckPrep ?? undefined) as PuckPrep | undefined,
     // The other people it was for ("Who drank this?").
     // The Aiden basket picked here (none: the brew's own, or its recipe's).
     aidenBasket: (copyOf?.aidenProgram ? basketOf(copyOf.waterG, copyOf.method) : null) as AidenBasket | null,
@@ -609,6 +613,7 @@ export function BrewForm({ brew, copyOf, onClose, draft, onSaved, resume, onEdit
   };
   const filterMethod = itsMethod ?? logMethod ?? null;
   const basketStart = useBasketStart(pickedRecipe?.basket, f.brewerId), basketNow = onAiden ? null : f.basket === undefined ? basketStart.basket : f.basket;
+  const prepStart = usePrepStart(pickedRecipe?.puckPrep, f.brewerId, logMethod ?? filterMethod), prepNow = f.puckPrep === undefined ? prepStart.prep : f.puckPrep;
   const filterStart = useFilterStart(pickedRecipe?.filters, f.brewerId, filterMethod, pickedRecipe?.method as Method | undefined, basketNow);
   const filtersNow = f.filters === undefined ? filterStart.filters : f.filters;
   const drinkShown = logMethod ? Boolean(vocab && asksDrink(logMethod, vocab)) : Boolean(f.drink || f.milkG != null || f.milkType);
@@ -664,7 +669,7 @@ export function BrewForm({ brew, copyOf, onClose, draft, onSaved, resume, onEdit
     const moved = (brew ? brewedOn !== localDay(savedBrew?.brewedAt ?? brew.brewedAt) : brewedOn < today);
     const [y, m, d] = brewedOn.split("-").map(Number);
     const { photos, aidenBasket: _basket, ...fields } = form;
-    const body = { ...fields, filters: filtersNow, basket: basketNow, ...(!brew || JSON.stringify(photos) !== JSON.stringify(savedBrew?.photos ?? []) ? { photos } : {}),
+    const body = { ...fields, filters: filtersNow, basket: basketNow, puckPrep: prepPayload(prepNow), ...(!brew || JSON.stringify(photos) !== JSON.stringify(savedBrew?.photos ?? []) ? { photos } : {}),
       recipeName: f.recipeName || null, coffee: f.coffee || null, notes: f.notes || null,
       ...(f.preGround ? { grinderId: null, grinderName: null, grindSetting: null, grindSecondary: null, grindTimeSec: null } : blade ? { grindSecondary: null } : { grindSize: null, grindTimeSec: null }),
       // Only the amounts changed here, so one that person has since put right in their own log isn't undone.
@@ -765,6 +770,7 @@ export function BrewForm({ brew, copyOf, onClose, draft, onSaved, resume, onEdit
           </Field>}
         {!blade && (grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || f.grindSecondary) && <Field label={`${grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || "Secondary grind setting"} (optional)`} htmlFor="bl-grind-secondary" hint="This separate adjustment is not included in conversions."><input id="bl-grind-secondary" maxLength={100} value={f.grindSecondary} onChange={(e) => set("grindSecondary", e.target.value)} /></Field>}
         </div>}
+        <PrepFields idPrefix="bl" method={logMethod ?? filterMethod} value={prepNow} onChange={(v) => set("puckPrep", v)} />
         <div className="group">
           {onAiden ? <AidenAmountFields recipe={{ waterG: itsWater, doseG: held.dose, ratio: itsRatio, basket: itsBasket }} cold={aidenIsCold} weighed past idPrefix="bl" onChange={setAidenAmounts} />
             : <RatioFields held={held} idPrefix="bl" method={filterMethod} waterLabel={waterLabel} />}

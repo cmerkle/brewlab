@@ -2,6 +2,7 @@
 // The words and the rules of thumb are data (catalog/brew-vocab.json); this turns a brew's tags and
 // ratings into at most a couple of concrete changes. The AI path (server, llm.ts) returns the same
 // `Advice` shape, so the app shows and applies both the same way.
+import type { PrepStepDef } from "./puckprep.js";
 import { isBlade } from "./blade.js";
 import type { Step } from "./brew.js";
 import { aidenRatioTrial } from "./aidenfit.js";
@@ -44,6 +45,9 @@ export interface BrewVocab {
   methodDrinks?: Partial<Record<Method, string>>;
   /** Where the coffee filter field asks for a place, isn't shown, or waits behind a button (src/shared/coffeefilter.ts). */
   filterPlaceMethods?: Method[];
+  /** Puck prep (puckprep.ts): the steps, and the methods that ask about it. */
+  prepSteps?: PrepStepDef[];
+  prepMethods?: Method[];
   /** Whose brewers have baskets to list, and how far over a basket's size a dose may go before it's called too big. */
   basketMethods?: Method[];
   basketRoomG?: number;

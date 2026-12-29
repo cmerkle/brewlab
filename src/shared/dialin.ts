@@ -1,6 +1,7 @@
 // Dialing in (the coffee page's card): the best cup and its settings, what changed from one cup to the next, and the
 // cups on the compass (the dial-in scales). Pure functions over a coffee's brews; the card is src/web/brew/DialIn.tsx.
 
+import { prepWords, samePrep, type PuckPrep } from "./puckprep.js";
 import { basketKey, basketWords as nameOf, sameBasket, type BasketUsed } from "./basket.js";
 import { filtersKey, filtersWords, sameFilters, type FiltersUsed } from "./coffeefilter.js";
 import { bladeWords } from "./blade.js";
@@ -31,6 +32,8 @@ export interface DialBrew {
   filters?: FiltersUsed;
   /** The brewer's basket, the same way. */
   basket?: BasketUsed;
+  /** Puck prep, the same way. */
+  puckPrep?: PuckPrep;
   sliders?: Record<string, number>;
   recipeId?: number | null;
   brewerId?: string | null;
@@ -64,7 +67,7 @@ export function settingsKey(b: DialBrew): string {
 }
 
 /** Made the same way, as far as both say: a filter that isn't recorded doesn't set two cups apart. */
-const sameWay = (a: DialBrew, b: DialBrew) => settingsKey(a) === settingsKey(b) && sameFilters(a.filters, b.filters) && sameBasket(a.basket, b.basket);
+const sameWay = (a: DialBrew, b: DialBrew) => settingsKey(a) === settingsKey(b) && sameFilters(a.filters, b.filters) && sameBasket(a.basket, b.basket) && samePrep(a.puckPrep, b.puckPrep);
 
 /**
  * The best cup so far: the highest rating (the latest of equals), with how many rated cups were made the same way and
@@ -78,7 +81,7 @@ export function bestCup<T extends DialBrew>(brews: T[]): { brew: T; same: number
   return { brew, same: twins.length, avg: twins.reduce((a, b) => a + b.rating!, 0) / twins.length };
 }
 
-export interface Change { field: "grinder" | "grind" | "temp" | "ratio" | "dose" | "recipe" | "brewer" | "water" | "filter" | "basket" | "program"; text: string }
+export interface Change { field: "grinder" | "grind" | "temp" | "ratio" | "dose" | "recipe" | "brewer" | "water" | "filter" | "basket" | "prep" | "program"; text: string }
 /**
  * What changed from one cup to the next, in words ("Grind 24 → 25 clicks"). `grind` formats a setting on the cup's
  * grinder and `temp` a temperature (the person's units). A different grinder is one change (its setting isn't comparable).
@@ -105,6 +108,7 @@ export function changesBetween(prev: DialBrew, cur: DialBrew, fmt: { grind: (b: 
   if ((prev.recipeName ?? "") !== (cur.recipeName ?? "")) out.push({ field: "recipe", text: `Recipe → ${cur.recipeName ?? "none"}` });
   if ((prev.brewerName ?? "") !== (cur.brewerName ?? "")) out.push({ field: "brewer", text: `Brewer → ${cur.brewerName ?? "none"}` });
   if ((prev.waterName ?? "") !== (cur.waterName ?? "")) out.push({ field: "water", text: `Water recipe → ${cur.waterName ?? "none"}` });
+  if (!samePrep(prev.puckPrep, cur.puckPrep)) out.push({ field: "prep", text: `Puck prep ${prepWords(prev.puckPrep)} → ${prepWords(cur.puckPrep)}` });
   if (!sameBasket(prev.basket, cur.basket)) out.push({ field: "basket", text: `Basket ${nameOf(prev.basket)} → ${nameOf(cur.basket)}` });
   if (!sameFilters(prev.filters, cur.filters)) out.push({ field: "filter", text: `Filter ${prev.filters!.length ? filtersWords(prev.filters) : "none"} → ${cur.filters!.length ? filtersWords(cur.filters) : "none"}` });
   return out;

@@ -17,6 +17,8 @@
 - **Baskets.** List an espresso machine's baskets in its editor, with how much coffee each is made for. Recipes and brews say which one they use, Brew setup starts with it, and a dose
   that's too big for it is pointed out. Dialing in treats another basket as another setup, and Insights compares them. The Aiden's single-serve and batch baskets are still part of
   its profile.
+- **Puck prep.** Espresso recipes and brews can say how the puck was prepared (spray, shake, WDT, distribute, tamp, or your own steps) and with which of your tools. Brew setup starts with the recipe's
+  steps, or the last ones used on that machine. Dialing in points out when they changed.
 - Blind shaker is an accessory type, under Puck prep.
 - Settings pickers that don't fit beside their label fill the row below it.
 - Prices always show their cents ($285.80, not $285.8), in the fields and everywhere they're listed.

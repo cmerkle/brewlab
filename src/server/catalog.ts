@@ -1,3 +1,4 @@
+import { MAX_PREP } from "../shared/puckprep.js";
 import { MAX_BASKETS, tidyBaskets, type Basket } from "../shared/basket.js";
 import { isBlade } from "../shared/blade.js";
 // The gear & recipe library ("catalog") — data files under catalog/, not code.
@@ -745,6 +746,9 @@ const BrewVocabSchema = z.object({
     .refine((l) => new Set(l.map((x) => x.id)).size === l.length, "slider ids must be unique").default([]),
   filtersAbout: z.string().optional(),
   filterPlaceMethods: z.array(z.enum(METHODS)).optional(),
+  prepAbout: z.string().optional(),
+  prepMethods: z.array(z.enum(METHODS)).optional(),
+  prepSteps: z.array(z.object({ label: z.string().min(1).max(60), aliases: z.array(z.string().min(1).max(60)).optional(), tools: z.array(z.string().min(1).max(60)).optional() })).max(MAX_PREP).optional(),
   basketsAbout: z.string().optional(),
   basketsSources: z.array(z.string()).optional(),
   basketMethods: z.array(z.enum(METHODS)).optional(),

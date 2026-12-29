@@ -6,6 +6,7 @@
 //  Compass   cups placed by two chosen taste scales (with clarity as the ring), with For next time;
 //  Progress  the ratings cup by cup, numbered like the list of what changed before each.
 // The logic is src/shared/dialin.ts; scales and rules are data (catalog/brew-vocab.json).
+import { prepWords } from "../../shared/puckprep";
 import { basketMost, basketWords } from "../../shared/basket";
 import { filtersKey, filtersWords } from "../../shared/coffeefilter";
 import { drawdownSec, filterTrial } from "../../shared/filtertime";
@@ -118,6 +119,7 @@ function cmpRows(bag: BagLife, gear: Gear[], fmt: Fmt): CmpRow[] {
     { label: "Brewer", get: (x) => x.brewerName },
     { label: "Water", get: (x) => x.waterName },
     { label: "Basket", get: (x) => basketWords(x.basket) },
+    { label: "Puck prep", get: (x) => prepWords(x.puckPrep) },
     { label: "Filter", get: (x) => filtersWords(x.filters) },
   ];
 }
@@ -405,6 +407,7 @@ function SettingsTab({ bag, filter, gear, win, fmt, dialogs }: { bag: BagLife; f
     { id: "recipe", label: "Recipe", get: (b) => b.recipeName ?? "No recipe" },
     { id: "water", label: "Water recipe", get: (b) => b.waterName ?? "No water recipe" },
     { id: "basket", label: "Basket", get: (b) => basketWords(b.basket) },
+    { id: "prep", label: "Puck prep", get: (b) => prepWords(b.puckPrep) },
     { id: "filter", label: "Filter", get: (b) => filtersWords(b.filters) },
     { id: "brewer", label: "Brewer", get: (b) => b.brewerName },
     { id: "grinder", label: "Grinder", get: groundWith },

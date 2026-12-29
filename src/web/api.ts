@@ -1,3 +1,4 @@
+import type { PuckPrep } from "../shared/puckprep";
 import type { Basket, BasketUsed } from "../shared/basket";
 import type { GrindSize } from "../shared/grindsize";
 import type { AidenProfile, RecipeAiden } from "../shared/aiden";
@@ -224,6 +225,8 @@ export interface Recipe {
   filters: FiltersUsed;
   /** The brewer's basket (null = not recorded). */
   basket: BasketUsed;
+  /** Puck prep (null = not recorded). */
+  puckPrep: PuckPrep;
   /** The roast it was written for (a roast level label; null = the roast nudge's baseline). */
   roastLevel: string | null;
   /** When the whole brew should finish, in seconds. */
@@ -286,6 +289,8 @@ export interface Brew {
   filters: FiltersUsed;
   /** The brewer's basket (null = not recorded). */
   basket: BasketUsed;
+  /** Puck prep (null = not recorded). */
+  puckPrep: PuckPrep;
   /** Households: false = someone else's brew you drank (only your rating and notes are yours). */
   mine?: boolean;
   /** Who made it, when it isn't you. */

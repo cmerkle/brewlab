@@ -1,3 +1,4 @@
+import { asksPrep, prepWords, startPrep, type PuckPrep } from "../shared/puckprep.js";
 import { basketFull, basketOn, basketWords as espressoBasket, readBasketWords, startBasket, usedBasket, withBasket, type BasketUsed } from "../shared/basket.js";
 import { bladeWords, isBlade, lastBladeUse, runTime } from "../shared/blade.js";
 // The assistant's read-only lookups: the model asks for what it needs instead of getting every record
@@ -91,7 +92,7 @@ const once = <T,>(load: () => T) => { let v: T | undefined; return () => (v ??= 
 export interface Focus {
   kind: "bag" | "recipe" | "brew" | "setup";
   id?: number | string | null;
-  setup?: { recipeId?: number | null; bagId?: number | null; grinderId?: string | null; doseG?: number | null; waterG?: number | null; tempC?: number | null; grindSetting?: number | null; aidenBasket?: AidenBasket | null; basket?: BasketUsed; aidenRatio?: number | null; aidenPulses?: number | null; grindSize?: string | null; grindTimeSec?: number | null; drink?: string | null; milkG?: number | null; milkType?: string | null; filters?: FiltersUsed } | null;
+  setup?: { recipeId?: number | null; bagId?: number | null; grinderId?: string | null; doseG?: number | null; waterG?: number | null; tempC?: number | null; grindSetting?: number | null; aidenBasket?: AidenBasket | null; basket?: BasketUsed; puckPrep?: PuckPrep; aidenRatio?: number | null; aidenPulses?: number | null; grindSize?: string | null; grindTimeSec?: number | null; drink?: string | null; milkG?: number | null; milkType?: string | null; filters?: FiltersUsed } | null;
 }
 
 /** Local midnight after a YYYY-MM-DD day: the next calendar day, not +24 h (a daylight-saving day is 23 or 25 hours). */
@@ -136,7 +137,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
   const filterBrief = (f: any) => ({ id: f.id, name: f.name, ...(f.photo ? { hasPhoto: true } : {}), brand: f.brand, material: f.material, color: f.color, size: f.size, shape: f.fits[0] ? shapeLabel(f.fits[0]) : null,
     fitsBrewers: gearRows.filter((g: any) => g.type === "brewer" && filterFitsBrewer(f.fits, g) === true).map((g: any) => g.name), ...(countable(f) && f.left != null ? { left: f.left, ...(f.left <= settings.filterLow ? { runningLow: true } : {}) } : {}) });
   /** What a brew or recipe says about its filter: left out when it isn't recorded. */
-  const usedFilters = (x: any) => ({ ...(x.basket ? { basket: espressoBasket(x.basket) } : {}), ...(x.filters == null ? {} : { filter: filtersWords(x.filters) }) });
+  const usedFilters = (x: any) => ({ ...(x.basket ? { basket: espressoBasket(x.basket) } : {}), ...(x.puckPrep ? { puckPrep: prepWords(x.puckPrep) } : {}), ...(x.filters == null ? {} : { filter: filtersWords(x.filters) }) });
   const grinder = (id: string) => gearRows.find((g: any) => g.id === id && g.type === "grinder");
   /** A recipe set up on a Fellow Aiden, as Brew setup does it: what the dial takes, this brew's program, and the coffee it will ask for. */
   function aidenSetup(r: any, was: string | null, a: { doseG?: number; waterG?: number; aidenBasket?: AidenBasket; aidenRatio?: number; aidenTempC?: number; aidenPulses?: number }, why: string[]) {
@@ -567,7 +568,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
         const mixed = new Set(pool.map((b: any) => filtersKey(b.filters)).filter((k: string | null) => k != null)).size > 1;
         const choices = ratingDrivers(pool, out, [
           { id: "recipe", label: "recipe", get: (b: any) => b.recipeName ?? "No recipe" }, { id: "water", label: "water", get: (b: any) => b.waterName ?? "No water recipe" },
-          { id: "basket", label: "basket", get: (b: any) => espressoBasket(b.basket) }, { id: "filter", label: "coffee filter", get: (b: any) => filtersWords(b.filters) }, { id: "brewer", label: "brewer", get: (b: any) => b.brewerName }, { id: "grinder", label: "grinder", get: groundWith },
+          { id: "basket", label: "basket", get: (b: any) => espressoBasket(b.basket) }, { id: "prep", label: "puck prep", get: (b: any) => prepWords(b.puckPrep) }, { id: "filter", label: "coffee filter", get: (b: any) => filtersWords(b.filters) }, { id: "brewer", label: "brewer", get: (b: any) => b.brewerName }, { id: "grinder", label: "grinder", get: groundWith },
         ], 8);
         const steps = dialSteps(brews, fmt);
         const cups = compassPoints(brews).slice(-8);
@@ -696,6 +697,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
         const inBasket = onAiden ? null : a.basket == null ? null : basketOn(brewer?.baskets, readBasketWords(a.basket));
         if (a.basket != null && !inBasket && !onAiden) why.push(`${brewer?.name ?? "This brewer"} has no basket called ${a.basket}.`);
         const basket = onAiden ? null : inBasket ? usedBasket(inBasket) : startBasket({ plan: r.basket, brewer: brewer ?? null, brews: ownBrews() }).basket;
+        const prep = asksPrep(method, loadBrewVocab().vocab) ? startPrep({ plan: r.puckPrep, brewerId: brewer?.id ?? null, brews: ownBrews() }) : null;
         const full = basketFull(basket, dose, loadBrewVocab().vocab.basketRoomG ?? 0);
         if (full) why.push(full);
         const start = asked ? { filters: [{ id: asked.id, name: asked.name, n: 1, place: null }] as FiltersUsed, why: null }
@@ -711,7 +713,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
         const targetSec = scaleTarget(r.targetSec, factor); // the target moves with the steps, like Brew setup's
         return { label: `Brew setup for ${r.name}`, result: { recipe: { id: r.id, name: r.name }, method, doseG: dose, waterG: water, ratio: `1:${(water / dose).toFixed(1)}`, tempC: onAiden ? onAiden.tempC : r.tempC, ...(onAiden ? { aiden: onAiden.aiden } : {}),
           grinder: target && !ground ? { id: target.id, name: target.name } : null, ...(ground ? { preGround: true, grindSize: itsGround.grindSize ?? null } : isBlade(target) ? { grindSize: bladeSize, grindTimeSec: sameBlade ? r.grindTimeSec ?? null : null, ...(last ? { lastTimed: { grindTimeSec: last.grindTimeSec, grindSize: last.grindSize ?? null, doseG: last.doseG, method: last.method, rating: last.rating ?? null } } : {}) } : {}), grindSetting: setting, grind: target && setting != null ? fmtGrind(setting, target) : null,
-          hasRange: Boolean(!ground && target && method && rangeFor(target, method)), bag: bagRow ? { id: bagRow.id, name: bagRow.name, roastLevel: bagRow.roastLevel } : null, ...(basket ? { basket: espressoBasket(basket) } : {}), filters: start.filters, ...(r.filters != null && filtersKey(r.filters) !== filtersKey(start.filters) ? { recipeFilter: filtersWords(r.filters) } : {}), why, steps,
+          hasRange: Boolean(!ground && target && method && rangeFor(target, method)), bag: bagRow ? { id: bagRow.id, name: bagRow.name, roastLevel: bagRow.roastLevel } : null, ...(basket ? { basket: espressoBasket(basket) } : {}), ...(prep ? { puckPrep: prepWords(prep) } : {}), filters: start.filters, ...(r.filters != null && filtersKey(r.filters) !== filtersKey(start.filters) ? { recipeFilter: filtersWords(r.filters) } : {}), why, steps,
           ...(targetSec != null ? { targetSec, target: fmtTarget(targetSec) } : {}),
           // The drink it makes, as the recipe has it: Brew setup scales the shot, not the milk.
           ...(r.drink || r.milkG != null || r.milkType ? { drink: r.drink ?? null, milkG: r.milkG ?? null, milkType: r.milkType ?? null, milkNote: "The recipe's drink and milk as saved; scaling the shot doesn't scale the milk." } : {}) } };

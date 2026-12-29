@@ -1210,6 +1210,11 @@ div.group > .field:has(> textarea:not(.one-line)), div.group > .tag-field { padd
 div.group > :is(.field:has(> textarea:not(.one-line)), .tag-field):not(:last-child) { padding-bottom: 12px; }
 div.group > .field:has(> textarea:not(.one-line)) > :is(label, .label-info, .label-row), div.group > .tag-field > :is(label, .label-info, .label-row) { flex: none; min-height: 0; max-width: none; padding-bottom: 4px; line-height: 1.35; }
 div.group > .tag-field .tag-chips { margin-top: 2px; }
+/* Puck prep: its chips under its name, spaced like a tag field. */
+div.group > .prep-steps { flex-direction: column; align-items: stretch; padding-block: var(--box-inset) 12px; }
+div.group > .prep-steps > .label { flex: none; min-height: 0; max-width: none; padding-bottom: 8px; }
+div.group > .prep-own { padding-block: var(--box-inset); }
+div.group > .prep-steps:last-child { padding-bottom: var(--box-inset); }
 div.group > .toggles { padding-top: 8px; padding-bottom: 10px; }
 div.group > .hint, div.group > .note { padding-top: 8px; padding-bottom: 10px; font-size: var(--fs-secondary); border-radius: 0; background: none; }
 .grouped > .who-drank { background: var(--surface); border-radius: var(--card-radius); padding: 8px 16px 10px; }

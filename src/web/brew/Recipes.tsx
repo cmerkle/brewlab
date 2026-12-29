@@ -1,3 +1,5 @@
+import { prepSteps, prepWords, type PuckPrep } from "../../shared/puckprep";
+import { PrepFields, prepPayload } from "./PuckPrep";
 import { basketOn, basketWords, usedBasket, type BasketUsed } from "../../shared/basket";
 import { BasketNote, BasketSelect } from "./BasketSelect";
 import { copyName } from "../../shared/copy";
@@ -48,6 +50,7 @@ const RECIPE_FACETS: readonly FacetDef<Recipe>[] = [
   { id: "grinder", label: "Grinder", get: (r) => groundWith({ preGround: r.preGround, grinderName: r.grinderName }) },
   { id: "grindSize", label: "Grind size", get: (r) => sizeLabel(r.grindSize) },
   { id: "coffee", label: "Coffee", get: (r) => r.coffee },
+  { id: "prep", label: "Puck prep", get: (r) => prepSteps(r.puckPrep) },
   { id: "filter", label: "Coffee filter", get: (r) => filterNames(r.filters) },
   { id: "drink", label: "Drink", get: (r) => drinkOrEspresso(r, r.method) },
   { id: "milk", label: "Milk", get: (r) => r.milkType },
@@ -294,6 +297,7 @@ export function RecipeCard({ r, brews = [], onBrew, onEdit, onDuplicate, onEditG
           {(r.brewerName || method || r.roastLevel || r.coffee || bag || r.waterName || r.filters) && <dl className="rows">
             {r.brewerName && <div><dt>Brewer</dt><dd>{r.brewerName}{!r.brewerId ? " (removed from gear)" : ""}</dd></div>}
             {r.basket && <div data-testid="recipe-basket"><dt>Basket</dt><dd>{basketWords(r.basket)}</dd></div>}
+            {r.puckPrep && <div data-testid="recipe-prep"><dt>Puck prep</dt><dd>{prepWords(r.puckPrep)}</dd></div>}
             {method && <div><dt>Grind category</dt><dd>{METHOD_LABELS[method]}</dd></div>}
             {r.roastLevel && <div><dt>Roast</dt><dd>{r.roastLevel}</dd></div>}
             {(r.coffee || bag) && <div><dt>Coffee</dt><dd>{bag ? `${bag.name} (from Stash)` : r.coffee}</dd></div>}
@@ -375,6 +379,7 @@ export function RecipeEditor({ recipe, copyOf, onClose, draft, onBrew, initial, 
     waterName: source?.waterName ?? null as string | null,
     filters: source?.filters ?? null as FiltersUsed,
     basket: (source?.basket ?? null) as BasketUsed,
+    puckPrep: (source?.puckPrep ?? null) as PuckPrep,
     roastLevel: source?.roastLevel ?? null as string | null,
     targetSec: source?.targetSec ?? null as number | null,
     ...drinkValue(source),
@@ -535,7 +540,7 @@ export function RecipeEditor({ recipe, copyOf, onClose, draft, onBrew, initial, 
     if ((draft || initial || aiSteps) && !(cold && !out.steps.length)) { const problem = validateBrewPlan(out.name, out.doseG, out.waterG, finalSteps); if (problem) { showPlanError(problem); return; } }
     setSaving(true);
     try {
-      const body = { ...out, ...finalTarget, coffee: f.coffee || null, notes: f.notes || null,
+      const body = { ...out, ...finalTarget, coffee: f.coffee || null, notes: f.notes || null, puckPrep: prepPayload(f.puckPrep),
         steps: finalSteps.map((s) => ({ ...s, detail: s.detail || null })), ...(carried && savedId == null ? { coffeejson: carried } : {}) };
       // What the Aiden runs is saved with the recipe, in one go. Imported and unchanged, its brew.link still gives it.
       const profile = fitted?.profile ?? null;
@@ -649,6 +654,7 @@ export function RecipeEditor({ recipe, copyOf, onClose, draft, onBrew, initial, 
         {grindMessage && <div className="hint" role="status">{grindMessage}</div>}
         {!blade && (grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || f.grindSecondary) && <Field label={`${grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || "Secondary grind setting"} (optional)`} htmlFor="re-grind-secondary" info="This separate adjustment is recorded but not included in conversions."><input id="re-grind-secondary" maxLength={100} value={f.grindSecondary} onChange={(e) => set("grindSecondary", e.target.value)} /></Field>}
         </div>}
+        <PrepFields idPrefix="re" method={effMethod} value={f.puckPrep} onChange={(v) => set("puckPrep", v)} />
         <div className="group">
           {fitted ? <AidenAmountFields recipe={fitted} cold={cold} onChange={setAidenAmounts} idPrefix="re" />
             : <RatioFields held={held} idPrefix="re" method={effMethod} waterLabel={effMethod === "espresso" ? "Yield" : "Water"} note={<>The steps' water targets follow the {effMethod === "espresso" ? "yield" : "water"}.</>} />}
