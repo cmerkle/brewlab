@@ -553,7 +553,7 @@ function CandidateForm({ candidate, onClose, onSaved }: { candidate?: Record<str
         </div>
         <div className="group">
           <Field label={`Price (${f.priceCurrency ?? money.code})`} htmlFor="c-price"><NumInput id="c-price" value={f.priceAmount} onChange={(n) => set("priceAmount", n)} decimals={currencyDecimals(f.priceCurrency ?? money.code)} /></Field>
-          {t("url", "Roaster product page")}
+          {t("url", "Product link")}
         </div>
         <div className="group">
           {t("whyFit", "Why it fits", true)}

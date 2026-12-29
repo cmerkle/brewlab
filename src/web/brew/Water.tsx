@@ -64,7 +64,7 @@ export function Water() {
       <div className="inline-info"><span className="eyebrow">Water recipes</span><Info about="water recipes">Pick a water recipe when you brew, or set one on a recipe. Water recipes specify a base water, volume and additives. Insights → What you rate highest compares how each water rated. Hardness (GH) and alkalinity (KH) are in ppm as CaCO₃.</Info></div>
       {loaded && water.length === 0 && (
         <section className="card">
-          <p>No water recipes yet.</p>
+          <h2>No water recipes yet</h2>
           <div className="row wrap">
             <button className="primary" onClick={() => setAdding(true)}>Add from the library</button>
             <button onClick={() => setEditing("new")}>Make your own</button>
@@ -77,6 +77,7 @@ export function Water() {
           <header>
             <h3>{w.name}</h3>
             {w.concentrate ? <span className="tag">concentrate</span> : w.catalogId && <span className="tag">library</span>}
+            <Menu label={`More actions for ${w.name}`} items={[{ label: "Export Brewlab JSON…", onClick: () => exportItem("waters", w.id), testId: "export-json" }]} />
           </header>
           <dl className="rows">
             <div><dt>Base</dt><dd>{fmtVolume(w.volume, w.volumeUnit)} {w.baseName ?? "water"}</dd></div>
@@ -93,7 +94,6 @@ export function Water() {
           <div className="row wrap card-actions">
             <button onClick={() => setEditing(w)}>Edit</button>
             {httpUrl(w.source) && <a className="small" href={httpUrl(w.source)!} target="_blank" rel="noreferrer">Source</a>}
-            <Menu label={`More actions for ${w.name}`} items={[{ label: "Export Brewlab JSON…", onClick: () => exportItem("waters", w.id), testId: "export-json" }]} />
           </div>
         </section>
       ))}
@@ -285,7 +285,8 @@ export function WaterEditor({ water, onClose, draft, onSaved, resume, onEdit, wa
           const units = a ? unitsFor(a) : conc ? CONCENTRATE_UNITS : AMOUNT_UNITS;
           return (
             <div key={l.key} className="group step-edit" data-testid={`water-line-${i}`}>
-              <Field label={`Additive ${i + 1}`} htmlFor={`wr-add-${i}`}>
+              <div className="step-head"><strong>Additive {i + 1}</strong><button type="button" className="row-x" aria-label={`Remove additive ${i + 1}`} title="Remove" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}>×</button></div>
+              <Field label="Additive" htmlFor={`wr-add-${i}`}>
                 <select id={`wr-add-${i}`} value={l.additiveId ?? (conc ? `c:${l.concentrateId}` : CUSTOM)} onChange={(e) => pickAdditive(l, e.target.value)}>
                   {groups.map(([label, list]) => list.length > 0 && (
                     <optgroup key={label} label={label}>{list.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</optgroup>
@@ -315,7 +316,6 @@ export function WaterEditor({ water, onClose, draft, onSaved, resume, onEdit, wa
                 </div>
               )}
               {a?.note && <div className="hint">{a.note}{httpUrl(a.source) && <> <a href={httpUrl(a.source)!} target="_blank" rel="noreferrer">Source</a></>}</div>}
-              <button type="button" className="link danger" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}>Remove additive</button>
             </div>
           );
         })}
@@ -329,7 +329,7 @@ export function WaterEditor({ water, onClose, draft, onSaved, resume, onEdit, wa
         )}
         <div className="group">
         <Field label="Notes" htmlFor="wr-notes"><textarea id="wr-notes" rows={3} value={f.notes} onChange={(e) => set("notes", e.target.value)} /></Field>
-        <Field label="Source (link)" htmlFor="wr-source"><input id="wr-source" type="url" inputMode="url" value={f.source} onChange={(e) => set("source", e.target.value)} placeholder="https://…" /></Field>
+        <Field label="Source link" htmlFor="wr-source"><input id="wr-source" type="url" inputMode="url" value={f.source} onChange={(e) => set("source", e.target.value)} placeholder="https://…" /></Field>
         </div>
         <ErrorBox error={error} />
       </div>

@@ -16,6 +16,10 @@
 - *Filters it takes* on a brewer is a plain list of shapes, with no grind category beside each.
 - Fields that belong together, such as a picker and your own text for *Custom…*, share one box.
 - On iPhone, removing a care reminder or a filter no longer opens the picker next to it.
+- Forms are easier to follow: a unit sits inside its box, a × in the corner of a step, additive, blend component or care reminder takes it off, *+ Add …* reads the same everywhere,
+  and settings you rarely need fold away. Edit bag starts with the photo, and a grinder's scale settings are next to its units.
+- Bitterness is said as none, a little, moderate, fairly bitter or very bitter.
+- The flavor profile on a brew's page fits the "Extraction balance" beside it, Water cards have their ⋯ at the top like other cards, and every dialog has the page's background.
 - The gear editor shows how many settings a grinder's step, min and max make, and refuses fewer than five.
 
 ## 0.26.2

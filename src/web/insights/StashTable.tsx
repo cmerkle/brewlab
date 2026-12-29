@@ -6,7 +6,7 @@ import { elevationMid, fmtElevation, inUnit, type ElevationUnit } from "../../sh
 import { blendOrSingle, blendWords } from "../../shared/composition";
 import { useMemo, useState, type ReactNode } from "react";
 import type { Bag, Brew } from "../api";
-import { Glyph, Switch, fmtDate, useData, usePref, useVocab, useMoney } from "../ui";
+import { Glyph, Switch, fmtDate, useData, usePref, useVocab, useMoney, DateInput } from "../ui";
 import { bagStats, effectiveWindow } from "../../shared/coffee";
 import { freshnessAge, restState, REST_STATE_LABELS } from "../../shared/stash";
 import { groupText, textKey } from "../../shared/filters";
@@ -213,8 +213,8 @@ function FilterPanel({ col, rows, value, onChange, onClose }: { col: Col; rows: 
     const set = (k: "from" | "to", t: string) => { const f = { ...value, [k]: t || undefined }; onChange(!f.from && !f.to ? null : f); };
     body = (
       <div className="row wrap filter-range">
-        <label className="small">From <input type="date" value={value?.from ?? ""} onChange={(e) => set("from", e.target.value)} aria-label={`${col.label}: from`} /></label>
-        <label className="small">To <input type="date" value={value?.to ?? ""} onChange={(e) => set("to", e.target.value)} aria-label={`${col.label}: to`} /></label>
+        <label className="small">From <DateInput value={value?.from ?? ""} onChange={(v) => set("from", v)} label={`${col.label}: from`} aria-label={`${col.label}: from`} /></label>
+        <label className="small">To <DateInput value={value?.to ?? ""} onChange={(v) => set("to", v)} label={`${col.label}: to`} aria-label={`${col.label}: to`} /></label>
       </div>
     );
   } else {

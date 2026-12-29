@@ -764,12 +764,12 @@ export function useInfo(about: string, body: React.ReactNode) {
 }
 
 /** A card title with an optional ⓘ explanation and an optional one-line subtitle. */
-export function CardHead({ title, info, sub, level = 2, titleAction, children }: { title: React.ReactNode; info?: React.ReactNode; sub?: React.ReactNode; level?: 2 | 3; titleAction?: React.ReactNode; children?: React.ReactNode }) {
+export function CardHead({ title, info, sub, level = 2, plain, titleAction, children }: { /** A settings row's name rather than a heading: body weight. */ plain?: boolean; title: React.ReactNode; info?: React.ReactNode; sub?: React.ReactNode; level?: 2 | 3; titleAction?: React.ReactNode; children?: React.ReactNode }) {
   const { button, panel } = useInfo(typeof title === "string" ? title : "this", info);
   const H = level === 2 ? "h2" : "h3";
   return (
     <>
-      <div className="card-head"><span className="card-title"><H>{title}</H>{button}{titleAction}</span>{children}</div>
+      <div className={plain ? "card-head plain" : "card-head"}><span className="card-title"><H>{title}</H>{button}{titleAction}</span>{children}</div>
       {sub && <p className="sub">{sub}</p>}
       {panel}
     </>
@@ -1413,16 +1413,26 @@ export function ElevationInput({ id, low, high, onChange }: { id: string; low: n
   return (
     <div className="elev-range">
       {/* Short placeholders: at 320 px each box is about five characters wide. */}
-      <NumInput id={`${id}Low`} aria-label={`Elevation (${unit === "ft" ? "feet" : "metres"}), or the bottom of a range`} value={show(low)} decimals={0} min={0} max={max} placeholder="low"
+      <NumInput id={`${id}Low`} aria-label={`Elevation (${unit === "ft" ? "feet" : "meters"}), or the bottom of a range`} value={show(low)} decimals={0} min={0} max={max} placeholder="low"
         onChange={(n) => onChange(n == null ? null : fromUnit(n, unit), high)} />
       <span aria-hidden="true">–</span>
-      <NumInput id={`${id}High`} aria-label={`Elevation, top of the range (optional, ${unit === "ft" ? "feet" : "metres"})`} value={show(high)} decimals={0} min={0} max={max} placeholder="high"
+      <span className="with-suffix unit-box"><NumInput id={`${id}High`} aria-label={`Elevation, top of the range (optional, ${unit === "ft" ? "feet" : "meters"})`} value={show(high)} decimals={0} min={0} max={max} placeholder="high"
         aria-describedby={reversed || topOnly ? `${id}-order` : undefined}
-        onChange={(n) => onChange(low, n == null ? null : fromUnit(n, unit))} />
-      <span className="unit">{unit}</span>
+        onChange={(n) => onChange(low, n == null ? null : fromUnit(n, unit))} /><span className="suffix">{unit}</span></span>
       {(reversed || topOnly) && <span className="error small elev-error" id={`${id}-order`} role="alert">{reversed ? "The top is below the bottom." : "A single elevation goes in the first box."}</span>}
     </div>
   );
+}
+
+/** A number with its unit inside the box, at the right edge, so boxes under each other line up whatever they count. */
+export function UnitInput({ unit, ...p }: Parameters<typeof NumInput>[0] & { unit: string }) {
+  return <span className="with-suffix unit-box"><NumInput {...p} /><span className="suffix">{unit}</span></span>;
+}
+
+/** A date with a × that empties it: a phone's date picker often can't. */
+export function DateInput({ value, onChange, label, ...p }: { id?: string; value: string; onChange: (v: string) => void; label: string; min?: string; max?: string; "aria-label"?: string }) {
+  return <div className="date-clear"><input type="date" {...p} value={value} onChange={(e) => onChange(e.target.value)} />
+    <button type="button" className="row-x" aria-label={`Clear ${label}`} title="Clear" disabled={!value} onClick={() => onChange("")}>×</button></div>;
 }
 
 /** Temperature field: the database keeps °C; the user types in their unit. */

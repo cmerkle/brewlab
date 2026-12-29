@@ -1281,5 +1281,5 @@ function caffeineToday(saved: Brew, log: Brew[], timeZone: string | undefined, l
     .reduce((sum, x) => sum + caffeineShareMg(x), 0);
   if (!(total > 0)) return null;
   const over = total > limitMg;
-  return { over, text: `About ${Math.round(total).toLocaleString()} of your ${limitMg.toLocaleString()} mg caffeine ${today === dayKey(dateOf(new Date().toISOString())) ? "today" : "that day"}${over ? ", over your limit" : ""}.` };
+  return { over, text: `About ${Math.round(total).toLocaleString()} mg of caffeine ${today === dayKey(dateOf(new Date().toISOString())) ? "today" : "that day"}, ${over ? "over your" : "your limit is"} ${limitMg.toLocaleString()} mg${over ? " limit" : ""}.` };
 }

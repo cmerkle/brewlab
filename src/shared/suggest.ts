@@ -58,11 +58,14 @@ export interface BrewVocab {
 export interface SliderDef {
   id: string; label: string; low: string; high: string;
   kind?: "dialIn" | "flavour"; middle?: string; target?: "middle" | "high"; lowLeans?: Lean[]; highLeans?: Lean[]; retired?: boolean;
+  /** The five stops in words, where "leaning <word>" wouldn't make sense (a scale from "None"). */
+  steps?: string[];
   /** Its end words don't say what it measures ("faint" … "pronounced"): lists and pickers show the label with them. */
   named?: boolean;
 }
 /** The words for a stop on a scale (1–5): "very sour", "a bit sour", "balanced", …; a flavour scale: "light", "leaning light", … */
 export function stepWord(d: SliderDef, n: number): string {
+  if (d.steps) return d.steps[n - 1];
   const low = d.low.toLowerCase(), high = d.high.toLowerCase();
   if (n === 3) return (d.middle ?? `between ${d.low} and ${d.high}`).toLowerCase();
   if (d.kind !== "dialIn") return n === 1 ? low : n === 5 ? high : `leaning ${n === 2 ? low : high}`;

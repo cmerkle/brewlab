@@ -155,7 +155,7 @@ function BrewView({ b }: { b: Brew }) {
             that.day != null ? `Day ${Math.floor(that.day)}` : null,
             that.open != null ? `${that.day == null ? "Open" : "open"} ${days(that.open)}` : null,
           ].filter(Boolean).join(" · ")}</p>
-          <a className="link small" href={`#/brew/stash/bag-${bag.id}`}>{bag.name} ›</a>
+          <div><a className="link small" href={`#/brew/stash/bag-${bag.id}`}>{bag.name} ›</a></div>
         </section>
       )}
 

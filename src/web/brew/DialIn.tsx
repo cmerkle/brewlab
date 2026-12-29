@@ -272,7 +272,7 @@ function NextCupCard({ bag, brews, gear, fmt, dialogs }: { bag: BagLife; brews: 
       </>}
       <p className="muted small" data-testid="dial-next-evidence">
         {next.kind !== "adjust" && t ? (next.support > 1 ? `${next.support} cups made exactly this way, ${next.avg!.toFixed(1)}★ on average. ` : "Only one cup made exactly this way, so brew it again to be sure. ") : ""}
-        {next.comparable ? `From ${next.pool} cups with the same brewer and grinder as your latest.` : `From all ${next.pool} rated cups.`}
+        {next.comparable ? `From ${next.pool} cups with the same brewer and grinder as your latest.` : next.pool === 1 ? "From your one rated cup." : `From all ${next.pool} rated cups.`}
         {one && next.kind !== "repeat" && next.kind !== "same" ? one.kind === "filter" ? ` ${one.why}` : " The change is a rule of thumb from For next time, not a measurement." : ""}
       </p>
       {next.multi.length > 0 && <p className="dial-next-warn small" data-testid="dial-next-multi"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 4 2.5 20h19L12 4ZM12 10v4.5M12 17.5h.01" /></svg> Your latest cup changed {next.multi.length} things at once ({next.multi.map((c) => c.field === "temp" ? "temperature" : c.field === "water" ? "water recipe" : c.field === "program" ? "the Aiden's pours" : c.field).join(", ")}), so it's hard to tell which one made the difference.</p>}
@@ -428,7 +428,7 @@ function SettingsTab({ bag, filter, gear, win, fmt, dialogs }: { bag: BagLife; f
       </p>
       {shown.length > 0 && !asTable && (
         <div className="dial-legend muted small" aria-hidden="true" data-testid="dial-rate-legend">
-          <span>Dot colour: 1★</span><i className="rate-ramp" /><span>5★</span>{outcome.scale && cups.some((b) => b.rating == null && outcomeOf(b, outcome.id) != null) && <span>· hollow = not rated</span>}
+          <span>Dot color: 1★</span><i className="rate-ramp" /><span>5★</span>{outcome.scale && cups.some((b) => b.rating == null && outcomeOf(b, outcome.id) != null) && <span>· hollow = not rated</span>}
         </div>
       )}
       {asTable && withOutcome > 0 ? <SettingsTable cups={cups} charts={charts} outcome={outcome} say={say} /> : shown.length ? (
@@ -589,7 +589,7 @@ function CompassTab({ bag, brews, gear, fmt, dialogs }: { bag: BagLife; brews: B
     <div className="stack" data-testid="dial-compass">
       {controls}
       <p className="muted small">Where each cup landed on the selected scales, numbered in the order you brewed them. The center is the middle of both scales{ring ? `; a filled dot was ${ring.high.toLowerCase()} in ${ring.label}, a hollow one ${ring.low.toLowerCase()}` : ""}.</p>
-      <div className="dial-legend muted small" aria-hidden="true" data-testid="dial-compass-legend"><span>Dot colour: 1★</span><i className="rate-ramp" /><span>5★</span></div>
+      <div className="dial-legend muted small" aria-hidden="true" data-testid="dial-compass-legend"><span>Dot color: 1★</span><i className="rate-ramp" /><span>5★</span></div>
       <div className="chart dial-compass" ref={ref}>
         {S > 0 && (
           <svg width={S + 2 * side} height={S} viewBox={`${-side} 0 ${S + 2 * side} ${S}`} role="group" aria-label={`Compass: ${xd.label}, ${xd.low} to ${xd.high} across; ${yd.label}, ${yd.low} to ${yd.high} up`} style={{ display: "block", margin: "0 auto" }}>
@@ -712,7 +712,7 @@ function CompareTab({ bag, brews, gear, fmt, dialogs }: { bag: BagLife; brews: B
           <div>
             <h4 className="eyebrow">How they tasted</h4>
             <div className="dial-legend muted small" aria-hidden="true"><i className="cmp-key a" /> {primaryWord} <i className="cmp-key b" /> {otherWord}</div>
-            {!scales.some((x) => a.sliders?.[x.id] != null) && <p className="muted small">Your latest cup has no answers for How it brewed or Flavour yet: add them in its Details & rating.</p>}
+            {!scales.some((x) => a.sliders?.[x.id] != null) && <p className="muted small">Your latest cup has no answers for How it brewed or Flavor yet: add them in its Details & rating.</p>}
             <ul className="cmp-scales" data-testid="dial-compare-scales">
               {scales.map((s) => {
                 const va = a.sliders?.[s.id], vb = b.sliders?.[s.id];

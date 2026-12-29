@@ -137,7 +137,7 @@ try {
   await p.getByRole("button", { name: "Finish" }).click();
   await p.getByRole("radio", { name: "4 stars", exact: true }).click();
   await p.getByRole("button", { name: "Save brew" }).click();
-  const line = p.getByText(/of your [\d,]+ mg caffeine today/).first();
+  const line = p.getByText(/mg of caffeine today, (over your|your limit is) [\d,]+ mg/).first();
   await line.waitFor({ timeout: 8000 }).catch(() => {});
   check(await line.count() > 0, `saving says the day's caffeine against the limit (${await line.textContent().catch(() => "not shown")})`);
 

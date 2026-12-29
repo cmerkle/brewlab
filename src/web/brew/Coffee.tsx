@@ -15,7 +15,7 @@ import { fmtRatio, ratioOf } from "../../shared/brew";
 import { BagForm, BagRecipePicker, Remaining, useBagActions, useAiReady, dayLabel, durationLabel } from "./Stash";
 import { BrewEntry, useBrewDialogs } from "./BrewLog";
 import { ScaleDialog, getActiveBrew, planFromRecipe, resumesUnderPicker, type ActiveBrew, type BrewPlan } from "./ScaleDialog";
-import { FreshnessBar, MetricCards } from "../cards";
+import { FreshnessBar, MetricCards, MetricIcon } from "../cards";
 import { RoasterNotesFound } from "./RoasterNotes";
 import { DialIn } from "./DialIn";
 
@@ -151,9 +151,7 @@ function CoffeeView({ bag: b }: { bag: Bag }) {
       <div className="coffee-condition">
         {b.roastDate && win && now.day != null && (
           <section className="card stack tight" data-testid="coffee-freshness">
-            <header className="card-head">
-              <span className="card-title"><h3 className="eyebrow">Freshness</h3>{freshInfo.button}</span>
-            </header>
+            <span className="tile-head"><MetricIcon name="time" /><h3>Freshness</h3>{freshInfo.button}</span>
             <FreshnessBar day={now.day} rest={win.rest} peakEnd={win.peakEnd} testId="fresh-bar" compact
               label={`${b.finishedDate ? "Finished on" : "Today is"} day ${Math.floor(now.day)} off roast. Resting until day ${win.rest}, at its best until day ${win.peakEnd}.`} />
             <p className="muted small" data-testid="coffee-age">

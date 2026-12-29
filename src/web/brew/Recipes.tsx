@@ -116,10 +116,10 @@ export function Recipes({ onEditGrinder, bagId = null }: { onEditGrinder: (id: s
   const card = (r: Recipe) => <RecipeCard key={r.id} r={r} brews={brewsByRecipe.get(r.id)} onBrew={setBrewing} onEdit={theirs(r) ? undefined : () => setEditing(r)} onEditGrinder={onEditGrinder} />;
   return (
     <div className="stack">
-      <div className="toolbar">
+      {(!loaded || recipes.length > 0) && <div className="toolbar">
         <SearchInput placeholder="Search recipes, coffee, brewer" label="Search recipes" value={q} onChange={setQ}
           action={<FilterButton filters={filters} onClick={() => setSheet(true)} />} />
-      </div>
+      </div>}
       {bagId != null && <BagFilterChip name={bag?.name ?? "This coffee"} onClear={() => location.replace("#/brew/recipes")} />}
       <ActiveFilters facets={RECIPE_FACETS} dates={[]} filters={filters} onChange={setFilters} />
       {!loaded && <p className="muted">Loading…</p>}
@@ -663,9 +663,9 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
         {incompleteWaterTarget(f.steps, f.waterG) && <div className="note" role="status">The last water target is below the total water. Check whether the remaining water is described in the instructions.</div>}
         {f.steps.map((s, i) => (
           <div key={i} className="group step-edit">
-            <div className="step-head"><strong>Step {i + 1}</strong><button type="button" className="link danger" onClick={() => setSteps(f.steps.filter((_, j) => j !== i))}>Remove step</button></div>
-            <AutoTextarea singleLine className="step-detail" id={`re-label${i}`} aria-label={`Step ${i + 1} label`} placeholder="Label" value={s.label} onChange={(e) => setStep(i, { label: e.target.value })} />
-            <AutoTextarea className="step-detail" aria-label={`Step ${i + 1} detail`} placeholder="Detail" value={s.detail ?? ""} onChange={(e) => setStep(i, { detail: e.target.value })} />
+            <div className="step-head"><strong>Step {i + 1}</strong><button type="button" className="row-x" aria-label={`Remove step ${i + 1}`} title="Remove" onClick={() => setSteps(f.steps.filter((_, j) => j !== i))}>×</button></div>
+            <AutoTextarea singleLine className="step-detail" id={`re-label${i}`} aria-label={`Step ${i + 1} label`} placeholder="Name" value={s.label} onChange={(e) => setStep(i, { label: e.target.value })} />
+            <AutoTextarea className="step-detail" aria-label={`Step ${i + 1} detail`} placeholder="Details" value={s.detail ?? ""} onChange={(e) => setStep(i, { detail: e.target.value })} />
               <div className="cols cols-2">
               <Field label="Target water (g, cumulative)" htmlFor={`re-st${i}`}><NumInput id={`re-st${i}`} value={s.targetWaterG} onChange={(n) => setStep(i, { targetWaterG: n })} min={0} max={limits?.targetWaterG.max} decimals={1} /></Field>
               <Field label="Start time" htmlFor={`re-sa${i}`} info="When the step starts on the timer, as m:ss (or seconds); 0:00 for the first step."><TimeInput id={`re-sa${i}`} value={s.atSec} onChange={(n) => setStep(i, { atSec: n })} min={0} max={limits?.atSec.max} />
@@ -675,7 +675,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
             {error && new RegExp(`(?:Step|step) ${i + 1}(?:\\D|$)`).test(error) && <div className="error small" role="alert">{error}</div>}
           </div>
         ))}
-        <button type="button" onClick={() => setSteps([...f.steps, { label: "", targetWaterG: f.waterG, atSec: (f.steps.at(-1)?.atSec ?? 0) + 30, detail: "" }])}>Add step</button>
+        <button type="button" onClick={() => setSteps([...f.steps, { label: "", targetWaterG: f.waterG, atSec: (f.steps.at(-1)?.atSec ?? 0) + 30, detail: "" }])}>+ Add step</button>
         </>}
         <div className="group"><Field label="Notes" htmlFor="re-notes"><textarea id="re-notes" rows={3} value={f.notes} onChange={(e) => set("notes", e.target.value)} /></Field></div>
         {/* A step's problem is shown under that step, not here as well. */}

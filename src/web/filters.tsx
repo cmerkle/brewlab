@@ -1,6 +1,6 @@
 // The filter button (inside a search box), the filter sheet and the active-filter chips. Shared by
 // the Brew Log and the Stash / Archive; the facets and date fields come from src/shared.
-import { FullScreen, Field, Glyph, fmtDate } from "./ui";
+import { FullScreen, Field, Glyph, fmtDate, DateInput } from "./ui";
 import { NO_FILTERS, activeCount, facetOptions, matchesFilters, same, setRange, togglePick, type DateDef, type FacetDef, type Filters } from "../shared/filters";
 
 export function FilterButton({ filters, onClick }: { filters: Filters; onClick: () => void }) {
@@ -51,9 +51,9 @@ export function FilterSheet<T>({ title, items, facets, dates, filters, onChange,
   return (
     <FullScreen title={title} onClose={onClose}
       footer={
-        <div className="row-actions">
+        <div className="row">
           <button disabled={!activeCount(filters)} onClick={() => onChange(NO_FILTERS)}>Clear all</button>
-          <button className="primary" onClick={onClose} data-testid="filter-show">Show {n} {n === 1 ? noun[0] : noun[1]}</button>
+          <button className="primary grow" onClick={onClose} data-testid="filter-show">Show {n} {n === 1 ? noun[0] : noun[1]}</button>
         </div>
       }>
       <div className="stack filter-sheet" data-testid="filter-sheet">
@@ -64,8 +64,8 @@ export function FilterSheet<T>({ title, items, facets, dates, filters, onChange,
             <section key={d.id} className="facet" data-testid={`dates-${d.id}`}>
               <h3>{d.label}</h3>
               <div className="filter-dates">
-                <Field label="From"><input type="date" aria-label={`${d.label} from`} value={r.from ?? ""} max={r.to ?? undefined} onChange={(e) => onChange(setRange(filters, d.id, e.target.value, r.to))} /></Field>
-                <Field label="To"><input type="date" aria-label={`${d.label} to`} value={r.to ?? ""} min={r.from ?? undefined} onChange={(e) => onChange(setRange(filters, d.id, r.from, e.target.value))} /></Field>
+                <Field label="From"><DateInput aria-label={`${d.label} from`} label={`${d.label} from`} value={r.from ?? ""} max={r.to ?? undefined} onChange={(v) => onChange(setRange(filters, d.id, v, r.to))} /></Field>
+                <Field label="To"><DateInput aria-label={`${d.label} to`} label={`${d.label} to`} value={r.to ?? ""} min={r.from ?? undefined} onChange={(v) => onChange(setRange(filters, d.id, r.from, v))} /></Field>
               </div>
             </section>
           );

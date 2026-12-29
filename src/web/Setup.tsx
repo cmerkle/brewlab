@@ -13,7 +13,7 @@ import { Wordmark } from "./Logo";
 import { FilterLibraryList, libraryFits, useFilterCatalog } from "./brew/Filters";
 import { CATEGORY_LABELS, GearLibraryBrowser, type LibGear } from "./GearLibrary";
 import { PrefsEditor, ResetPrefs } from "./discover/Taste";
-import { Switch, useData, BackButton, NumInput, Field, useEdgeSwipeBack, useTemp, type Settings, CardHead, FullScreen, SCREEN_CHANGED } from "./ui";
+import { Switch, useData, BackButton, NumInput, Field, useEdgeSwipeBack, useTemp, type Settings, CardHead, FullScreen, SCREEN_CHANGED, UnitInput } from "./ui";
 
 interface Template {
   id: string; name: string; method: string; credit: string | null; brewerId: string | null; brewerName: string | null; grinderName: string | null;
@@ -367,7 +367,7 @@ export function PrefsForm() {
       <Seg label="Water" value={settings.waterUnit} options={[{ v: "g", l: "grams" }, { v: "oz", l: "ounces" }]} onPick={(v) => set({ waterUnit: v })} />
       <Seg label="Temperature" value={settings.tempUnit} options={[{ v: "C", l: "°C" }, { v: "F", l: "°F" }]} onPick={(v) => set({ tempUnit: v })} />
       {/* A band size is in the unit it was typed in, so switching the unit goes back to that unit's default. */}
-      <Seg label="Elevation" value={settings.elevationUnit ?? "m"} options={[{ v: "m", l: "metres" }, { v: "ft", l: "feet" }]} onPick={(v) => set({ elevationUnit: v, elevationBand: null })} />
+      <Seg label="Elevation" value={settings.elevationUnit ?? "m"} options={[{ v: "m", l: "meters" }, { v: "ft", l: "feet" }]} onPick={(v) => set({ elevationUnit: v, elevationBand: null })} />
       <ElevationBandField key={`${settings.elevationUnit}-${settings.elevationBand}`} onSave={(n) => set({ elevationBand: n })} />
       <Seg label="Default ratio" value={settings.defaultRatio} options={[13, 14, 15, 16, 17].map((r) => ({ v: r, l: `1:${r}` }))} onPick={(v) => set({ defaultRatio: v })} />
       <p className="muted small">The brew timer always reads grams. Each device can still flip g/oz on any water field.</p>
@@ -424,7 +424,7 @@ function ElevationBandField({ onSave }: { onSave: (n: number | null) => void }) 
     <>
       <div className="pref-row" onBlur={save}>
         <label htmlFor="pref-elevation-band">Group elevations every</label>
-        <span className="row elev-band"><NumInput id="pref-elevation-band" value={v} onChange={setV} placeholder={String(DEFAULT_BAND[unit])} decimals={0} min={10} max={10000} aria-describedby={bad ? "pref-elevation-band-error" : undefined} /><span className="unit">{unit}</span></span>
+        <UnitInput unit={unit} id="pref-elevation-band" value={v} onChange={setV} placeholder={String(DEFAULT_BAND[unit])} decimals={0} min={10} max={10000} aria-describedby={bad ? "pref-elevation-band-error" : undefined} />
       </div>
       {bad && <p className="error small" role="alert" id="pref-elevation-band-error">Pick a size from 10 to 10,000 {unit}; empty = every {DEFAULT_BAND[unit].toLocaleString("en-US")} {unit}.</p>}
     </>

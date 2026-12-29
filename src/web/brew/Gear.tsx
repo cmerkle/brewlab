@@ -120,7 +120,7 @@ export function Gear({ arg }: { arg: string }) {
         return (
           <section key={t.id}>
             <h2 className="sr-only">{t.label}</h2>
-            {loaded && items.length === 0 && <div className="card"><p>No {t.label.toLowerCase()} yet.</p>
+            {loaded && items.length === 0 && <div className="card"><h2>No {t.label.toLowerCase()} yet</h2>
               <div className="row wrap"><button className="primary" onClick={() => setPicking(true)}>Add from the library</button></div></div>}
             <UsedThenRetired items={items}>{(list) => <div className="cards gear-cards">
               {list.map((g) => <GearCard key={g.id} gear={g} photos={items.some((x) => x.photo)} onEdit={() => setEditing(g)} />)}
@@ -398,8 +398,12 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
                 <option value="clicks">clicks</option><option value="rotations">rotations</option><option value="">numbered settings</option>
               </select>
             </Field>
+            <Field label="Scale description" htmlFor="ge-scale"><input id="ge-scale" value={f.scale} onChange={(e) => set("scale", e.target.value)} /></Field>
+            <Field label="Dial shows setting ÷" htmlFor="ge-divisor" hint="Note only, e.g. 10 for a dial that reads 7.2 at 72 clicks.">
+                <NumInput id="ge-divisor" value={f.dialDivisor} onChange={(n) => set("dialDivisor", n)} decimals={2} />
+              </Field>
             <Field label="Burrs" htmlFor="ge-burrs"><ListTextInput single id="ge-burrs" value={f.burrs} suggestions={asSuggestions(used?.burrs)} onChange={(v) => set("burrs", v)} /></Field>
-            <label className="check"><Switch checked={f.secondaryEnabled} onChange={(v) => set("secondaryEnabled", v)} /> This grinder has a separate secondary adjustment</label>
+            <Field label="Secondary adjustment" htmlFor="ge-secondary" info="The grinder has a second, separate setting, like a micro dial or an inner ring."><Switch id="ge-secondary" checked={f.secondaryEnabled} onChange={(v) => set("secondaryEnabled", v)} /></Field>
             {f.secondaryEnabled && <Field label="Secondary adjustment name" htmlFor="ge-secondary-label" info="For example, Micro setting or Inner ring. This position is recorded separately and is not used in conversion."><input id="ge-secondary-label" maxLength={100} value={f.secondaryLabel} onChange={(e) => set("secondaryLabel", e.target.value)} /></Field>}
             </div>
             <div className="group"><div className="cols cols-3">
@@ -411,7 +415,7 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
             <Field label="Stepless" htmlFor="ge-stepless" info="The dial also stops between the steps, so a setting you type is kept as it is. The step is then how far − and + move, and what suggestions round to.">
               <Switch id="ge-stepless" checked={f.stepless} onChange={(v) => set("stepless", v)} aria-label="Stepless" />
             </Field>
-            <Field label="Burrs touch at" htmlFor="ge-contact" hint={<>The setting where the burrs just touch (often 0 when the dial counts from closed burrs). Brew setup and suggestions size grind moves as a percentage of the distance from here. Empty = not known: 0 is assumed.</>}>
+            <Field label="Burrs touch at" htmlFor="ge-contact" info={<>The setting where the burrs just touch (often 0 when the dial counts from closed burrs). Brew setup and suggestions size grind moves as a percentage of the distance from here. Empty = not known: 0 is assumed.</>}>
               <NumInput id="ge-contact" value={f.contactDial} onChange={(n) => set("contactDial", n)} decimals={2} placeholder="not known" />
             </Field>
             </div>
@@ -453,7 +457,7 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
                       onChange={(e) => setCannot((c) => (e.target.checked ? c.filter((x) => x !== m) : [...c, m]))} />
                     <span>
                       {METHOD_LABELS[m]}
-                      {info.estimated?.includes(m) && !cannot.includes(m) && <span className="est-badge" title="Estimated — extrapolated, not from the source">est.</span>}
+                      {" "}{info.estimated?.includes(m) && !cannot.includes(m) && <span className="est-badge" title="Estimated — extrapolated, not from the source">est.</span>}
                     </span>
                   </label>
                   {cannot.includes(m) ? (
@@ -484,7 +488,7 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
             </div>
             <div className="panel stack-sm">
             <fieldset className="checks" data-testid="estimated-rows">
-              <legend>Estimated rows <span className="muted small">(worked out from the others, not from the source — shown as “est.”)</span></legend>
+              <legend>Estimated rows</legend><p className="hint">Worked out from the others, not from the source. Shown as “est.”</p>
               {METHODS.filter((m) => !cannot.includes(m) && ranges[m]?.low != null && ranges[m]?.high != null).map((m) => (
                 <label key={m} className="check">
                   <input type="checkbox" aria-label={`${METHOD_LABELS[m]} is estimated`} checked={Boolean(info.estimated?.includes(m))}
@@ -514,19 +518,14 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
               <textarea id="ge-source-note" rows={2} value={info.note ?? ""} onChange={(e) => setInfo((i) => ({ ...i, note: e.target.value }))} />
             </Field>
             </div>
-            <details><summary>Advanced grind adjustments</summary>
-              <p className="hint">Optional safe operating limits constrain automatic recommendations; physical limits above still describe the dial.</p>
-              <div className="grid2"><Field label="Safe operating minimum" htmlFor="ge-safe-min"><NumInput id="ge-safe-min" value={f.safeMin} onChange={(n) => set("safeMin", n)} decimals={2} /></Field><Field label="Safe operating maximum" htmlFor="ge-safe-max"><NumInput id="ge-safe-max" value={f.safeMax} onChange={(n) => set("safeMax", n)} decimals={2} /></Field></div>
-              <p className="hint">Optional reference span in the grinder's native units for each category. Empty uses that category's low–high range.</p>
+            <details className="fold-group"><summary>Advanced grind adjustments</summary><div className="group">
               <Field label="Adjustment direction" htmlFor="ge-direction"><select id="ge-direction" value={f.direction} onChange={(e) => set("direction", e.target.value as "coarser-up" | "finer-up")}><option value="coarser-up">Higher numbers are coarser</option><option value="finer-up">Higher numbers are finer</option></select></Field>
+              <Field label="Safe operating minimum" htmlFor="ge-safe-min"><NumInput id="ge-safe-min" value={f.safeMin} onChange={(n) => set("safeMin", n)} decimals={2} /></Field>
+              <Field label="Safe operating maximum" htmlFor="ge-safe-max"><NumInput id="ge-safe-max" value={f.safeMax} onChange={(n) => set("safeMax", n)} decimals={2} /></Field>
+              <p className="hint">Optional safe operating limits constrain automatic recommendations; physical limits above still describe the dial.</p>
               {METHODS.map((m) => <Field key={m} label={`${METHOD_LABELS[m]} reference span`} htmlFor={`ge-span-${m}`}><NumInput id={`ge-span-${m}`} value={spans[m] ?? null} min={0.001} decimals={3} onChange={(n) => setSpans((s) => { const next = { ...s }; if (n == null) delete next[m]; else if (n > 0) next[m] = n; return next; })} /></Field>)}
-            </details>
-            <div className="group">
-            <Field label="Scale description" htmlFor="ge-scale"><input id="ge-scale" value={f.scale} onChange={(e) => set("scale", e.target.value)} /></Field>
-              <Field label="Dial shows setting ÷" htmlFor="ge-divisor" hint="Note only, e.g. 10 for a dial that reads 7.2 at 72 clicks.">
-                <NumInput id="ge-divisor" value={f.dialDivisor} onChange={(n) => set("dialDivisor", n)} decimals={2} />
-              </Field>
-            </div>
+              <p className="hint">Optional reference span in the grinder's native units for each category. Empty uses that category's low–high range.</p>
+            </div></details>
           </>
         )}
         {f.type === "brewer" && (

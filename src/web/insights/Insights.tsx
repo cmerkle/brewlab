@@ -140,6 +140,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
   const { brews: myBrews, loaded, settings, setup, gear } = useData();
   const bags = useBandedBags(); // elevation bands in the person's unit (Your coffee, What you rate highest)
   const { fmt: cents, whole: money } = useMoney(); // cents: always with the currency's decimals (a cup's cost)
+  const big = (n: number) => money(n >= 1000 ? Math.round(n) : n); // a tile's number: from 1,000 the cents only make it wrap
   const { me } = useMe();
   // Whose brews: yours, or (when the household shares Insights) everyone's or one person's.
   const others = me.signin && settings.sharing.insights ? (me.household ?? []).filter((u) => u.id !== me.user?.id) : [];
@@ -416,9 +417,9 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
         { key: "ratio", label: "Average ratio", value: d.k.avgRatio != null ? `1:${d.k.avgRatio}` : "—" },
         { key: "dose", label: "Coffees", value: String(d.k.coffees), testId: "kpi-coffees" },
         { key: "bag", label: "Bags finished", value: String(d.k.bagsFinished) },
-        { key: "cost", label: stashSpend, value: d.k.spent != null ? money(d.k.spent) : "—" },
+        { key: "cost", label: stashSpend, value: d.k.spent != null ? big(d.k.spent) : "—" },
         { key: "cost", label: who === "household" ? "Cost per brew" : "Cost per cup", value: d.cost.avg != null ? cents(d.cost.avg) : "—", testId: "kpi-cup-cost", sub: delta(d.cost.avg, d.costPrev?.avg ?? null, p, cents, 0.01) },
-        ...(cost.total > 0 ? [{ key: "cost" as const, label: "Gear cost", value: money(cost.total), testId: "kpi-gear-cost" }] : []),
+        ...(cost.total > 0 ? [{ key: "cost" as const, label: "Gear cost", value: big(cost.total), testId: "kpi-gear-cost" }] : []),
         { key: "time", label: "Brewing streak", value: String(brewStreak), unit: brewStreak === 1 ? "day" : "days" },
       ]} />
       </div>

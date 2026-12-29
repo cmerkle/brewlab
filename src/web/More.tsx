@@ -11,7 +11,7 @@ import { FellowAccountCard } from "./brew/AidenProfile";
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { api, type Gear } from "./api";
 import { AIDEN_PROFILES } from "../shared/aiden";
-import { Glyph, Switch, useTabRow, useTemp, copyText, useData, useDemo, fmtDate, fmtTime, NumInput, useVocab, usePref, applyTheme, type Theme, CardHead, Info, useInfo, fmtRating, ContactAssumedNote } from "./ui";
+import { Glyph, Switch, useTabRow, useTemp, copyText, useData, useDemo, fmtDate, fmtTime, NumInput, useVocab, usePref, applyTheme, type Theme, CardHead, Info, useInfo, fmtRating, ContactAssumedNote, UnitInput } from "./ui";
 import { timeFactor, DEFAULT_TIME_NUDGE, type TimeNudge } from "../shared/brew";
 import { METHODS, METHOD_LABELS, DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE, canGrind, doseGrindMove, roastGrindMove, fmtGrind, fmtGrindMove, rangeFor, safeRecommendedDial, dosePercentagePerDoubling, roastNudgePercentage, roastOffsetPercentage, roastShift, savedGrindPercentage, fmtGrindNumber, type GrindPercentages, type Method, type DoseNudge, type RoastNudge } from "../shared/grind";
 import { PrefsForm } from "./Setup";
@@ -350,16 +350,14 @@ function About() {
         </div>
       )}
       {!demo && admin && <>
-      <div className="row label-info">
-      <label className="toggle-row">
-        <Switch checked={settings.updateCheck} data-testid="update-check"
+      <div className="pref-row">
+        <span className="inline-info"><label htmlFor="update-check">Check for updates once a day</label>{checks.button}</span>
+        <Switch id="update-check" checked={settings.updateCheck} data-testid="update-check"
           onChange={(on) => act(async () => {
               await saveSettings({ updateCheck: on });
               if (on) await checkNow();
             })} />
-        <span>Check for updates once a day</span>
-      </label>
-      {checks.button}</div>
+      </div>
       {checks.panel}
       <div className="row wrap">
         <button disabled={checking} onClick={checkNow} data-testid="check-now">{checking ? "Checking…" : "Check now"}</button>
@@ -473,8 +471,8 @@ function AppearanceSettings() {
           ))}
         </div>
       </div>
-      <p className="muted small">Dark or light is for this device; the colours below are yours on every device.</p>
-      <h3>Colours</h3>
+      <p className="muted small">Dark or light is for this device; the colors below are yours on every device.</p>
+      <h3>Colors</h3>
       <div className="theme-presets" role="group" aria-label="Colours">
         {THEME_PRESETS.map((p) => {
           const pal = palette({ ...a, preset: p.id }, mode);
@@ -489,7 +487,7 @@ function AppearanceSettings() {
         })}
       </div>
       <h3>Accent</h3>
-      <div className="accent-swatches" role="group" aria-label="Accent colour">
+      <div className="accent-swatches" role="group" aria-label="Accent color">
         {ACCENT_SWATCHES.map((s) => {
           const on = a.accent === s.hex;
           return (
@@ -497,14 +495,14 @@ function AppearanceSettings() {
               style={{ background: palette({ ...a, accent: s.hex }, mode).accent }} onClick={() => set({ accent: s.hex })} />
           );
         })}
-        <label className={`accent-swatch custom${custom ? " on" : ""}`} title="Your own colour" style={custom ? { background: shown.accent } : undefined}>
-          <span className="sr-only">Your own accent colour</span>
+        <label className={`accent-swatch custom${custom ? " on" : ""}`} title="Your own color" style={custom ? { background: shown.accent } : undefined}>
+          <span className="sr-only">Your own accent color</span>
           <input type="color" value={a.accent ?? "#8a5530"} onChange={(e) => set({ accent: e.target.value })} />
         </label>
       </div>
       {shown.adjusted && <p className="muted small" data-testid="accent-adjusted">Made a little {mode === "light" ? "darker" : "lighter"} here so text and marks stay readable.</p>}
       {(a.preset !== DEFAULT_APPEARANCE.preset || a.accent !== DEFAULT_APPEARANCE.accent) && (
-        <button type="button" className="link" onClick={() => set({ ...DEFAULT_APPEARANCE })}>Back to Brewlab's colours</button>
+        <button type="button" className="link" onClick={() => set({ ...DEFAULT_APPEARANCE })}>Back to Brewlab's colors</button>
       )}
     </section>
   );
@@ -522,11 +520,8 @@ function FreshnessSettingsCard() {
       <CardHead title="Open bags and your ratings" info={<>A coffee's page shows how long its bag has been open (frozen time left out) against a rule of thumb: finish within this many days of opening. Leave it empty for no rule. It can also widen a bag's peak window (off to start with) to include the days of its brews you rated well: through the day of a good cup past the window, or from the day of one before it, never further, and it says when it does. A window you set on the bag itself is left as it is.</>} />
       <div className="pref-row">
         <label htmlFor="fr-open">Finish an open bag within</label>
-        <span className="row">
-          <NumInput id="fr-open" className="short" value={days} min={1} max={365} decimals={0} placeholder="—"
+        <UnitInput id="fr-open" unit="days" value={days} min={1} max={365} decimals={0} placeholder="—"
             onChange={(n) => { setDays(n); if (n == null || (n >= 1 && n <= 365)) void save({ openDays: n }); }} />
-          <span className="muted">days</span>
-        </span>
       </div>
       <div className="pref-row">
         <span>Widen the window from your ratings</span>
@@ -647,7 +642,7 @@ function BackupsCard() {
       </div>
       <p className="muted small">Snapshots and standard JSON exports only contain records. Copy the whole data volume to keep photos when they are too large for a JSON export.</p>
       {b && (
-        <label className="toggle-row small" data-testid="backup-photos">
+        <label className="toggle-row" data-testid="backup-photos">
           <Switch checked={b.photos} onChange={(on) => { setB({ ...b, photos: on }); // shown at once; load() puts back what the server has if saving fails
             return act(async () => { try { await api.put("/api/backups/photos", { photos: on }); } finally { await load(); } await reloadSetup(); }, on ? "Photos copied; kept up to date with each backup" : "Saved");
           }} />
@@ -659,8 +654,7 @@ function BackupsCard() {
         <div className="pref-row" data-testid="backup-keep">
           <label htmlFor="backup-keep">Keep the newest</label>
           <div className="row">
-            <NumInput id="backup-keep" className="short" value={keep} onChange={setKeep} min={1} max={365} decimals={0} aria-label="Backups to keep" />
-            <span className="small">backups</span>
+            <UnitInput id="backup-keep" unit="backups" value={keep} onChange={setKeep} min={1} max={365} decimals={0} aria-label="Backups to keep" />
             {changed && keep! >= 1 && keep! <= 365 && <button onClick={() => saveKeep(Math.round(keep!))}>Save</button>}
           </div>
         </div>
@@ -747,9 +741,8 @@ function GrindPercentageInput({ label, value, automatic, save }: {
     <div className="pref-row">
       <label htmlFor={id}>{label}</label>
       <span className="row">
-        <NumInput id={id} className="short" value={draft} min={-100} max={100} decimals={2}
+        <UnitInput id={id} unit="%" value={draft} min={-100} max={100} decimals={2}
           placeholder={automatic == null ? "—" : fmtGrindNumber(automatic)} onChange={setDraft} />
-        <span className="muted">%</span>
         {draft != null && draft !== value && <button type="submit" disabled={!valid}>Save</button>}
       </span>
     </div>
@@ -900,11 +893,8 @@ function PourStepSettings() {
       <CardHead title="Adjusting a pour" info={<>While the timer runs, − and + either side of a step's weight record what you actually poured, if you went over or under. The next steps keep their targets, and the log gets the water you really used.</>} />
       <div className="pref-row">
         <label htmlFor="pour-step">Each tap of − / +</label>
-        <span className="row">
-          <NumInput id="pour-step" className="short" value={v} min={0.1} max={50} decimals={1}
+        <UnitInput id="pour-step" unit="g" value={v} min={0.1} max={50} decimals={1}
             onChange={(n) => { setV(n); if (n != null && n >= 0.1 && n <= 50 && n !== settings.pourStepG) void act(() => saveSettings({ pourStepG: n })); }} />
-          <span className="muted">g</span>
-        </span>
       </div>
     </section>
   );
@@ -920,11 +910,8 @@ function FilterLowSettings() {
       <CardHead title="Coffee filters" info="For filters you count (Count what's left in a filter's editor). Its card and Brew setup say when you're running low." />
       <div className="pref-row">
         <label htmlFor="filter-low">Running low at</label>
-        <span className="row">
-          <NumInput id="filter-low" className="short" value={v} min={0} max={1000} decimals={0}
+        <UnitInput id="filter-low" unit="left" value={v} min={0} max={1000} decimals={0}
             onChange={(n) => { setV(n); if (n != null && n >= 0 && n <= 1000 && n !== settings.filterLow) void act(() => saveSettings({ filterLow: n })); }} />
-          <span className="muted">left</span>
-        </span>
       </div>
     </section>
   );
@@ -941,23 +928,17 @@ function CaffeineLimitSettings() {
       <CardHead title="Daily caffeine limit" titleAction={<CaffeineInfo forLimit />} />
       <div className="pref-row">
         <label htmlFor="caffeine-limit">Daily limit</label>
-        <span className="row">
-          <NumInput id="caffeine-limit" className="short" min={1} decimals={0} value={value} onChange={(n) => {
+        <UnitInput id="caffeine-limit" unit="mg" min={1} decimals={0} value={value} onChange={(n) => {
             setValue(n);
             if (n != null && Number.isSafeInteger(n) && n > 0 && n !== settings.dailyCaffeineLimitMg) void act(() => saveSettings({ dailyCaffeineLimitMg: n }));
           }} />
-          <span className="muted">mg</span>
-        </span>
       </div>
       <div className="pref-row">
         <label htmlFor="large-brew">Large brews, from</label>
-        <span className="row">
-          <NumInput id="large-brew" className="short" min={1} max={5000} decimals={0} value={large} onChange={(n) => {
+        <UnitInput id="large-brew" unit="g" min={1} max={5000} decimals={0} value={large} onChange={(n) => {
             setLarge(n);
             if (n !== settings.largeBrewG && (n == null || (n >= 1 && n <= 5000))) void act(() => saveSettings({ largeBrewG: n }));
           }} />
-          <span className="muted">g</span>
-        </span>
       </div>
       <p className="hint">Saving a brew with this much water asks how much of it you drank, so a whole pot doesn't all count as your caffeine. A brew for more than one person always asks. Leave this empty to never be asked.</p>
     </section>
@@ -974,11 +955,8 @@ function TargetMarginSettings() {
       <CardHead title="Target time" info={<>A recipe can have a target time: when the brew should finish. A brew within this share of it, either side, counts as on target: at 10%, 3 seconds on a 0:30 shot and 20 seconds on a 3:15 pour-over. Further off, the log says how far (8 s over), and For next time takes it as the water running through too fast or too slow.</>} />
       <div className="pref-row">
         <label htmlFor="target-margin">On target within</label>
-        <span className="row">
-          <NumInput id="target-margin" className="short" value={v} min={0} max={50} decimals={1}
+        <UnitInput id="target-margin" unit="%" value={v} min={0} max={50} decimals={1}
             onChange={(n) => { setV(n); if (n != null && n >= 0 && n <= 50 && n !== settings.targetMarginPct) void act(() => saveSettings({ targetMarginPct: n })); }} />
-          <span className="muted">%</span>
-        </span>
       </div>
     </section>
   );
@@ -1023,11 +1001,8 @@ function TimeNudgeSettings() {
         <>
           <div className="pref-row">
             <label htmlFor="tn-percent">Per doubling of the dose</label>
-            <span className="row">
-              <NumInput id="tn-percent" className="short" value={cfg.percent} min={0} max={100} decimals={1}
+            <UnitInput id="tn-percent" unit="% longer" value={cfg.percent} min={0} max={100} decimals={1}
                 onChange={(n) => { if (n != null && n >= 0 && n <= 100) save({ percent: n }); }} />
-              <span className="muted">% longer</span>
-            </span>
           </div>
           <table className="guide" data-testid="time-nudge-table">
             <thead><tr><th>Dose vs recipe</th><th>Step times</th><th>A 3:00 brew</th></tr></thead>

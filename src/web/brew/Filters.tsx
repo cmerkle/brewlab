@@ -30,7 +30,7 @@ export function FiltersTab() {
   return (
     <section>
       <h2 className="sr-only">Filters</h2>
-      {loaded && !filters.length && <div className="card" data-testid="filters-empty"><p>No filters yet.</p>
+      {loaded && !filters.length && <div className="card" data-testid="filters-empty"><h2>No filters yet</h2>
         <p className="muted small">Add the papers and other filters you brew with.</p>
         <div className="row wrap"><button className="primary" onClick={() => setAdding(true)}>Add from the library</button></div></div>}
       <div className="cards gear-cards">
@@ -310,7 +310,7 @@ export function FilterEditor({ item, onClose, onSaved, draft, resume, onEdit, wa
         </div>}
         <div className="group">
           <Field label="Notes" htmlFor="fe-notes"><textarea id="fe-notes" rows={3} value={f.notes} onChange={(e) => set("notes", e.target.value)} /></Field>
-          <Field label="Source (link)" htmlFor="fe-source"><input id="fe-source" type="url" inputMode="url" value={f.source} onChange={(e) => set("source", e.target.value)} placeholder="https://…" /></Field>
+          <Field label="Source link" htmlFor="fe-source"><input id="fe-source" type="url" inputMode="url" value={f.source} onChange={(e) => set("source", e.target.value)} placeholder="https://…" /></Field>
         </div>
         <ErrorBox error={error} />
       </div>

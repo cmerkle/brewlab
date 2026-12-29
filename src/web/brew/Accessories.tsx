@@ -21,7 +21,7 @@ export function AccessoriesTab({ onEdit, onAdd }: { onEdit: (g: Gear) => void; o
   return (
     <section data-testid="accessories">
       <h2 className="sr-only">Accessories</h2>
-      {loaded && !items.length && <div className="card"><p>No accessories yet.</p>
+      {loaded && !items.length && <div className="card"><h2>No accessories yet</h2>
         <p className="muted small">Keep track of your kettle, scale, tamper and anything else.</p>
         <div className="row wrap"><button className="primary" onClick={onAdd}>Add an accessory</button></div></div>}
       <UsedThenRetired items={items}>{(list) => accessoryGroups(list, kinds).map((g) => (
@@ -110,7 +110,7 @@ export function AccessoryEditor({ item, onClose, onCreated, onConvert, draft, on
         <CareFields type="other" category="" kind={f.kind} value={f.care} onChange={(v) => set("care", v)} />
         <div className="group">
           <Field label="Notes" htmlFor="ae-notes"><textarea id="ae-notes" rows={3} maxLength={2000} value={f.details} onChange={(e) => set("details", e.target.value)} /></Field>
-          <Field label="Link" htmlFor="ae-url"><input id="ae-url" type="url" inputMode="url" value={f.url} onChange={(e) => set("url", e.target.value)} placeholder="https://…" /></Field>
+          <Field label="Product link" htmlFor="ae-url"><input id="ae-url" type="url" inputMode="url" value={f.url} onChange={(e) => set("url", e.target.value)} placeholder="https://…" /></Field>
         </div>
         <ErrorBox error={error} />
       </div>

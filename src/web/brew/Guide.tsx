@@ -22,13 +22,13 @@ export function Guide({ onEditGrinder }: { onEditGrinder: (id: string) => void }
     <div className="stack">
       {grinders.length > 0 ? <Converter onEditGrinder={onEditGrinder} /> : !blades.length && <section className="card" data-testid="converter-start">
         <h2>Grind-size converter</h2><p>Add a grinder to convert settings and see where to start.</p>
-        <div className="row"><a className="button primary" href="#/brew/gear/grinders">Add a grinder</a></div>
+        <div className="row"><a className="button primary soft" href="#/brew/gear/grinders">Add a grinder</a></div>
       </section>}
-      <CardHead title="Grind guide" info={<>{DRAFT_NOTE} — means the grinder can't do that method.</>} />
+      {all.length > 0 && <><CardHead title="Grind guide" info={<>{DRAFT_NOTE} — means the grinder can't do that method.</>} />
       <div><div className="seg big" role="group" aria-label="Grind guide view">
         <button type="button" className={view !== "compare" ? "on" : ""} aria-pressed={view !== "compare"} onClick={() => setView("grinders")}>By grinder</button>
         <button type="button" className={view === "compare" ? "on" : ""} aria-pressed={view === "compare"} onClick={() => setView("compare")}>Compare grinders</button>
-      </div></div>
+      </div></div></>}
       {view === "compare" ? (grinders.length ? <section className="card" data-testid="guide-comparison">
         <CardHead title="Compare grind ranges" level={3} info={<>Starting ranges in each grinder’s own units; estimated ranges are marked “est.” Scroll sideways to see more grinders. — means the grinder can’t do that method; “No range” means no data yet.</>} />
         <div className="guide-comparison-wrap" role="region" aria-label="Grind range comparison, scroll horizontally" tabIndex={0}>

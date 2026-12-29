@@ -323,7 +323,7 @@ export function StepList({ steps, active, follow, times, poured, recorded, onEdi
           );
         })}
       </ol>
-      {onAdd && <button type="button" className="step-add" data-testid="step-add" onClick={onAdd}><Glyph name="plus" size={18} /> Add step</button>}
+      {onAdd && <button type="button" className="small-btn step-add" data-testid="step-add" onClick={onAdd}>+ Add step</button>}
     </>
   );
 }

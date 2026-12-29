@@ -1,7 +1,7 @@
 // When a grinder, brewer or accessory was bought, for how much, and whether it's still used: the same three fields in every editor,
 // the same lines on every card, and the folded list of what's no longer used (src/shared/gear.ts).
 import type { Gear } from "../api";
-import { Field, fmtDate, NumInput, Switch, useData, useMoney } from "../ui";
+import { Field, fmtDate, NumInput, Switch, useData, useMoney, DateInput } from "../ui";
 import { inUse } from "../../shared/gear";
 import { dayKey } from "../../shared/insights";
 
@@ -19,8 +19,7 @@ export function OwnedFields({ value, onChange }: { value: Owned; onChange: (patc
   const today = dayKey(new Date());
   return (
     <div className="group" data-testid="gear-owned">
-      <Field label="Date acquired" htmlFor="go-acquired"><div className="date-clear"><input id="go-acquired" type="date" max={today} value={value.acquiredDate} onChange={(e) => onChange({ acquiredDate: e.target.value })} />
-        <button type="button" className="row-x" aria-label="Clear date acquired" title="Clear" disabled={!value.acquiredDate} onClick={() => onChange({ acquiredDate: "" })}>×</button></div></Field>
+      <Field label="Date acquired" htmlFor="go-acquired"><DateInput id="go-acquired" label="date acquired" max={today} value={value.acquiredDate} onChange={(acquiredDate) => onChange({ acquiredDate })} /></Field>
       <Field label={`Price (${money.code})`} htmlFor="go-price"><NumInput id="go-price" value={value.price} onChange={(price) => onChange({ price })} min={limits?.price.min} max={limits?.price.max} decimals={money.decimals} /></Field>
       <Field label="No longer used" htmlFor="go-retired" info="Keeps it on your past recipes and brews, but it isn't offered for new ones and has no care reminders.">
         <Switch id="go-retired" checked={Boolean(value.retiredDate)} onChange={(on) => onChange({ retiredDate: on ? today : "" })} />

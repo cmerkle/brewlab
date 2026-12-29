@@ -111,7 +111,7 @@
     { "id": "body", "label": "Body", "low": "Light", "high": "Heavy", "kind": "flavour" },
     { "id": "sweetness", "label": "Sweetness", "low": "Not sweet", "high": "Sweet", "kind": "flavour" },
     { "id": "aroma", "label": "Aroma intensity", "low": "Faint", "high": "Pronounced", "middle": "Moderate", "kind": "flavour", "named": true },
-    { "id": "bitterness", "label": "Bitterness", "low": "None", "high": "Very bitter", "kind": "flavour", "retired": true }
+    { "id": "bitterness", "label": "Bitterness", "low": "None", "high": "Very bitter", "named": true, "steps": ["none", "a little", "moderate", "fairly bitter", "very bitter"], "kind": "flavour", "retired": true }
   ],
   "filtersAbout": "How the coffee filter field behaves per method: filterPlaceMethods ask whether it sits under or over the coffee, filterNoMethods are brewed without one, and filterBuiltInMethods usually have the brewer's own filter, so the field waits behind Add a filter.",
   "filterPlaceMethods": ["espresso", "rapid", "aeropress"],

@@ -3,7 +3,7 @@ import { methodOf } from "../grindui";
 import { useBrewVocab } from "./Advice";
 import { useEffect, useMemo, useState } from "react";
 import type { Bag, Recipe } from "../api";
-import { Switch, CardHead, NumInput, useData, useVocab } from "../ui";
+import { Switch, CardHead, useData, useVocab, UnitInput } from "../ui";
 import { effectiveWindow } from "../../shared/coffee";
 import { freshnessAge, type RestState } from "../../shared/stash";
 import { inUse } from "../../shared/gear";
@@ -69,9 +69,9 @@ export function BrewNextSettingsCard() {
         <Switch aria-label="What should I brew card" checked={s.enabled} onChange={(v) => save({ enabled: v })} />
       </CardHead>
       <div className="pref-row"><label htmlFor="bn-cups">A bag is low from</label>
-        <span className="row"><NumInput id="bn-cups" className="short" value={cups} min={0} max={100} decimals={0} onChange={(n) => { setCups(n); if (ok(n, 100) && n !== s.lowCups) save({ lowCups: n }); }} /><span className="muted">cups left</span></span></div>
+        <UnitInput id="bn-cups" unit="cups left" value={cups} min={0} max={100} decimals={0} onChange={(n) => { setCups(n); if (ok(n, 100) && n !== s.lowCups) save({ lowCups: n }); }} /></div>
       {s.enabled && <div className="pref-row"><label htmlFor="bn-days">The stash is low from (0 = never)</label>
-        <span className="row"><NumInput id="bn-days" className="short" value={days} min={0} max={365} decimals={0} onChange={(n) => { setDays(n); if (ok(n, 365) && n !== s.lowDays) save({ lowDays: n }); }} /><span className="muted">days</span></span></div>}
+        <UnitInput id="bn-days" unit="days" value={days} min={0} max={365} decimals={0} onChange={(n) => { setDays(n); if (ok(n, 365) && n !== s.lowDays) save({ lowDays: n }); }} /></div>}
     </section>
   );
 }

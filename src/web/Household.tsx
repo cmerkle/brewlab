@@ -463,20 +463,17 @@ function SessionsCard() {
   const m = settings.sessions.minutes;
   return (
     <section className="card stack" data-testid="sessions-card">
-      <h2>Sign-in sessions</h2>
+      <CardHead title="Sign-in sessions" info={<>Counted from the last use on each phone or computer; using Brewlab starts it again. When it runs out, that device has to
+        sign in again, even with the app left open, so a short time suits a shared device like a kitchen tablet. Never during a brew: an
+        unsaved brew keeps you signed in. A shorter time applies to devices already signed in. API tokens (scripts, Prometheus)
+        aren't affected.</>} />
       <div className="pref-row">
         <label htmlFor="sess-minutes">Sign out after no use for</label>
-        <select id="sess-minutes" value={m} onChange={(e) => act(() => saveSettings({ sessions: { minutes: Number(e.target.value) } }), "Saved")}>
+        <select id="sess-minutes" className="pref-select" value={m} onChange={(e) => act(() => saveSettings({ sessions: { minutes: Number(e.target.value) } }), "Saved")}>
           {SESSION_CHOICES.map((v) => <option key={v} value={v}>{fmtSessionLength(v)}</option>)}
           {!SESSION_CHOICES.includes(m) && <option value={m}>{fmtSessionLength(m)}</option>}
         </select>
       </div>
-      <p className="hint">
-        Counted from the last use on each phone or computer; using Brewlab starts it again. When it runs out, that device has to
-        sign in again, even with the app left open, so a short time suits a shared device like a kitchen tablet. Never during a brew: an
-        unsaved brew keeps you signed in. A shorter time applies to devices already signed in. API tokens (scripts, Prometheus)
-        aren't affected.
-      </p>
     </section>
   );
 }
@@ -490,7 +487,7 @@ function SharingCard() {
   const onOff = (key: "gear" | "stash" | "water", label: string, what: string) => (
     <div className="stack tight" key={key}>
       <div className="pref-row">
-        <h3>{label}</h3>
+        <span>{label}</span>
         <div className="seg" role="group" aria-label={`Share ${what}`}>
           {[true, false].map((v) => (
             <button key={String(v)} className={sh[key] === v ? "on" : ""} aria-pressed={sh[key] === v} onClick={() => set({ [key]: v })}>{v ? "Shared" : "Each their own"}</button>
@@ -506,7 +503,7 @@ function SharingCard() {
       {onOff("stash", "Stash", "the stash")}
       {onOff("water", "Water", "water recipes")}
       <div className="stack tight">
-        <CardHead title="Recipes" level={3} info={<>{sh.recipes === "off" ? "Everyone's recipes are their own." : sh.recipes === "all" ? "Everyone sees everyone's recipes." : "Each person chooses which of their recipes to share (Share with household on the recipe)."} Others can brew from or copy a shared recipe; only its owner edits it.</>}>
+        <CardHead title="Recipes" level={3} plain info={<>{sh.recipes === "off" ? "Everyone's recipes are their own." : sh.recipes === "all" ? "Everyone sees everyone's recipes." : "Each person chooses which of their recipes to share (Share with household on the recipe)."} Others can brew from or copy a shared recipe; only its owner edits it.</>}>
           <div className="seg" role="group" aria-label="Share recipes">
             {([["off", "Private"], ["per-recipe", "Recipe by recipe"], ["all", "All"]] as const).map(([v, l]) => (
               <button key={v} className={sh.recipes === v ? "on" : ""} aria-pressed={sh.recipes === v} onClick={() => set({ recipes: v })}>{l}</button>
@@ -515,7 +512,7 @@ function SharingCard() {
         </CardHead>
       </div>
       <div className="stack tight">
-        <CardHead title="Insights and brew logs" level={3} info={<>Shared: Insights can show the household's brews added up, or one person's. Ratings, Discover and settings always stay each person's own.</>}>
+        <CardHead title="Insights and brew logs" level={3} plain info={<>Shared: Insights can show the household's brews added up, or one person's. Ratings, Discover and settings always stay each person's own.</>}>
           <div className="seg" role="group" aria-label="Share Insights">
             {[true, false].map((v) => (
               <button key={String(v)} className={sh.insights === v ? "on" : ""} aria-pressed={sh.insights === v} onClick={() => set({ insights: v })}>{v ? "Shared" : "Private"}</button>
@@ -524,7 +521,7 @@ function SharingCard() {
         </CardHead>
       </div>
       <div className="stack tight">
-        <CardHead title="Your AI key" level={3} info={<>Shared: people without their own key use the household's (Settings → AI &amp; Discover) for bag photos and their weekly Discover research, on your account's bill.</>}>
+        <CardHead title="Your AI key" level={3} plain info={<>Shared: people without their own key use the household's (Settings → AI &amp; Discover) for bag photos and their weekly Discover research, on your account's bill.</>}>
           <div className="seg" role="group" aria-label="Share the AI key">
             {[true, false].map((v) => (
               <button key={String(v)} className={sh.ai === v ? "on" : ""} aria-pressed={sh.ai === v} onClick={() => set({ ai: v })}>{v ? "Shared" : "Admins only"}</button>

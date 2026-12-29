@@ -142,7 +142,7 @@ export function TasteSection({ brews, view, person, household, onDrill, onOpen }
         </Info>
       </div>
       {!vocab ? <p className="muted small">Loading…</p> : !rated.length && !answered ? (
-        <p className="muted card">{cups.length ? "Rate your cups and answer How it brewed / Flavour, and these fill in." : activeCount(filters ?? NO_FILTERS) ? "No cups match these filters in this period." : "No cups in this period."}</p>
+        <p className="muted card">{cups.length ? "Rate your cups and answer How it brewed / Flavor, and these fill in." : activeCount(filters ?? NO_FILTERS) ? "No cups match these filters in this period." : "No cups in this period."}</p>
       ) : view === "brewing" ? (
         <div className="insights-grid">
           <SettingFindings c={ctx} />
@@ -403,15 +403,15 @@ function GreatCup({ c }: { c: Ctx }) {
   const overall = T.summarize(c.cups, (b) => b.rating, c.w);
   const yMin = T.ratingFloor([overall.mean, ...rows.flatMap((x) => x.stops.map((s) => s.rating.mean))]);
   return (
-    <ChartCard wide testId="taste-stops" title="What makes a great cup?" sub={`Your average rating at each stop of each scale · bigger dot = more cups · dashed: your average across these cups · averages: ${unitWord(c.w)}`}
+    <ChartCard wide testId="taste-stops" title="What makes a great cup?" sub={`Your average rating at each stop of each scale · bigger dot = more cups · dashed: your average${overall.mean != null ? `, ${overall.mean.toFixed(1)}★` : ""} · tap a dot for its cups · averages: ${unitWord(c.w)}`}
       table={{ head: ["Scale", "Stop", "Average rating", "Rated cups", "Coffees"], rows: rows.flatMap(({ def, stops }) => stops.map((s) => [def.label, cap(T.scaleWord(def, s.stop)), s.rating.mean != null ? `${s.rating.mean.toFixed(2)}★` : "—", s.rating.n, s.rating.coffees])) }}>
-      {!any ? <p className="muted small">No rated cups with scale answers yet: rate a cup and answer How it brewed / Flavour.</p> : (
+      {!any ? <p className="muted small">No rated cups with scale answers yet: rate a cup and answer How it brewed / Flavor.</p> : (
         <div className="taste-panels">
           {rows.map(({ def, stops }) => {
             const max = Math.max(1, ...stops.map((s) => s.rating.n));
             const n = stops.reduce((a, s) => a + s.rating.n, 0);
             return (
-              <Panel key={def.id} title={def.label} foot={`${n} rated cup${n === 1 ? "" : "s"}${overall.mean != null ? ` · dashed: your average, ${overall.mean.toFixed(1)}★` : ""} · tap a dot`} testId="taste-stop-chart">
+              <Panel key={def.id} title={def.label} foot={`${n} rated cup${n === 1 ? "" : "s"}`} testId="taste-stop-chart">
                 {n === 0 ? <p className="muted small">No answers yet.</p> : <MiniPlot line yMin={yMin} refLine={overall.mean != null ? { y: overall.mean, label: `avg ${overall.mean.toFixed(1)}★` } : null} aria={`${def.label}: average rating at each stop`} xTicks={stopTicks} ends={[def.low, def.high]}
                   points={stops.map((s) => ({ x: s.stop, y: s.rating.mean, r: 3.5 + Math.sqrt(s.rating.n / max) * 6, few: isFew(s.rating, c.w),
                     tip: `${s.stop} · ${cap(T.scaleWord(def, s.stop))}: ${f1(s.rating.mean)}★`, sub: nWord(s.rating),
@@ -893,7 +893,7 @@ function GlobalCompass({ c }: { c: Ctx }) {
       table={{ head: [scaleLabel(xDef), scaleLabel(yDef), "Cups", "Rated", "Average rating", `Rated ${T.HIGH_RATED}★+`], rows: cells.filter((k) => k.cups.length).map((k) => [cap(T.scaleWord(xDef, k.x)), cap(T.scaleWord(yDef, k.y)), k.cups.length, k.rated, k.meanRating != null ? `${k.meanRating.toFixed(1)}★` : "—", k.highShare != null ? `${Math.round(k.highShare * 100)}%` : "—"]) }}>
       {placed ? <CompassGrid cells={cells} xDef={xDef} yDef={yDef} mode={m} onCell={(k) => c.onDrill({ title: `${cap(T.scaleWord(xDef, k.x))}, ${T.scaleWord(yDef, k.y)}`, cups: k.cups, scales: [xDef, yDef] })} />
         : <p className="muted small">No cups answered both {xDef.label} and {yDef.label} yet.</p>}
-      <p className="muted small insight-foot">Bubble area = cups (per cup, whatever the weighting).{[xDef, yDef].some((s) => roasterScale(s.id)) ? " Roaster-note scores group by the nearest stop." : ""}{m === "rating" ? " Coloured by the average rating, red 1★ → green 5★." : ""}{m !== "count" ? ` A spot with fewer than ${T.MIN_CELL} rated cups shows no ${m === "rating" ? "average" : "share"} (hollow).` : ""} There's no ideal spot for everyone. Tap a bubble for its cups.</p>
+      <p className="muted small insight-foot">Bubble area = cups (per cup, whatever the weighting).{[xDef, yDef].some((s) => roasterScale(s.id)) ? " Roaster-note scores group by the nearest stop." : ""}{m === "rating" ? " Colored by the average rating, red 1★ → green 5★." : ""}{m !== "count" ? ` A spot with fewer than ${T.MIN_CELL} rated cups shows no ${m === "rating" ? "average" : "share"} (hollow).` : ""} There's no ideal spot for everyone. Tap a bubble for its cups.</p>
     </ChartCard>
   );
 }

@@ -143,7 +143,7 @@ export function BrewLog({ bagId = null }: { bagId?: number | null }) {
       {view === "photos" && shown.length > 0 && <PhotoLibrary brews={shown} narrowed={nOn || Boolean(q.trim()) || bagId != null} whose={viewingOther ? others.find((u) => String(u.id) === who)?.name ?? null : null} onOpenBrew={dialogs.open} />}
       {view === "list" && months.map((m) => (
         <section key={m.key} className="log-month" aria-labelledby={`month-${m.key}`}>
-          <h2 className="log-month-head eyebrow" id={`month-${m.key}`}><span>{m.label}</span><span className="muted small">{m.total} {m.total === 1 ? "cup" : "cups"}</span></h2>
+          <h2 className="log-month-head eyebrow" id={`month-${m.key}`}><span>{m.label}</span><span className="muted small">{m.total} {m.total === 1 ? "brew" : "brews"}</span></h2>
           <ul className="log">
             {m.brews.map((b) => (
               <BrewEntry key={b.id} b={b} bag={bags.find((x) => x.id === b.inventoryId) ?? null} meId={me.user?.id} actions={dialogs} readOnly={viewingOther} />

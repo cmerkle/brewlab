@@ -727,7 +727,7 @@ const BrewVocabSchema = z.object({
   limits: z.object({ tempMinC: z.number(), tempMaxC: z.number(), maxChanges: z.number().int().min(1).max(5), grindTrialMaxPct: z.object({ espresso: z.number().positive().max(100), other: z.number().positive().max(100) }).optional(), grindTrialMinPct: z.number().positive().max(100).optional(), espressoGrindFactor: z.number().positive().max(1).optional(), pairedFilterWaterPct: z.number().positive().max(30).optional() }),
   sliders: z.array(z.object({
     id: z.string().regex(/^[a-z0-9-]{1,30}$/), label: z.string().min(1).max(30), low: z.string().min(1).max(30), high: z.string().min(1).max(30),
-    kind: z.enum(["dialIn", "flavour"]).optional(), middle: z.string().min(1).max(30).optional(), target: z.enum(["middle", "high"]).optional(),
+    kind: z.enum(["dialIn", "flavour"]).optional(), middle: z.string().min(1).max(30).optional(), steps: z.array(z.string().min(1).max(30)).length(5).optional(), target: z.enum(["middle", "high"]).optional(),
     lowLeans: z.array(z.enum(LEANS)).max(3).optional(), highLeans: z.array(z.enum(LEANS)).max(3).optional(), retired: z.boolean().optional(), named: z.boolean().optional(),
   }).refine((d) => d.kind !== "dialIn" || d.target != null, "a dialIn scale needs a target")).max(10)
     .refine((l) => new Set(l.map((x) => x.id)).size === l.length, "slider ids must be unique").default([]),

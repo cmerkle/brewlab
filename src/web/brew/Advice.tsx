@@ -52,7 +52,7 @@ export function SliderFields({ idPrefix, value, onChange }: { idPrefix: string; 
         {dial.map(row)}
       </>}
       {flavour.length > 0 && <>
-        <span className="label-row scale-section"><span>Flavour</span><span className="muted small">optional</span></span>
+        <span className="label-row scale-section"><span>Flavor</span><span className="muted small">optional</span></span>
         {flavour.map(row)}
       </>}
     </div>
