@@ -19,6 +19,7 @@ import { HouseholdSettings, AccountSettings } from "./Household";
 import { useIsAdmin, useMe, signOut, Avatar, type Me } from "./Auth";
 import { AiSettings } from "./AiProvider";
 import { NAV_ICONS as I, Icon } from "./icons";
+import { Seg } from "./parts";
 
 interface Health {
   llm: boolean;
@@ -148,7 +149,7 @@ function AssistantSettings() {
   const { act, settings, saveSettings } = useData();
   const [canSearch, setCanSearch] = useState<boolean | null>(null);
   useEffect(() => { api.get<{ researchSupported?: boolean }>("/api/ai").then((a) => setCanSearch(Boolean(a.researchSupported)), () => setCanSearch(null)); }, []);
-  return <section className="card" data-testid="assistant-settings"><CardHead title="Brewlab assistant" info={<>A chat in the title bar for questions about your coffee and drafts you review before saving. Needs an AI provider (below); the button stays hidden until one is connected.</>}><Switch aria-label="Brewlab assistant" checked={settings.assistantEnabled} onChange={(v) => act(() => saveSettings({ assistantEnabled: v }))} /></CardHead>{settings.assistantEnabled && <><CardHead title="Web search" level={3} info={<>Lets the assistant search the web for what your records don't cover, like a coffee's details on the roaster's site, and list the pages it used. Needs a provider with web search (not OpenAI-compatible). Searches can make replies slower and cost more with your provider.{canSearch === false && settings.assistantWebSearch ? " Your current AI provider doesn't offer web search, so the assistant won't search." : ""}</>}><Switch aria-label="Assistant web search" checked={settings.assistantWebSearch} onChange={(v) => act(() => saveSettings({ assistantWebSearch: v }))} /></CardHead><CardHead title="Keep the conversation" level={3} info={<>Opening the assistant continues your last conversation; New conversation starts over. It's kept only on this device and cleared when you sign out.</>}><div className="seg wide" role="group" aria-label="Keep the assistant conversation">{KEEP_CHOICES.map(([v, label]) => <button key={v} className={settings.assistantKeepDays === v ? "on" : ""} aria-pressed={settings.assistantKeepDays === v} onClick={() => act(() => saveSettings({ assistantKeepDays: v }))}>{label}</button>)}</div></CardHead></>}</section>;
+  return <section className="card" data-testid="assistant-settings"><CardHead title="Brewlab assistant" info={<>A chat in the title bar for questions about your coffee and drafts you review before saving. Needs an AI provider (below); the button stays hidden until one is connected.</>}><Switch aria-label="Brewlab assistant" checked={settings.assistantEnabled} onChange={(v) => act(() => saveSettings({ assistantEnabled: v }))} /></CardHead>{settings.assistantEnabled && <><CardHead title="Web search" level={3} info={<>Lets the assistant search the web for what your records don't cover, like a coffee's details on the roaster's site, and list the pages it used. Needs a provider with web search (not OpenAI-compatible). Searches can make replies slower and cost more with your provider.{canSearch === false && settings.assistantWebSearch ? " Your current AI provider doesn't offer web search, so the assistant won't search." : ""}</>}><Switch aria-label="Assistant web search" checked={settings.assistantWebSearch} onChange={(v) => act(() => saveSettings({ assistantWebSearch: v }))} /></CardHead><CardHead title="Keep the conversation" level={3} info={<>Opening the assistant continues your last conversation; New conversation starts over. It's kept only on this device and cleared when you sign out.</>}><Seg className="wide" label="Keep the assistant conversation" value={settings.assistantKeepDays} options={KEEP_CHOICES} onChange={(assistantKeepDays) => act(() => saveSettings({ assistantKeepDays }))} /></CardHead></>}</section>;
 }
 
 export function Settings({ tab = "" }: { tab?: string }) {
@@ -464,12 +465,7 @@ function AppearanceSettings() {
     <section className="card" data-testid="settings-appearance">
       <div className="pref-row">
         <h2>Appearance</h2>
-        <div className="seg big" role="group" aria-label="Theme">
-          {(["dark", "light"] as const).map((t) => (
-            <button key={t} className={theme === t ? "on" : ""} aria-pressed={theme === t}
-              onClick={() => { setTheme(t); applyTheme(t); }}>{t === "dark" ? "Dark" : "Light"}</button>
-          ))}
-        </div>
+        <Seg big label="Theme" value={theme} onChange={(t) => { setTheme(t); applyTheme(t); }} options={[["dark", "Dark"], ["light", "Light"]]} />
       </div>
       <p className="muted small">Dark or light is for this device; the colors below are yours on every device.</p>
       <h3>Colors</h3>

@@ -842,6 +842,22 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   shows. Settings → Brewing is a list whose groups open their own page (`BREWING_GROUPS`, `#/more/settings/brewing-<id>`, ‹ Settings): a new brewing setting goes in a group, not on the list.
   Bag photos are 64px on Stash cards; once one bag has a photo, those without get a plain tile. Dialing in's best cup sits on the card itself (no panel inside a card
   except Next cup). Insights keeps a full chart even for a single value (owner: symmetry).
+- **Every UI change is checked by eye and by measure** (owner, 2026-12-29: "detailed visual checks like this every time we change the UI"). Any change to a page, dialog, form,
+  component or style, however small, isn't done until all of this is:
+  1. While working: `npm run build && npm run check:ui -- --page "<screen>"` (names in `tests/e2e/layout-audit.mjs`; under a minute) and look at its sheets.
+  2. Before committing: `npm run check:ui`. It starts its own throwaway servers, measures every page, tab, dialog and form with every ⓘ and fold open on four sizes (`--all`: every
+     size; `--light`: the light theme) and puts full-length pictures on sheets in `.ui-check/`. Findings are fixed in the style or component, never by widening a
+     tolerance, adding to `known` or dropping a screen. `npm run check:ui -- --verify` says whether the UI as it is now has passed; CI runs the check too.
+  3. **Open the sheets** of what changed, and of every screen that uses a shared piece you changed. The measures can't see wrong emphasis, a cramped heading, a button that doesn't look like
+     one, or fields in an odd order. Look for: even space on all four sides, one left edge, numbers and labels lined up across a row, the same thing looking the same on every
+     screen, nothing cut or squeezed, tied fields grouped. A finding by eye that could be measured becomes a rule in `spacing.mjs`.
+  4. A new page, tab, dialog, form or state gets its own entry in `layout-audit.mjs` in the same commit (`tests/style.test.mjs` fails on a dialog without one; one that only
+     another test can open is measured there with `checkSpacing`).
+- **Shared pieces** (owner, 2026-12-29: "structured to maximize reuse of visual elements"): pages are put together from components, and `tests/style.test.mjs` fails on a hand-built copy.
+  `parts.tsx`: `Seg` (segmented control), `RemoveButton` (×), `ItemHead` (an item being edited, with its ×), `Fold` (a folded part of a form). `ui.tsx`: `FullScreen`, `CardHead`,
+  `Field`, `Info`/`useInfo`, `Switch`, `Menu`, `NumInput`, `UnitInput`, `TimeInput`, `TempInput`, `DateInput` (`always`: no ×), `ListFields`, `TagInput`, `SearchInput`, `Stars`, `Glyph`.
+  `cards.tsx`: `MetricCards`, `StepList`, `FreshnessBar`. `brew/`: `FoldCard`, `LargePhoto`, `RemovablePhoto`. Need something they don't do? Add an option to the component. Markup or
+  styling needed in a second place becomes a component then, not at the third. A class is styled in one rule: a second rule with the same selector and property fails the test.
 - **Styling rules** (owner, 2026-12-26: no drift; `tests/style.test.mjs` fails on most of these, and the fix is to use the token or component, not to widen the test):
   - A page's section tabs (Insights, Settings, Discover, Gear: `nav.tabs` with `useTabRow`) are one row that scrolls sideways on every device, never wrapped: the open tab stays in view and a mouse
     wheel scrolls the row (owner's choice 2026-12-26; `tests/e2e/section-tabs.mjs`). Chips and the small in-page tabs wrap when there's a mouse.
@@ -850,12 +866,19 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   - **Boxes in a card** (owner, 2026-12-27): every card on the page has `--card-radius`. A box in a grouped form's row sits `--box-inset` (8px) from the
     card's side, top and bottom, with the corner that follows the card's (22 - 8 = 14px, `--radius`); its label and plain values stay 16px in. Rows that
     bring their own padding don't add it to the card's at the top or bottom. The layout audit measures both on every screen.
+  - **Spacing scale** (2026-12-29): padding, margins and gaps are 1, 2, 3, 4, 6, 8, 10, 12, 14, 16, 20 or 24px (more only to leave room for something), better a token (`--gap-*`, `--box-inset`), and
+    never in `style={{…}}`, which is only for what's worked out while it runs (a position, a bar's width, a person's colour).
   - **Text sizes** `--fs-*` only; weights 400–700; card titles `--fs-card-title` whatever the heading level. **Corners** `--radius-small` (badges),
     `-control` (thumbnails), `--radius` (text fields, panels, menus), `--card-radius`, `--radius-pill` (buttons, chips, segmented controls, search boxes and `pill-select`; owner's choice 2026-12-26). **Colours** are tokens, never hex in a component.
   - **Text fields** (owner, 2026-12-28): one height (`--field-h`, 44px) and one corner (`--radius`), set once in the base rule for `input, select, textarea`; never per form. In a grouped form every box, picker and switch
     fills one column (`--box-w`, 62% of the row; the label wraps in the rest), whatever it holds: never a width per kind of field. Moving the focus to a field from code goes through `focusField` (ui.tsx): iOS opens a picker that gets the focus. Two fields where one only makes sense with the other (a picker and its *Custom…* text, the coffee picker and a custom name) go in one `.joined` box, a line between them and any × beside the whole (owner, 2026-12-29). A date's × is inside its box; a one-line `AutoTextarea` is a row like any other.
     A **photo in an editor** is `RemovablePhoto` in a `.photo-card`: as wide as the card (owner, 2026-12-28), a × in its corner, no button beside it.
   - **Under a field** (2026-12-29): an ⓘ panel is as wide as the boxes, and it, a hint or a converted grind has `--box-inset` above and below: never a margin of its own. A label over its box sits close to it, the pair evenly between the dividers, which are inset 16px on both sides.
+  - **Spacing is measured** (owner, 2026-12-29: "I really want all of these issues found"): the layout audit runs `tests/e2e/spacing.mjs` on every screen, as it
+    opens and with every ⓘ and fold open: even space above and below in cards and rows, dividers inset alike, things in a row one height and centred, edges that
+    line up, form boxes all `--field-h` high, the account picture in line with the cards, no split words, nothing touching, no ⓘ panel squeezed beside a title. Fix the style, don't widen the tolerance; what's meant to differ is listed in
+    its `known`. An ⓘ, ⋯ or text button's tap area is made with negative margins or `::before`, never with height that moves what's around it. It can't judge
+    taste: `SPACING=<file> SHOTS=<dir>` also saves every screen full length with everything open, to look at.
   - **Shared inputs** (2026-12-28): a number with a unit is `UnitInput` (the unit inside the box, never beside it), a date is `DateInput` (its × clears it). An item in a list being edited (a step, additive, component,
     reminder) has a small heading with a `row-x` at its right, and the list ends in "+ Add a …" (a step: "+ Add step"). Settings few people need are a `details.fold-group`. App text is US spelling (color, flavor, meters).
   - A scale whose stops need their own words lists five `steps` in `catalog/brew-vocab.json` (bitterness), used by `stepWord`.
@@ -944,4 +967,4 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
 ## Definition of done
 
 `npm run typecheck`, `npm test`, the onboarding e2e on an empty install and the layout audit all
-pass. For UI changes, run the audit on the phone and foldable viewports in both orientations.
+pass. For UI changes, `npm run check:ui` passes (`-- --verify`) and you have looked at its sheets.

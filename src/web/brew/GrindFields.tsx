@@ -5,6 +5,7 @@ import { lastBladeUse, runTime } from "../../shared/blade";
 import type { Method } from "../../shared/grind";
 import { GRIND_SIZES, isGrindSize, preGroundWords, sizeLabel, sizeOption, sizeRange, sizeWarning, type GrindSize, type GrindSizeWords } from "../../shared/grindsize";
 import { useBrewVocab } from "./Advice";
+import { Seg } from "../parts";
 
 export type GroundValue = { preGround: boolean; grindSize: GrindSize | null };
 export const groundValue = (x: { preGround?: boolean | null; grindSize?: string | null } | null | undefined): GroundValue =>
@@ -33,10 +34,8 @@ export function GroundFields({ idPrefix, value, onChange, method, bag }: { idPre
   const its = groundValue(bag), said = bag != null && its.preGround === value.preGround && (!value.preGround || its.grindSize === value.grindSize);
   return <>
     {said ? <div className="field static-row" data-testid={`${idPrefix}-beans`}><span className="label">Beans</span><span className="muted">{preGroundWords(value) ?? "Whole bean"}</span></div> : <><Field label="Beans" htmlFor={`${idPrefix}-ground`}>
-      <div className="seg big" role="group" aria-label="Beans" id={`${idPrefix}-ground`}>
-        {([false, true] as const).map((v) => <button key={String(v)} type="button" className={value.preGround === v ? "on" : ""} aria-pressed={value.preGround === v}
-          data-testid={`${idPrefix}-${v ? "pre-ground" : "whole-bean"}`} onClick={() => { if (value.preGround !== v) onChange({ preGround: v, grindSize: null }); }}>{v ? "Pre-ground" : "Whole bean"}</button>)}
-      </div>
+      <Seg big label="Beans" id={`${idPrefix}-ground`} value={value.preGround} onChange={(v) => { if (value.preGround !== v) onChange({ preGround: v, grindSize: null }); }}
+        options={[[false, "Whole bean", { testId: `${idPrefix}-whole-bean` }], [true, "Pre-ground", { testId: `${idPrefix}-pre-ground` }]]} />
     </Field>
     {value.preGround && <GrindSizeSelect id={`${idPrefix}-grind-size`} value={value.grindSize} onChange={(grindSize) => onChange({ ...value, grindSize })}
       info="As the bag says, or the closest by eye. Brewlab tells you when it doesn't suit how you're brewing." />}</>}

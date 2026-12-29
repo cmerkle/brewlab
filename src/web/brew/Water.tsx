@@ -10,6 +10,7 @@ import {
   AMOUNT_UNITS, CONCENTRATE_UNITS, VOLUME_UNITS, VOLUME_LABELS, hardness, unitsFor, fmtPpm, fmtAmount, fmtVolume,
   type AmountUnit, type ConcentrateMap, type Hardness, type VolumeUnit, type WaterLine,
 } from "../../shared/water";
+import { ItemHead } from "../parts";
 
 /* ---------- the library (bases, additives, recipes), fetched once ---------- */
 
@@ -285,7 +286,7 @@ export function WaterEditor({ water, onClose, draft, onSaved, resume, onEdit, wa
           const units = a ? unitsFor(a) : conc ? CONCENTRATE_UNITS : AMOUNT_UNITS;
           return (
             <div key={l.key} className="group step-edit" data-testid={`water-line-${i}`}>
-              <div className="step-head"><strong>Additive {i + 1}</strong><button type="button" className="row-x" aria-label={`Remove additive ${i + 1}`} title="Remove" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}>×</button></div>
+              <ItemHead title={`Additive ${i + 1}`} removeLabel={`Remove additive ${i + 1}`} onRemove={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} />
               <Field label="Additive" htmlFor={`wr-add-${i}`}>
                 <div className="joined"><select id={`wr-add-${i}`} value={l.additiveId ?? (conc ? `c:${l.concentrateId}` : CUSTOM)} onChange={(e) => pickAdditive(l, e.target.value)}>
                   {groups.map(([label, list]) => list.length > 0 && (

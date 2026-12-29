@@ -25,6 +25,7 @@ import { methodOf } from "../grindui";
 import { timelineDiffs } from "../../shared/timeline";
 import { MetricCards, grindMetric, type Metric } from "../cards";
 import { useBrewVocab, SliderDots } from "./Advice";
+import { Seg } from "../parts";
 
 type Tab = "best" | "settings" | "compare" | "compass" | "progress";
 const TABS: { id: Tab; label: string }[] = [{ id: "best", label: "Best" }, { id: "settings", label: "Settings" }, { id: "compare", label: "Compare" }, { id: "compass", label: "Compass" }, { id: "progress", label: "Progress" }];
@@ -49,9 +50,7 @@ export function DialIn({ bag, brews, win, dialogs }: {
   return (
     <section className="card dial-in" data-testid="coffee-dial-in">
       <div className="card-head"><h3>Dialing in</h3></div>
-      <div className="seg dial-tabs" role="tablist" aria-label="Dialing in view">
-        {TABS.map((t) => <button key={t.id} role="tab" aria-selected={tab === t.id} className={tab === t.id ? "on" : ""} onClick={() => setTab(t.id)} data-testid={`dial-tab-${t.id}`}>{t.label}</button>)}
-      </div>
+      <Seg tabs className="dial-tabs" label="Dialing in view" value={tab} onChange={setTab} options={TABS.map((t) => [t.id, t.label, { testId: `dial-tab-${t.id}` }] as const)} />
       <div role="tabpanel" className="dial-panel" aria-label={TABS.find((t) => t.id === tab)!.label}>
         {tab === "best" && <DialSummary rated={rated} />}
         {tab === "best" && <BestTab bag={bag} brews={brews} fmt={fmt} gear={gear} dialogs={dialogs} onAll={() => setTab("progress")} />}
@@ -320,11 +319,8 @@ function FilterBar({ f }: { f: ReturnType<typeof useDialFilter> }) {
   if (!f.varied) return <p className="muted small" data-testid="dial-cups">{n} rated cup{n === 1 ? "" : "s"}, all made with the same gear, recipe, water and filter.</p>;
   return (
     <div className="dial-filter" data-testid="dial-filter">
-      <div className="seg dial-filter-mode" role="group" aria-label="Which cups">
-        {([["comparable", "Same setup"], ["all", "All cups"], ["custom", "Choose…"]] as [FilterMode, string][]).map(([m, l]) => (
-          <button key={m} type="button" className={f.mode === m ? "on" : ""} aria-pressed={f.mode === m} onClick={() => { if (m === "custom" && f.mode !== "custom") f.setCustom(f.filter); f.setMode(m); }} data-testid={`dial-filter-${m}`}>{l}</button>
-        ))}
-      </div>
+      <Seg className="dial-filter-mode" label="Which cups" value={f.mode} onChange={(m) => { if (m === "custom" && f.mode !== "custom") f.setCustom(f.filter); f.setMode(m); }}
+        options={([["comparable", "Same setup"], ["all", "All cups"], ["custom", "Choose…"]] as [FilterMode, string][]).map(([m, l]) => [m, l, { testId: `dial-filter-${m}` }] as const)} />
       {f.mode === "custom" && (
         <div className="dial-filter-picks">
           {(Object.keys(FILTER_LABELS) as (keyof DialFilter)[]).map((k) => {
@@ -567,7 +563,7 @@ function CompassTab({ bag, brews, gear, fmt, dialogs }: { bag: BagLife; brews: B
   const [ref, W] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
   if (!xd || !yd) return null;
-  const controls = <div className="row" style={{ flexWrap: "wrap", gap: 10 }}>
+  const controls = <div className="row wrap dial-picks">
     <label className="taste-pick"><span>Across</span><select className="pill-select small-select" value={xd.id} onChange={(e) => chooseX(e.target.value)} data-testid="dial-compass-x">{defs.filter((d) => d.id !== yd.id).map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}</select></label>
     <label className="taste-pick"><span>Up</span><select className="pill-select small-select" value={yd.id} onChange={(e) => chooseY(e.target.value)} data-testid="dial-compass-y">{defs.filter((d) => d.id !== xd.id).map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}</select></label>
   </div>;
@@ -592,7 +588,7 @@ function CompassTab({ bag, brews, gear, fmt, dialogs }: { bag: BagLife; brews: B
       <div className="dial-legend muted small" aria-hidden="true" data-testid="dial-compass-legend"><span>Dot color: 1★</span><i className="rate-ramp" /><span>5★</span></div>
       <div className="chart dial-compass" ref={ref}>
         {S > 0 && (
-          <svg width={S + 2 * side} height={S} viewBox={`${-side} 0 ${S + 2 * side} ${S}`} role="group" aria-label={`Compass: ${xd.label}, ${xd.low} to ${xd.high} across; ${yd.label}, ${yd.low} to ${yd.high} up`} style={{ display: "block", margin: "0 auto" }}>
+          <svg width={S + 2 * side} height={S} viewBox={`${-side} 0 ${S + 2 * side} ${S}`} role="group" aria-label={`Compass: ${xd.label}, ${xd.low} to ${xd.high} across; ${yd.label}, ${yd.low} to ${yd.high} up`} className="compass-svg">
             <rect x={pad - 8} y={pad - 8} width={S - 2 * pad + 16} height={S - 2 * pad + 16} rx={14} className="compass-ground" />
             <circle cx={c} cy={c} r={unit * 0.6} className="compass-target" />
             <line x1={pad} x2={S - pad} y1={c} y2={c} className="grid" /><line x1={c} x2={c} y1={pad} y2={S - pad} className="grid" />
@@ -682,11 +678,7 @@ function CompareTab({ bag, brews, gear, fmt, dialogs }: { bag: BagLife; brews: B
         </select>
       </label>}
       {!trialPair && <div className="dial-compare-pick"><span className="muted small">Your latest cup</span>
-      <div className="seg dial-filter-mode" role="group" aria-label="Compare your latest cup with">
-        {([["previous", "vs previous"], ["best", "vs best"]] as const).map(([m, l]) => (
-          <button key={m} type="button" className={mode === m ? "on" : ""} aria-pressed={mode === m} onClick={() => setMode(m)} data-testid={`dial-compare-${m}`}>{l}</button>
-        ))}
-      </div></div>}
+      <Seg className="dial-filter-mode" label="Compare your latest cup with" value={mode} onChange={setMode} options={[["previous", "vs previous", { testId: "dial-compare-previous" }], ["best", "vs best", { testId: "dial-compare-best" }]]} /></div>}
       {same ? <p className="muted">Your latest cup is your best one like it.</p> : <>
         {!trialPair && <p className="muted small">{comparable ? `${otherWord === "Previous" ? "The previous cup" : "The best cup"} made with the same brewer and grinder.` : `No earlier cup used the same brewer and grinder, so this is the ${mode === "previous" ? "one just before" : "best earlier cup"}.`}</p>}
         {!trialPair && otherPair && otherPair.other.id === b.id && <p className="muted small" data-testid="dial-compare-also">{mode === "previous" ? "Your previous cup was also your best." : "Your best cup was also your previous one."}</p>}

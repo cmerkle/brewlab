@@ -171,7 +171,7 @@ export function BrewNumbers({ b }: { b: Brew }) {
 export function brewCaffeineMetric(b: Brew): Metric | null {
   if (b.caffeineMg == null) return null;
   return {
-    key: "caffeine", label: "Estimated caffeine", value: Math.round(caffeineShareMg(b)).toLocaleString(), unit: "mg", testId: "brew-caffeine", action: <CaffeineInfo />,
+    key: "caffeine", label: "Est. caffeine", value: Math.round(caffeineShareMg(b)).toLocaleString(), unit: "mg", testId: "brew-caffeine", action: <CaffeineInfo />,
     sub: (b.drankShare ?? b.share ?? 1) < 0.995 ? `${Math.round(b.caffeineMg).toLocaleString()} mg in the full brew` : undefined,
   };
 }

@@ -1,12 +1,12 @@
 import { preGroundWords } from "../../shared/grindsize";
-import { Photo } from "./BrewPhotos";
+import { LargePhoto, Photo } from "./BrewPhotos";
 // A coffee's page (#/brew/stash/bag-<id>, from its Stash or Archive card): everything about one bag — its details,
 // a freshness bar, how it has been brewed and rated, its recipes, and a timeline of everything that happened to it.
 import { componentWords, isBlend, speciesOf, unstatedWords } from "../../shared/composition";
 import { DECAFFEINATION_METHODS } from "../../shared/decaffeination";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Bag, type Brew, type Recipe } from "../api";
-import { useInfo, Glyph, useData, useVocab, useTemp, useElevation, Stars, Menu, FullScreen, fmtDate, fmtRating, daysSince, relativeDayLabel, useMoney } from "../ui";
+import { useInfo, Glyph, useData, useVocab, useTemp, useElevation, Stars, Menu, fmtDate, fmtRating, daysSince, relativeDayLabel, useMoney } from "../ui";
 import { useMe } from "../Auth";
 import { httpUrl } from "../../shared/url";
 import { freshnessAge, REST_STATE_LABELS, type RestState } from "../../shared/stash";
@@ -115,9 +115,7 @@ function CoffeeView({ bag: b }: { bag: Bag }) {
   return (
     <div className="stack coffee-page" data-testid={`coffee-${b.id}`}>
       {picking && <BagRecipePicker bag={b} resume={resumeOnce.current ?? undefined} onClose={() => { resumeOnce.current = null; setPicking(false); }} />}
-      {photoOpen && b.photo && <FullScreen title={b.name} onClose={() => setPhotoOpen(false)}>
-        <Photo className="photo-large" src={b.photo} alt={`Photo of ${b.name}`} data-testid="coffee-photo-large" />
-      </FullScreen>}
+      {photoOpen && b.photo && <LargePhoto title={b.name} src={b.photo} alt={`Photo of ${b.name}`} testId="coffee-photo-large" onClose={() => setPhotoOpen(false)} />}
       <section className="card coffee-hero">
         <div className="coffee-hero-text stack tight">
           <div className="coffee-title">
@@ -169,7 +167,7 @@ function CoffeeView({ bag: b }: { bag: Bag }) {
 
       {(brews.length > 0 || uses.length > 0) && (
         <MetricCards label="Coffee stats" className="coffee-stats" testId="coffee-stats" tiles={[
-          { key: "dose", label: "Coffee used", value: String(Math.round(stats.usedG)), unit: "g", sub: plural(stats.cups, "cup"), testId: "coffee-used" },
+          { key: "dose", label: "Used", value: String(Math.round(stats.usedG)), unit: "g", sub: plural(stats.cups, "cup"), testId: "coffee-used" },
           ...(stats.cupsLeft != null ? [{ key: "cup" as const, label: "Cups left", value: String(stats.cupsLeft), sub: `Est. at ${Math.round(stats.serving! * 10) / 10} g/cup`, testId: "coffee-cups-left" }] : []),
           ...(speed ? [{ key: "ratio" as const, label: "Pace", value: speed.perDay.toFixed(1), unit: "g/day", sub: `Empty about ${fmtDate(speed.emptyOn)}`, testId: "coffee-pace" }] : []),
           ...(stats.costPerCup != null ? [{ key: "cost" as const, label: "Cost per cup", value: money.fmt(stats.costPerCup), sub: `At ${Math.round(stats.serving! * 10) / 10} g`, testId: "coffee-cost" }] : []),

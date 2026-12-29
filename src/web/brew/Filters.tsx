@@ -11,6 +11,7 @@ import { AddPack, PastBrews } from "./FilterStock";
 import { brewersTaking, countable, isLow, leftWords, COLOR_LABELS, FILTER_COLORS, FILTER_MATERIALS, MATERIAL_LABELS, materialWords, MAX_FITS, type FilterFit } from "../../shared/coffeefilter";
 import { AIDEN_PROFILES, BASKETS } from "../../shared/aiden";
 import { METHOD_LABELS } from "../../shared/grind";
+import { RemoveButton } from "../parts";
 
 export const useFilterCatalog = () => useShared<FilterCatalog>("/api/filters/catalog");
 
@@ -210,7 +211,7 @@ export function FitFields({ id, label, info, values, onChange }: {
           <select id={`${id}-${i}`} aria-label={`Shape ${i + 1}`} value={v.fit} onChange={(e) => onChange(values.map((x, j) => (j === i ? { fit: e.target.value } : x)))}>
             <ShapeOptions cat={cat} value={v.fit} none="Choose a shape…" />
           </select>
-          <button type="button" className="row-x" aria-label={`Remove shape ${i + 1}`} onClick={() => { onChange(values.filter((_, j) => j !== i)); add.current?.focus(); }}>×</button>
+          <RemoveButton label={`Remove shape ${i + 1}`} onClick={() => { onChange(values.filter((_, j) => j !== i)); add.current?.focus(); }} />
         </div>
       ))}
       <button type="button" className="small-btn" ref={add} disabled={values.length >= MAX_FITS} data-testid={`${id}-add`} onClick={() => onChange([...values, { fit: "" }])}>+ Add {values.length ? "another" : "a"} shape</button>

@@ -25,6 +25,7 @@ import type { SliderDef } from "../../shared/suggest";
 import { ROASTER_NOTE_SCALE } from "../../shared/roaster-notes";
 import * as T from "../../shared/taste";
 import { DIST_STEPS } from "../../shared/theme";
+import { Seg } from "../parts";
 
 type Item = BrewItem<Brew>;
 /** The section's filters: the Brew Log's, less rating and the free-typed tags (they'd decide the outcome). Dates: the page's period. */
@@ -112,11 +113,7 @@ export function TasteSection({ brews, view, person, household, onDrill, onOpen }
           {household && <div className="muted small">Each brew combines its drinkers’ ratings and scale answers.</div>}
         </div>
         <div className="row wrap taste-controls">
-          <div className="seg" role="group" aria-label="Averages count">
-            {([["brew", "Each cup"], ["coffee", "Each coffee"]] as const).map(([k, l]) => (
-              <button key={k} className={w === k ? "on" : ""} aria-pressed={w === k} onClick={() => setWeighting(k)} data-testid={`taste-weight-${k}`}>{l}</button>
-            ))}
-          </div>
+          <Seg label="Averages count" value={w} onChange={setWeighting} options={[["brew", "Each cup", { testId: "taste-weight-brew" }], ["coffee", "Each coffee", { testId: "taste-weight-coffee" }]]} />
           <FilterButton filters={filters ?? NO_FILTERS} onClick={() => setSheet(true)} />
         </div>
       </div>
@@ -198,9 +195,7 @@ function SegPick<K extends string>({ label, value, onChange, options }: { label:
   return (
     <div className="taste-pick">
       <span id={id}>{label}</span>
-      <div className="seg" role="group" aria-labelledby={id}>
-        {options.map(([k, l]) => <button key={k} className={value === k ? "on" : ""} aria-pressed={value === k} onClick={() => onChange(k)}>{l}</button>)}
-      </div>
+      <Seg labelledBy={id} value={value} options={options} onChange={onChange} />
     </div>
   );
 }

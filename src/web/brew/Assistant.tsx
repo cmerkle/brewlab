@@ -508,7 +508,7 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
         {messages.map((m, i) => {
           const count = m.drafts ? KINDS.reduce((n, k) => n + m.drafts![k].length, 0) : 0;
           return <div className={`assistant-message ${m.role}`} key={i}><span className="assistant-speaker">{m.role === "user" ? "You" : "Brewlab"}</span><div className="assistant-bubble">
-            <div style={{ whiteSpace: "pre-wrap" }}>{m.text}</div>
+            <div className="as-written">{m.text}</div>
             {!!m.lookups?.length && <p className="assistant-lookups muted small" data-testid="assistant-lookups">Looked at {m.lookups.join(", ")}</p>}
             {!!m.sources?.length && <div className="assistant-sources small"><span className="muted">Sources</span><ul>{m.sources.map((x, j) => { const url = httpUrl(x.url); return url ? <li key={j}><a href={url} target="_blank" rel="noopener noreferrer">{x.title}</a></li> : null; })}</ul></div>}
             {!!m.warnings?.length && <ul className="assistant-warnings muted small">{m.warnings.map((w, j) => <li key={j}>{w}</li>)}</ul>}

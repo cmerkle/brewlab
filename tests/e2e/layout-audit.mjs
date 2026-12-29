@@ -9,6 +9,7 @@ import { chromium, webkit } from "playwright";
 // BROWSER=webkit runs the same audit on WebKit (Safari's engine), e.g. inside the Playwright Docker image.
 const ENGINE = process.env.BROWSER === "webkit" ? webkit : chromium;
 import fs from "node:fs";
+import { spacingInPage, openAll } from "./spacing.mjs";
 
 const BASE = process.env.BASE || "http://localhost:3100";
 const SHOTS = process.env.SHOTS || "";
@@ -18,6 +19,8 @@ const ONLY = process.env.ONLY ? new RegExp(process.env.ONLY, "i") : null; // e.g
 const PAGE_ONLY = process.env.PAGE_ONLY ? new RegExp(process.env.PAGE_ONLY, "i") : null;
 const IOS_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1";
 
+// PART=2/5 runs the second fifth of the screens, PART=auth only the signed-in ones, PART=fold only the live fold (check-ui.mjs runs them at once).
+const PART = process.env.PART || "";
 const VIEWPORTS = [
   ["iPhone SE", 375, 667], ["iPhone (6.1\")", 390, 844], ["iPhone Pro Max", 430, 932],
   ["Duo outer", 466, 678], ["Duo inner", 626, 890], ["Duo inner Split View", 313, 890],
@@ -40,6 +43,14 @@ async function openCjBag(p) {
   await p.locator('[data-testid="cj-open-link"]').click();
   await p.locator('[data-testid="cj-beans"]').waitFor();
 }
+/** A brew with a photo, once. */
+const addBrewPhoto = (p) => p.evaluate(async () => {
+  if ((await (await fetch("/api/brews")).json()).some((b) => b.photos?.length)) return;
+  const c = document.createElement("canvas"); c.width = 480; c.height = 640; c.getContext("2d").fillRect(0, 0, 480, 640);
+  const f = new FormData(); f.append("photo", await new Promise((r) => c.toBlob(r, "image/jpeg")), "cup.jpg");
+  const { photo } = await (await fetch("/api/brew-photos", { method: "POST", body: f })).json();
+  await fetch("/api/brews", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ doseG: 18, waterG: 36, method: "espresso", coffee: "Audit Latte", photos: [photo] }) });
+});
 const PAGES = [
   { name: "Recipes", hash: "brew/recipes" },
   { name: "Recipes (row expanded)", hash: "brew/recipes", act: async (p) => p.locator('[data-testid="recipe-1001"] [data-testid="recipe-toggle"]').click() },
@@ -57,13 +68,7 @@ const PAGES = [
   { name: "Brew Log", hash: "brew/log" },
   // The Photos view (with a brew photo made here), then its large view. The view is a per-device pref: set back to List after.
   ...[false, true].map((large) => ({ name: large ? "Brew Log photo viewer" : "Brew Log photos", hash: "brew/log", dialog: large, act: async (p) => {
-    await p.evaluate(async () => {
-      if ((await (await fetch("/api/brews")).json()).some((b) => b.photos?.length)) return;
-      const c = document.createElement("canvas"); c.width = 480; c.height = 640; c.getContext("2d").fillRect(0, 0, 480, 640);
-      const f = new FormData(); f.append("photo", await new Promise((r) => c.toBlob(r, "image/jpeg")), "cup.jpg");
-      const { photo } = await (await fetch("/api/brew-photos", { method: "POST", body: f })).json();
-      await fetch("/api/brews", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ doseG: 18, waterG: 36, method: "espresso", coffee: "Audit Latte", photos: [photo] }) });
-    });
+    await addBrewPhoto(p);
     await p.reload();
     await p.getByTestId("log-view-photos").click();
     await p.getByTestId("photo-tile").first().waitFor();
@@ -126,14 +131,14 @@ const PAGES = [
       await send({ name: "Example Tamper", kind: "Tamper", price: 45 }); await send({ name: "Example Scale", kind: "Scale", retiredDate: "2026-05-01" });
     });
     await p.reload(); await p.locator('[data-testid="accessories"] [data-testid="gear-toggle"]').first().click(); } },
-  { name: "dialog: Accessory editor", hash: "brew/gear/accessories", dialog: true, act: async (p) => {
+  { name: "dialog: Accessory editor", after: true, hash: "brew/gear/accessories", dialog: true, act: async (p) => {
     await p.locator('[data-testid="accessories"]').getByRole("button", { name: "Edit" }).first().click(); await p.locator("#go-retired").click(); await p.locator("#go-retired-on").waitFor(); } },
   { name: "dialog: Brewer editor filters", hash: "brew/gear/brewers", dialog: true, act: async (p) => {
     await p.locator("article").first().getByRole("button", { name: "Edit" }).click(); await p.getByTestId("ge-fits-add").click();
     await p.getByTestId("ge-fits").scrollIntoViewIfNeeded();
   } },
   // Gear care on, with a task long overdue on the first grinder; later pages (Settings, the gear editor) show it too.
-  ...["Gear care due", "dialog: Gear care"].map((name) => ({ name, hash: "brew/gear/grinders", dialog: name.startsWith("dialog"), act: async (p) => {
+  ...["Gear care due", "dialog: Gear care"].map((name) => ({ name, after: name.startsWith("dialog"), hash: "brew/gear/grinders", dialog: name.startsWith("dialog"), act: async (p) => {
     await p.evaluate(async () => {
       const send = (m, u, b) => fetch(u, { method: m, headers: { "content-type": "application/json" }, body: JSON.stringify(b) });
       await send("PUT", "/api/settings", { gearCare: { enabled: true, since: null, intervals: {} } });
@@ -335,6 +340,21 @@ const PAGES = [
   { name: "dialog: Gear library", hash: "brew/gear/grinders", dialog: true, act: async (p) => { await p.getByRole("button", { name: "Add gear" }).click().then(() => p.getByTestId("add-new").click()); await p.locator('[data-testid="gear-library"] li').first().waitFor(); } },
   { name: "dialog: Water library", hash: "brew/water", dialog: true, act: async (p) => { await p.getByRole("button", { name: "Add water" }).click().then(() => p.getByTestId("add-new").click()); await p.locator('[data-testid^="water-lib-"]').first().waitFor(); } },
   { name: "dialog: Water editor", hash: "brew/water", dialog: true, act: async (p) => { await p.locator('[data-testid="water-1"]').getByRole("button", { name: "Edit" }).click(); await p.locator('[data-testid="water-form"]').waitFor(); await p.getByRole("button", { name: "+ Add an additive" }).click(); await p.selectOption("#wr-add-4", "__custom"); await p.selectOption("#wr-base", "tap"); } },
+  // Every other dialog, so none goes unmeasured (tests/style.test.mjs lists which page here opens which dialog).
+  { name: "dialog: Choose a recipe", hash: "brew/stash", dialog: true, act: async (p) => { await p.getByTestId("bag-1").getByRole("button", { name: "Brew", exact: true }).click(); await p.locator(".bag-recipe-option").first().waitFor(); } },
+  { name: "dialog: Usage history", hash: "brew/stash", dialog: true, act: async (p) => { await p.evaluate(() => fetch("/api/inventory/1/use", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ grams: 5, opId: "layout-audit-usage-history" }) }));
+    await p.reload(); await p.getByTestId("bag-1").getByRole("button", { name: /^More actions for/ }).click(); await p.getByTestId("usage-history").click(); await p.getByTestId("usage-dialog").waitFor(); } },
+  { name: "dialog: Caffeine estimates", hash: "more/settings/brewing-caffeine", dialog: true, act: async (p) => { await p.locator(".caffeine-info").first().click(); await p.getByRole("dialog").waitFor(); } },
+  { name: "dialog: Brew setup, a step", hash: "brew/recipes", dialog: true, act: async (p) => { await p.locator('[data-testid="recipe-1001"] [data-testid="recipe-brew"]').click(); await p.getByTestId("step-edit-0").click(); await p.getByRole("dialog").nth(1).waitFor(); } },
+  { name: "dialog: Recipe library", hash: "brew/recipes", dialog: true, act: async (p) => { await p.getByRole("button", { name: "New recipe" }).click(); await p.getByTestId("add-library").click(); await p.getByRole("dialog").waitFor(); } },
+  { name: "dialog: New recipe", hash: "brew/recipes", dialog: true, act: async (p) => { await p.getByRole("button", { name: "New recipe" }).click(); await p.getByTestId("add-new").click(); await p.getByRole("dialog").waitFor(); } },
+  { name: "dialog: New water", hash: "brew/water", dialog: true, act: async (p) => { await p.getByRole("button", { name: "Add water" }).click(); await p.getByTestId("add-blank").click(); await p.getByTestId("water-form").waitFor(); } },
+  { name: "dialog: Log a brew", hash: "brew/log", dialog: true, act: async (p) => { await p.getByRole("button", { name: "Log a brew" }).click(); await p.getByRole("dialog").waitFor(); } },
+  ...["grinders", "brewers", "filters", "accessories"].map((t) => ({ name: `dialog: New gear (${t})`, hash: `brew/gear/${t}`, dialog: true, act: async (p) => {
+    await p.getByRole("button", { name: "Add gear" }).first().click(); await p.getByTestId("add-blank").click(); await p.getByRole("dialog").waitFor(); } })),
+  { name: "dialog: Resume brew, grinder gone", hash: "brew/recipes", dialog: true, beforeLoad: (p) => p.addInitScript(() => localStorage.setItem("brewlab.activeBrew", JSON.stringify({ startAt: Date.now(), phase: "timer", grindUnitVersion: 1, grinderId: "gone", plan: { grindSetting: 5, grinderId: "gone" } }))),
+    act: (p) => p.getByRole("dialog", { name: "Resume brew" }).waitFor() },
+  { name: "dialog: Brew photo", hash: "brew/log", dialog: true, act: async (p) => { await addBrewPhoto(p); await p.reload(); await p.getByTestId("brew-details-open").filter({ hasText: "Audit Latte" }).first().click(); await p.getByRole("button", { name: "Open brew photo 1" }).click(); await p.getByTestId("brew-photo-large").waitFor(); } },
 ];
 
 /** First-run setup's screens by name: which ones there are depends on the gear (Filters). */
@@ -550,11 +570,12 @@ async function runPageInner(ctx, pg, v, errs) {
     // A running brew left by an earlier screen would reopen its timer over this one. Clear it
     // before the app's scripts run: clearing after load races the timer, which re-saves itself
     // when the page is hidden (that's how a brew survives iOS killing the app).
-    await p.addInitScript(() => {
+    await p.addInitScript((theme) => {
       try {
         localStorage.removeItem("brewlab.activeBrew");
+        if (theme) localStorage.setItem("brewlab.theme", JSON.stringify(theme));
       } catch {}
-    });
+    }, process.env.THEME || "");
     if (pg.beforeLoad) await pg.beforeLoad(p);
     await p.goto(`${BASE}/#/${pg.hash}`);
     if (pg.setup) await p.evaluate(() => fetch("/api/setup/restart", { method: "POST" }));
@@ -572,6 +593,22 @@ async function runPageInner(ctx, pg, v, errs) {
         fs.mkdirSync(SHOTS, { recursive: true });
         await p.evaluate(() => window.scrollTo(0, 0));
         await p.screenshot({ path: `${SHOTS}/${v.name.replace(/[^\w]+/g, "_")}--${pg.name.replace(/[^\w]+/g, "_")}.png` });
+      }
+      // Spacing and alignment (spacing.mjs), as the screen opens and with every ⓘ and fold open. SPACING=<file> also writes them there as
+      // JSON lines and, with SHOTS, saves a picture of the whole length of each screen.
+      const o = { isDialog: !!pg.dialog }, found = await p.evaluate(spacingInPage, o);
+      await p.evaluate(openAll, o); await p.waitForTimeout(250);
+      const all = [...found, ...(await p.evaluate(spacingInPage, o)).filter((x) => !found.some((y) => y.rule === x.rule && y.where === x.where)).map((x) => ({ ...x, open: true }))];
+      for (const x of all) issues.push(`spacing, ${x.rule}${x.open ? " (with everything open)" : ""}: ${x.what} — ${x.where}`);
+      if (process.env.SPACING) {
+        fs.appendFileSync(process.env.SPACING, all.map((x) => `${JSON.stringify({ v: v.name, page: pg.name, ...x })}\n`).join(""));
+        if (SHOTS) {
+          // The whole length of the screen, everything open.
+          const h = await p.evaluate(() => { const d = [...document.querySelectorAll('[role="dialog"]')].at(-1), b = d ? d.querySelector(".fs-body") : document.querySelector("main"); return b ? innerHeight - b.clientHeight + b.scrollHeight : innerHeight; });
+          await p.setViewportSize({ width: v.w, height: Math.min(6000, Math.max(v.h, Math.ceil(h))) }); await p.waitForTimeout(250);
+          await p.screenshot({ path: `${SHOTS}/open--${v.name.replace(/[^\w]+/g, "_")}--${pg.name.replace(/[^\w]+/g, "_")}.png` });
+          await p.setViewportSize({ width: v.w, height: v.h });
+        }
       }
     } catch (e) {
       issues.push(`could not open: ${e.message.split("\n")[0]}`);
@@ -667,14 +704,21 @@ async function runSignedIn(v, errs) {
 const browser = await ENGINE.launch(ENGINE === chromium ? { args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"] } : {});
 const report = [];
 let total = 0;
-for (const v of VIEWPORTS.filter((x) => !ONLY || ONLY.test(x.name))) {
+const inPart = (() => {
+  if (!PART) return PAGES;
+  const [i, n] = PART.split("/").map(Number); if (!n) return [];
+  // A screen that uses what the one before it made (`after`) stays with it.
+  const starts = PAGES.map((pg, k) => (pg.after ? -1 : k)).filter((k) => k >= 0), at = (f) => (f >= n ? PAGES.length : starts[Math.floor((starts.length * f) / n)]);
+  return PAGES.slice(at(i - 1), at(i));
+})();
+if (PART !== "fold") for (const v of VIEWPORTS.filter((x) => !ONLY || ONLY.test(x.name))) {
   const ctx = await browser.newContext(
     v.touch
       ? { viewport: { width: v.w, height: v.h }, deviceScaleFactor: DPR, isMobile: true, hasTouch: true, userAgent: IOS_UA }
       : { viewport: { width: v.w, height: v.h }, deviceScaleFactor: DPR },
   );
   const errs = [];
-  for (const pg of PAGES.filter((pg) => !PAGE_ONLY || PAGE_ONLY.test(pg.name))) {
+  for (const pg of inPart.filter((pg) => !PAGE_ONLY || PAGE_ONLY.test(pg.name))) {
     // Mocked responses need a fresh cache; WebKit may reuse a prior tab's real AI response. Service workers are
     // blocked there: a request a worker forwards isn't seen by page.route, so the mock could miss and the real
     // server answer. The other pages keep the worker (the installed-app path).
@@ -683,11 +727,11 @@ for (const v of VIEWPORTS.filter((x) => !ONLY || ONLY.test(x.name))) {
     try { await runPage(isolated ?? ctx, pg, v, errs); } finally { if (isolated) await isolated.close(); }
   }
   // Signed in (sign-in on, a second person, a shared brew): the household's own screens.
-  if (!process.env.NO_AUTH) await runSignedIn(v, errs);
+  if (!process.env.NO_AUTH && (!PART || PART === "auth")) await runSignedIn(v, errs);
   if (errs.length) report.push({ viewport: `${v.name} ${v.w}×${v.h}`, page: "(page errors)", issues: errs });
   await ctx.close();
 }
-if (!ONLY || ONLY.test("fold")) {
+if (PART ? PART === "fold" : !ONLY || ONLY.test("fold")) {
   // 7. Fold / unfold / rotate on a live page: the tab bar must follow the new screen every time.
   const ctx = await browser.newContext({ viewport: { width: 466, height: 678 }, isMobile: true, hasTouch: true, userAgent: IOS_UA });
   const p = await ctx.newPage();
@@ -743,6 +787,7 @@ if (!ONLY || ONLY.test("fold")) {
   await ctx.close();
 }
 await browser.close();
+if (!total) { console.log("Nothing matched: no screen was audited."); process.exit(1); }
 console.log(`Audited ${total} page/viewport combinations.`);
 if (!report.length) console.log("No layout issues found.");
 for (const r of report) {

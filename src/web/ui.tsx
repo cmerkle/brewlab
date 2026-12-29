@@ -191,6 +191,7 @@ export const DEFAULT_SETTINGS: Settings = {
 
 export type { CaffeineModel } from "../shared/caffeine";
 import type { CaffeineModel } from "../shared/caffeine";
+import { RemoveButton, Seg } from "./parts";
 export interface CoffeeVocab { roastLevels: RoastLevelDef[]; species: string[]; varieties: (Suggestion & { species: string })[]; processes: string[]; origins: string[]; tastingNotes: string[]; caffeine?: CaffeineModel & { sources: string[] } }
 const EMPTY_VOCAB: CoffeeVocab = { roastLevels: [], species: [], varieties: [], processes: [], origins: [], tastingNotes: [] };
 /**
@@ -698,13 +699,7 @@ export function WaterInput({
     <div className="field">
       <div className="label-row">
         <label htmlFor={id}>{label}</label>
-        <div className="seg" role="group" aria-label="Water units">
-          {(["g", "oz"] as const).map((u) => (
-            <button key={u} type="button" className={unit === u ? "on" : ""} aria-pressed={unit === u} onClick={() => onUnit(u)}>
-              {u}
-            </button>
-          ))}
-        </div>
+        <Seg label="Water units" value={unit} onChange={onUnit} options={[["g", "g"], ["oz", "oz"]]} />
       </div>
       <div className={extra ? "with-suffix has-lock" : "with-suffix"}>
         <NumInput
@@ -839,8 +834,7 @@ export function ListFields({ id, label, item, values, onChange, info, placeholde
           <input id={`${id}-${i}`} aria-label={`${one} ${i + 1}`} value={v} placeholder={placeholder} maxLength={200} autoComplete="off"
             onChange={(e) => onChange(values.map((x, j) => (j === i ? e.target.value : x)))}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing && v.trim()) { e.preventDefault(); more(); } }} />
-          <button type="button" className="row-x" aria-label={`Remove ${v.trim() || `${item} ${i + 1}`}`}
-            onClick={() => { onChange(values.filter((_, j) => j !== i)); add.current?.focus(); }}>×</button>
+          <RemoveButton label={`Remove ${v.trim() || `${item} ${i + 1}`}`} onClick={() => { onChange(values.filter((_, j) => j !== i)); add.current?.focus(); }} />
         </div>
       ))}
       <button type="button" className="small-btn" ref={add} disabled={values.length >= max} onClick={more} data-testid={`${id}-add`}>+ Add {values.length ? "another " : `${/^[aeiou]/.test(item) ? "an" : "a"} `}{item}</button>
@@ -1439,9 +1433,16 @@ export function UnitInput({ unit, ...p }: Parameters<typeof NumInput>[0] & { uni
 }
 
 /** A date with a × that empties it: a phone's date picker often can't. */
-export function DateInput({ value, onChange, label, ...p }: { id?: string; value: string; onChange: (v: string) => void; label: string; min?: string; max?: string; "aria-label"?: string }) {
-  return <div className="date-clear"><input type="date" {...p} value={value} onChange={(e) => onChange(e.target.value)} />
-    <button type="button" className="row-x" aria-label={`Clear ${label}`} title="Clear" disabled={!value} onClick={() => onChange("")}>×</button></div>;
+export function DateInput({ value, onChange, label, always, ...p }: {
+  id?: string; value: string; onChange: (v: string) => void; /** What the × clears. */ label?: string; /** There's always a date (a brew's day), so no ×. */ always?: boolean;
+  min?: string; max?: string; "aria-label"?: string;
+}) {
+  const box = <input type="date" {...p} value={value} onChange={(e) => onChange(e.target.value)} />;
+  if (always) return box;
+  // The × is always there, disabled while it's empty: phones' date pickers often can't empty a date. Focus goes back to the box only with a
+  // mouse or keyboard: on a touch screen that would open the picker.
+  return <div className="date-clear">{box}
+    <RemoveButton testId={p.id && `${p.id}-clear`} label={`Clear ${label}`} title="Clear" disabled={!value} onClick={() => { onChange(""); if (p.id && matchMedia("(pointer: fine)").matches) document.getElementById(p.id)?.focus(); }} /></div>;
 }
 
 /** Temperature field: the database keeps °C; the user types in their unit. */

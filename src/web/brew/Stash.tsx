@@ -16,7 +16,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { readElevation } from "../../shared/elevation";
 import { api, opId, type Bag, type Brew, type Recipe } from "../api";
 import { useMe } from "../Auth";
-import { AutoTextarea, Glyph, Switch, useData, useBandedBags, useDemo, Field, ChoiceField, FullScreen, ErrorBox, NumInput, Stars, Menu, fmtDate, daysSince, useAction, usePref, SearchInput, useVocab, TagInput, ListTextInput, useUsedValues, asSuggestions, ElevationInput, getPref, confirmDiscard, CardHead, useMoney, foundPriceNote } from "../ui";
+import { AutoTextarea, Glyph, Switch, useData, useBandedBags, useDemo, Field, ChoiceField, FullScreen, ErrorBox, NumInput, Stars, Menu, fmtDate, daysSince, useAction, usePref, SearchInput, useVocab, TagInput, ListTextInput, useUsedValues, asSuggestions, ElevationInput, getPref, confirmDiscard, CardHead, useMoney, foundPriceNote, DateInput } from "../ui";
 import { usualDose } from "../../shared/brewnext";
 import { BAG_SORTS, BAG_FACETS, BAG_DATES, sortBags, bagMatches, freshnessNote, freshnessAge, restState, splitTags, type BagSort, type SortDir, type RestOverrides, type RoastLevelDef, type FilterableBag, type FrozenPeriod } from "../../shared/stash";
 import { NO_FILTERS, matchesFilters, type Filters } from "../../shared/filters";
@@ -29,6 +29,7 @@ import { RecipeEditor } from "./Recipes";
 import { RecommendBrew } from "./RecommendBrew";
 import { ScaleDialog, ResumeScaleDialog, getActiveBrew, resumesUnderPicker, planFromRecipe, type BrewPlan, type ActiveBrew } from "./ScaleDialog";
 import { CoffeeJsonFlow, ShareCoffeeJson } from "./CoffeeJson";
+import { Fold, ItemHead } from "../parts";
 
 const VERDICTS = [
   { id: "loved", label: "Loved" },
@@ -564,7 +565,7 @@ function StorageDialog({ bag, mode, onClose }: { bag: Bag; mode: "freeze" | "tha
   return <FullScreen title={title} onClose={onClose} footer={mode === "history" ? undefined : <div className="row"><button disabled={busy} onClick={onClose}>Cancel</button><button className="primary grow" disabled={busy} onClick={quickSave}>{mode === "freeze" ? "Freeze" : "Thaw"}</button></div>}>
     <div className={mode === "history" ? "stack form history" : "stack grouped"} data-testid="storage-dialog">
       {mode !== "history" ? <>
-        <p>{mode === "freeze" ? "Freezing pauses the estimated freshness clock until you thaw the beans. This assumes sealed freezer storage." : "Thawing resumes the estimated freshness clock from where it paused."}</p>
+        <p className="muted small">{mode === "freeze" ? "Freezing pauses the estimated freshness clock until you thaw the beans. This assumes sealed freezer storage." : "Thawing resumes the estimated freshness clock from where it paused."}</p>
         {!bag.roastDate && <p className="hint">The roast date is unknown, so Brewlab can't estimate freshness until you add it to the bag.</p>}
         <div className="group"><Field label={mode === "freeze" ? "Frozen on" : "Thawed on"} htmlFor="storage-when"><input id="storage-when" type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} /></Field></div>
       </> : <>
@@ -761,7 +762,7 @@ export function BlendFields({ prefix, parts, onChange, onSingle, varieties, prod
     {summary && <p className="hint blend-total" data-testid={`${prefix}-blend-summary`}>{summary}</p>}
     {parts.map((c, i) => (
       <div key={i} className="group step-edit blend-part" data-testid={`${prefix}-part-${i}`}>
-        <div className="step-head"><strong>Component {i + 1}</strong><button type="button" className="row-x" aria-label={`Remove component ${i + 1}`} title="Remove" data-testid={`${prefix}-part-remove-${i}`} onClick={() => removePart(i)}>×</button></div>
+        <ItemHead title={`Component ${i + 1}`} removeLabel={`Remove component ${i + 1}`} testId={`${prefix}-part-remove-${i}`} onRemove={() => removePart(i)} />
         <ChoiceField id={id(i, "origin")} label="Origin" value={c.origin} options={vocab.origins.filter((o) => !BLEND_ORIGIN.test(o))} onChange={(v) => setPart(i, { origin: v })} />
         <Field label="Share (%)" htmlFor={id(i, "pct")} info="Optional. When every component has one they must add up to 100%."><NumInput id={id(i, "pct")} value={c.pct} min={0} max={100} decimals={1} onChange={(n) => setPart(i, { pct: n })} /></Field>
         <ChoiceField id={id(i, "processMethod")} label="Process" value={c.processMethod} options={vocab.processes.filter((process) => !separateDecaffeination(process).decaffeination)} onChange={(v) => setPart(i, { processMethod: v })} />
@@ -981,10 +982,7 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
       : <input id={`bf-${k}`} value={f[k]} maxLength={200} placeholder={placeholder} onChange={(e) => set(k, e.target.value)} />}</Field>
   );
   const dateF = (k: "roastDate" | "purchaseDate" | "openedDate" | "finishedDate", label: string) => (
-    // × clears (always shown, disabled while empty): phones' date pickers often can't empty a date once it's set. Focus goes back to the field only with a
-    // mouse/keyboard: on a touch screen, focusing a date field opens its picker.
-    <Field label={label} htmlFor={`bf-${k}`}><div className="date-clear"><input id={`bf-${k}`} type="date" value={f[k] ?? ""} onChange={(e) => set(k, e.target.value)} />
-      <button type="button" className="row-x" data-testid={`bf-${k}-clear`} aria-label={`Clear ${label.toLowerCase()}`} title="Clear" disabled={!f[k]} onClick={() => { set(k, ""); if (matchMedia("(pointer: fine)").matches) document.getElementById(`bf-${k}`)?.focus(); }}>×</button></div></Field>
+    <Field label={label} htmlFor={`bf-${k}`}><DateInput id={`bf-${k}`} label={label.toLowerCase()} value={f[k] ?? ""} onChange={(v) => set(k, v)} /></Field>
   );
 
   return (
@@ -1001,8 +999,7 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
           <p className="note small" data-testid="demo-no-import">On your own install you can fill this form from a photo of the bag or the roaster's product link. The online demo leaves those out — type the details instead.</p>
         )}
         {!bag && !copyOf && !demo && !carried && (
-          <details className="group import-fold" open={importOpen} onToggle={(e) => { if (e.currentTarget.open !== importOpen) setImportOpen(e.currentTarget.open); }}>
-            <summary data-testid="bag-import">Fill in from a photo or link</summary>
+          <Fold plain className="import-fold" title="Fill in from a photo or link" testId="bag-import" open={importOpen} onToggle={setImportOpen}>
             <section className="import">
             <ImagePicker id="bf-photo" label="Photo of the bag" disabled={!!busy} onImage={(file) => fromPhoto(file)} />
             <div className="field">
@@ -1046,7 +1043,7 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
               </button>
             )}
             </section>
-          </details>
+          </Fold>
         )}
         {f.photo ? (
           <div className="photo-card"><RemovablePhoto className="bag-photo" src={f.photo} alt="Bag photo" onRemove={() => set("photo", null)} /></div>
@@ -1085,10 +1082,10 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
         <div className="group">
           {dateF("roastDate", "Roast date")}{dateF("purchaseDate", "Purchase date")}{dateF("openedDate", "Opened date")}{dateF("finishedDate", "Finished date")}
         </div>
-        <details className="fold-group"><summary>Roaster's freshness recommendation</summary><div className="group">
+        <Fold title="Roaster's freshness recommendation">
           <Field label="Own window for this bag" htmlFor="bf-window" info="Optional estimates for this bag; otherwise your roast-level settings apply."><Switch id="bf-window" checked={f.restWindow != null} onChange={(v) => set("restWindow", v ? { rest: 7, peakEnd: 35 } : null)} /></Field>
           {f.restWindow && <><Field label="Best from day" htmlFor="bf-rest"><NumInput id="bf-rest" value={f.restWindow.rest} min={0} max={365} decimals={0} onChange={(n) => { if (n != null) set("restWindow", { ...f.restWindow!, rest: n }); }} /></Field><Field label="Best until day" htmlFor="bf-peak"><NumInput id="bf-peak" value={f.restWindow.peakEnd} min={1} max={730} decimals={0} onChange={(n) => { if (n != null) set("restWindow", { ...f.restWindow!, peakEnd: n }); }} /></Field></>}
-        </div></details>
+        </Fold>
         <div className="group">
           <div className="cols cols-2">
           <Field label="Bag size (g)" htmlFor="bf-amount"><NumInput id="bf-amount" value={f.amountG} onChange={(n) => set("amountG", n)} min={limits?.amountG.min} max={limits?.amountG.max} decimals={0} /></Field>

@@ -14,6 +14,7 @@ import { FilterLibraryList, libraryFits, useFilterCatalog } from "./brew/Filters
 import { CATEGORY_LABELS, GearLibraryBrowser, type LibGear } from "./GearLibrary";
 import { PrefsEditor, ResetPrefs } from "./discover/Taste";
 import { Switch, useData, BackButton, NumInput, Field, useEdgeSwipeBack, useTemp, type Settings, CardHead, FullScreen, SCREEN_CHANGED, UnitInput } from "./ui";
+import { Seg } from "./parts";
 
 interface Template {
   id: string; name: string; method: string; credit: string | null; brewerId: string | null; brewerName: string | null; grinderName: string | null;
@@ -351,25 +352,21 @@ function CustomGrinder({ onDone }: { onDone: () => void }) {
 export function PrefsForm() {
   const { settings, saveSettings, act } = useData();
   const set = (patch: Partial<Settings>) => act(() => saveSettings(patch));
-  const Seg = <T extends string | number>({ label, value, options, onPick }: { label: string; value: T; options: { v: T; l: string }[]; onPick: (v: T) => void }) => (
+  const Pick = <T extends string | number>({ label, value, options, onPick }: { label: string; value: T; options: { v: T; l: string }[]; onPick: (v: T) => void }) => (
     <div className="pref-row">
       <span>{label}</span>
-      <div className="seg big" role="group" aria-label={label}>
-        {options.map((o) => (
-          <button key={String(o.v)} type="button" className={value === o.v ? "on" : ""} aria-pressed={value === o.v} onClick={() => onPick(o.v)}>{o.l}</button>
-        ))}
-      </div>
+      <Seg big label={label} value={value} options={options.map((o) => [o.v, o.l] as const)} onChange={onPick} />
     </div>
   );
   return (
     <div className="stack" data-testid="prefs">
       <CurrencyField />
-      <Seg label="Water" value={settings.waterUnit} options={[{ v: "g", l: "grams" }, { v: "oz", l: "ounces" }]} onPick={(v) => set({ waterUnit: v })} />
-      <Seg label="Temperature" value={settings.tempUnit} options={[{ v: "C", l: "°C" }, { v: "F", l: "°F" }]} onPick={(v) => set({ tempUnit: v })} />
+      <Pick label="Water" value={settings.waterUnit} options={[{ v: "g", l: "grams" }, { v: "oz", l: "ounces" }]} onPick={(v) => set({ waterUnit: v })} />
+      <Pick label="Temperature" value={settings.tempUnit} options={[{ v: "C", l: "°C" }, { v: "F", l: "°F" }]} onPick={(v) => set({ tempUnit: v })} />
       {/* A band size is in the unit it was typed in, so switching the unit goes back to that unit's default. */}
-      <Seg label="Elevation" value={settings.elevationUnit ?? "m"} options={[{ v: "m", l: "meters" }, { v: "ft", l: "feet" }]} onPick={(v) => set({ elevationUnit: v, elevationBand: null })} />
+      <Pick label="Elevation" value={settings.elevationUnit ?? "m"} options={[{ v: "m", l: "meters" }, { v: "ft", l: "feet" }]} onPick={(v) => set({ elevationUnit: v, elevationBand: null })} />
       <ElevationBandField key={`${settings.elevationUnit}-${settings.elevationBand}`} onSave={(n) => set({ elevationBand: n })} />
-      <Seg label="Default ratio" value={settings.defaultRatio} options={[13, 14, 15, 16, 17].map((r) => ({ v: r, l: `1:${r}` }))} onPick={(v) => set({ defaultRatio: v })} />
+      <Pick label="Default ratio" value={settings.defaultRatio} options={[13, 14, 15, 16, 17].map((r) => ({ v: r, l: `1:${r}` }))} onPick={(v) => set({ defaultRatio: v })} />
       <p className="muted small">The brew timer always reads grams. Each device can still flip g/oz on any water field.</p>
     </div>
   );

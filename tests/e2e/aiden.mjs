@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { chromium, devices } from "playwright";
 import { startFellowStub } from "../fixtures/fellow-stub.mjs";
+import { checkSpacing } from "./spacing.mjs";
 
 const base = process.env.BASE ?? "http://127.0.0.1:3175";
 const stub = await startFellowStub({ port: Number(process.env.FELLOW_STUB_PORT ?? 3196) });
@@ -85,6 +86,7 @@ try {
   // Connected: it goes on by itself, since sending is what was asked for.
   const panel = page.getByTestId("aiden-link");
   await panel.waitFor();
+  await checkSpacing(page, "Send to Aiden");
   await inView(".aiden-url");
   ok(true, "once connected it's sent, and the new brew.link is scrolled into view");
   ok(/brew\.link\/p\/s1x/.test(await panel.innerText()) && /Also saved on your Aiden "Kitchen Aiden" as "Holiday Batch"/.test(await panel.innerText()), "the brew.link shows, and says it's on the Aiden too");
@@ -191,6 +193,7 @@ try {
   await page.getByRole("button", { name: "New recipe" }).click();
   await page.getByTestId("add-brewlink").click();
   await page.locator("#ai-link").waitFor();
+  await checkSpacing(page, "Import a brew.link");
   ok(true, "Recipes' + menu opens Import a brew.link");
   await page.getByRole("button", { name: "Back" }).last().click();
   await page.locator("#ai-link").waitFor({ state: "detached" });

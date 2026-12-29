@@ -2,11 +2,12 @@
 // intervals and the Settings card.
 import { useEffect, useRef, useState } from "react";
 import { api, type Gear } from "../api";
-import { Switch, CardHead, ErrorBox, Field, focusField, FullScreen, Info, NumInput, fmtDate, useData, UnitInput } from "../ui";
+import { Switch, CardHead, ErrorBox, Field, focusField, FullScreen, Info, NumInput, fmtDate, useData, UnitInput, DateInput } from "../ui";
 import { RangeBar } from "../cards";
 import { dayKey } from "../../shared/insights";
 import { httpUrl } from "../../shared/url";
 import { CARE_LIMITS, OWN_TASK, careFits, careInterval, careIntervalWords, careProgress, careProgressWords, careTasksFor, careUnit, isOff, type CareInterval, type CareIntervals, type CareItem, type CareTask, type GearCare } from "../../shared/care";
+import { ItemHead, RemoveButton } from "../parts";
 
 export interface CareState { tasks: CareTask[]; items: CareItem[] }
 
@@ -77,7 +78,7 @@ function CareDialog({ gear, onClose }: { gear: Gear; onClose: () => void }) {
   return (
     <FullScreen title={`Care: ${gear.name}`} onClose={onClose}>
       <div className="stack form grouped" data-testid="care-dialog">
-        <div className="group"><Field label="Done on" htmlFor="care-day"><input id="care-day" type="date" value={day} max={today} onChange={(e) => setDay(e.target.value && e.target.value <= today ? e.target.value : today)} /></Field></div>
+        <div className="group"><Field label="Done on" htmlFor="care-day"><DateInput always id="care-day" value={day} max={today} onChange={(v) => setDay(v && v <= today ? v : today)} /></Field></div>
         {items.map((i) => {
           const t = care.tasks.find((x) => x.id === i.task);
           return (
@@ -91,7 +92,7 @@ function CareDialog({ gear, onClose }: { gear: Gear; onClose: () => void }) {
                   // Two on one day are told apart by their time.
                   const when = i.history.some((x) => x.id !== h.id && fmtDate(x.doneAt) === fmtDate(h.doneAt)) ? `${fmtDate(h.doneAt)}, ${new Date(h.doneAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}` : fmtDate(h.doneAt);
                   return <li key={h.id} className="row"><span className="grow">Done {when}</span>
-                  <button type="button" className="row-x" title="Remove" disabled={busy} aria-label={`Remove: ${i.label}, ${when}`} onClick={() => run(() => api.del<CareState>(`/api/care/${h.id}`), "Removed")}>×</button></li>;
+                  <RemoveButton disabled={busy} label={`Remove: ${i.label}, ${when}`} onClick={() => run(() => api.del<CareState>(`/api/care/${h.id}`), "Removed")} /></li>;
                 })}
               </ul>}
             </section>
@@ -181,8 +182,7 @@ export function CareFields({ type, category, kind, value, onChange }: Kind & { v
       </div>}
       {added.map(({ id, v, t }) => (
         <div className="group" key={id} role="group" aria-label={t?.label ?? (v.label || "New reminder")} data-testid={`care-edit-${id}`}>
-          <div className="step-head"><span className="inline-info"><strong>{t?.label ?? "Your own reminder"}</strong>{t && <TaskInfo task={t} />}</span>
-            <button type="button" className="row-x" title="Remove" aria-label={`Remove reminder: ${t?.label ?? (v.label || "New reminder")}`} onClick={() => remove(id)}>×</button></div>
+          <ItemHead title={t?.label ?? "Your own reminder"} info={t && <TaskInfo task={t} />} removeLabel={`Remove reminder: ${t?.label ?? (v.label || "New reminder")}`} onRemove={() => remove(id)} />
           {!t && <Field label="Reminder" htmlFor={`ge-care-${id}-label`}><input id={`ge-care-${id}-label`} value={v.label ?? ""} maxLength={60} placeholder="Replace the gasket" onChange={(e) => set(id, { label: e.target.value })} /></Field>}
           <IntervalFields daysOnly={type === "other"} id={`ge-care-${id}`} unit={unit} value={v} onChange={(p) => set(id, { mode: "own", ...p })} />
         </div>

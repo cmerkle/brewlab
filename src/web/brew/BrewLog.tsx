@@ -18,7 +18,7 @@ import { NAV_ICONS } from "../icons";
 import { askAssistant, useAssistantAvailable } from "./askAssistant";
 import { useMe, WhoDrank } from "../Auth";
 import { type Recipe, api, type Bag, type Brew } from "../api";
-import { useData, useBandedBags, Field, FullScreen, ErrorBox, Menu, NumInput, WaterInput, Stars, fmtDate, fmtTime, fmtRating, useAction, fireAction, SearchInput, useTemp, TempInput, confirmDiscard, TimeInput, usePref } from "../ui";
+import { useData, useBandedBags, Field, FullScreen, ErrorBox, Menu, NumInput, WaterInput, Stars, fmtDate, fmtTime, fmtRating, useAction, fireAction, SearchInput, useTemp, TempInput, confirmDiscard, TimeInput, usePref, DateInput } from "../ui";
 import { PhotoLibrary } from "./PhotoLibrary";
 import { BREW_DATES, BREW_FACETS, brewMatchesQuery, filterBrews, withBags, type FilterBag } from "../../shared/brewfilter";
 import { NO_FILTERS, type Filters } from "../../shared/filters";
@@ -45,6 +45,7 @@ import { reopenFor, useKeepForReload, type Reopen } from "../reopen";
 import { baseWater, differsFromPlan, plannedTimeline, timelineSummary, setStepGrams, setStepStart, withWater, type Timeline } from "../../shared/timeline";
 import { StepRecordFields } from "./StepRecord";
 import { AdviceCard, BrewTagFields, SliderFields, SliderDots, useBrewVocab } from "./Advice";
+import { Seg } from "../parts";
 
 export function BrewLog({ bagId = null }: { bagId?: number | null }) {
   const { gear, brews: myBrews, loaded, settings } = useData();
@@ -135,10 +136,8 @@ export function BrewLog({ bagId = null }: { bagId?: number | null }) {
         </div>
       )}
       {brews.length > 0 && (
-        <div className="seg log-view" role="group" aria-label="Show brews as">
-          <button aria-pressed={view === "list"} className={view === "list" ? "on" : ""} onClick={() => setView("list")} data-testid="log-view-list">List</button>
-          <button aria-pressed={view === "photos"} className={view === "photos" ? "on" : ""} onClick={() => setView("photos")} data-testid="log-view-photos">Photos{photoCount ? ` (${photoCount})` : ""}</button>
-        </div>
+        <Seg className="log-view" label="Show brews as" value={view} onChange={setView}
+          options={[["list", "List", { testId: "log-view-list" }], ["photos", `Photos${photoCount ? ` (${photoCount})` : ""}`, { testId: "log-view-photos" }]]} />
       )}
       {view === "photos" && shown.length > 0 && <PhotoLibrary brews={shown} narrowed={nOn || Boolean(q.trim()) || bagId != null} whose={viewingOther ? others.find((u) => String(u.id) === who)?.name ?? null : null} onOpenBrew={dialogs.open} />}
       {view === "list" && months.map((m) => (
@@ -483,7 +482,7 @@ function BrewDetails({ brew: b, whose, readOnly, selfId, onClose, onEdit, onRebr
         )}
         {!readOnly && facts}
         {/* Only brews in your own log (yours, or made for you): the assistant can't see another person's log. */}
-        {canAsk && !readOnly && <button type="button" className="link small" style={{ alignSelf: "flex-start" }} data-testid="ask-brew" onClick={() => askAssistant({ kind: "brew", id: b.id, label: b.brewedBy ? `the brew ${b.brewedBy} made you on ${fmtDate(b.brewedAt)}` : `your brew of ${fmtDate(b.brewedAt)}` })}>Ask the assistant about this brew</button>}
+        {canAsk && !readOnly && <button type="button" className="link small at-start" data-testid="ask-brew" onClick={() => askAssistant({ kind: "brew", id: b.id, label: b.brewedBy ? `the brew ${b.brewedBy} made you on ${fmtDate(b.brewedAt)}` : `your brew of ${fmtDate(b.brewedAt)}` })}>Ask the assistant about this brew</button>}
         <BrewPhotos photos={b.photos} />
         {own && <AdviceCard brew={b} offerAsk={settings.brewAdvice.enabled} unsaved={changed} />}
         {theirs && <button type="button" className="link danger small" onClick={remove} data-testid="remove-from-log">Remove from my log</button>}
@@ -701,7 +700,7 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
         <>
         {(draft || aiEdit) && <AiDraftNote onDiscard={onDiscard} text={aiEdit ? AI_EDIT_NOTE : "AI-generated draft. Check the details before saving."} warnings={warnings} changes={aiEdit ? changes : undefined} />}
         <div className="group">
-        <Field label="Brewed on" htmlFor="bl-date"><input id="bl-date" type="date" value={brewedOn} max={today} onChange={(e) => setBrewedOn(e.target.value || savedDay || today)} /></Field>
+        <Field label="Brewed on" htmlFor="bl-date"><DateInput always id="bl-date" value={brewedOn} max={today} onChange={(v) => setBrewedOn(v || savedDay || today)} /></Field>
           <Field label="Recipe" htmlFor="bl-recipe">
             <select id="bl-recipe" value={f.recipeId ?? ""} onChange={(e) => {
               const r = recipes.find((x) => x.id === Number(e.target.value));

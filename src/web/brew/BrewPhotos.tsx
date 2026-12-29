@@ -14,6 +14,11 @@ function PhotoImage({ fallback, onError, ...props }: ImgHTMLAttributes<HTMLImage
   return <img {...props} onError={(e) => { setMissing(true); onError?.(e); }} />;
 }
 
+/** A photo opened large, over the page. */
+export function LargePhoto({ title, src, alt, testId, onClose }: { title: string; src: string; alt: string; testId: string; onClose: () => void }) {
+  return <FullScreen title={title} onClose={onClose}><Photo className="photo-large" src={src} alt={alt} data-testid={testId} /></FullScreen>;
+}
+
 /** A photo in an editor, with the × that takes it off in its corner. */
 export function RemovablePhoto({ src, alt, className, label = "Remove photo", onRemove, disabled }: { src: string; alt: string; className?: string; label?: string; onRemove: () => void; disabled?: boolean }) {
   // Until it's loaded the box keeps its place, so the × has something to sit on.
@@ -65,9 +70,7 @@ export function BrewPhotos({ photos }: { photos: string[] | undefined }) {
             </button>}
         </li>)}
       </ul>
-      {photo && <FullScreen title={photos.length === 1 ? "Brew photo" : `Photo ${open! + 1} of ${photos.length}`} onClose={() => setOpen(null)}>
-        <Photo src={photo} className="photo-large" alt={`Brew photo ${open! + 1}`} data-testid="brew-photo-large" />
-      </FullScreen>}
+      {photo && <LargePhoto title={photos.length === 1 ? "Brew photo" : `Photo ${open! + 1} of ${photos.length}`} src={photo} alt={`Brew photo ${open! + 1}`} testId="brew-photo-large" onClose={() => setOpen(null)} />}
     </section>
   );
 }

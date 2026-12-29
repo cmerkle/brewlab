@@ -26,6 +26,7 @@ import { MetricCards } from "../cards";
 import { TasteSection, CoffeeSettings } from "./Taste";
 import { CaffeineChart, caffeineTodayWords, useCaffeineLimit } from "./Caffeine";
 import { CaffeineInfo } from "../CaffeineInfo";
+import { Seg } from "../parts";
 
 export const INSIGHT_TABS = [
   { id: "overview", label: "Overview" }, { id: "coffee", label: "Coffee" }, { id: "setup", label: "Setup" }, { id: "taste", label: "Taste" }, { id: "brewing", label: "Brewing" },
@@ -66,13 +67,7 @@ const BEST_ROWS = 12;
 
 /** Bars or Donut for a section's ranked charts. */
 function ChartKind({ value, onChange, label }: { value: "bars" | "donut"; onChange: (v: "bars" | "donut") => void; label: string }) {
-  return (
-    <div className="seg big" role="group" aria-label={label}>
-      {([["donut", "Donut"], ["bars", "Bars"]] as const).map(([k, l]) => (
-        <button key={k} className={value === k ? "on" : ""} aria-pressed={value === k} onClick={() => onChange(k)}>{l}</button>
-      ))}
-    </div>
-  );
+  return <Seg big label={label} value={value} onChange={onChange} options={[["donut", "Donut"], ["bars", "Bars"]]} />;
 }
 
 /** Under the cost chart: what Cost per cup averages, and what wasn't counted for want of a price. */
@@ -121,10 +116,7 @@ function EventChart<T>({ title, testId, events, range, unit, format, sub, onDay,
   const label = running ? title : `${title} per ${unit}`;
   const open = (b: { label: string; items: T[] }) => b.items.length ? () => onDay(label, b.label, b.items) : undefined;
   return <ChartCard title={label} testId={testId} sub={`${running ? "Running total · " : ""}${total}${sub ? ` · ${sub}` : ""}`}
-    controls={<>{pick}<div className="seg" role="group" aria-label={`${title} display`}>
-      <button type="button" className={running ? "on" : ""} aria-pressed={running} onClick={() => setRunning(true)}>Running total</button>
-      <button type="button" className={running ? "" : "on"} aria-pressed={!running} onClick={() => setRunning(false)}>Per {unit}</button>
-    </div></>}
+    controls={<>{pick}<Seg label={`${title} display`} value={running} onChange={setRunning} options={[[true, "Running total"], [false, `Per ${unit}`]]} /></>}
     table={running ? { head: ["Day", "That day", "Total"], rows: points.filter((b) => b.items.length).map((b) => [b.label, format(b.day), format(b.total)]) }
       : { head: [unit, label], rows: columns.filter((b) => b.items.length).map((b) => [b.label, format(b.value)]) }}>
     {running ? <LineChart data={points.map((b) => ({ label: b.label, day: b.day, value: b.total, open: open(b) }))} format={format} ariaLabel={`${title}, running total`} />
@@ -376,22 +368,13 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
     <div className="stack insights" data-testid="insights">
       <div className="insight-filters" role="group" aria-label="What to show">
         {others.length > 0 && (
-          <div className="seg big" role="group" aria-label="Whose brews" data-testid="insights-who">
-            {[["me", "Me"], ["household", "Household"], ...others.map((u) => [String(u.id), u.name])].map(([id, label]) => (
-              <button key={id} className={who === id ? "on" : ""} aria-pressed={who === id} onClick={() => setWho(id)}>{label}</button>
-            ))}
-          </div>
+          <Seg big label="Whose brews" testId="insights-who" value={who} onChange={setWho} options={[["me", "Me"], ["household", "Household"], ...others.map((u) => [String(u.id), u.name] as const)]} />
         )}
-        <div className="seg big" role="group" aria-label="Period">
-          {(Object.keys(PERIODS) as Period[]).map((k) => (
-            <button key={k} className={p === k ? "on" : ""} aria-pressed={p === k} aria-label={PERIODS[k].label} title={PERIODS[k].label} onClick={() => { setPeriod(k); setUnitPick(null); }}>{PERIODS[k].short}</button>
-          ))}
-        </div>
+        <Seg big label="Period" value={p} onChange={(k) => { setPeriod(k); setUnitPick(null); }}
+          options={(Object.keys(PERIODS) as Period[]).map((k) => [k, PERIODS[k].short, { title: PERIODS[k].label }] as const)} />
         {/* Every "per day / week / month" chart on Overview follows this, so it sits with the period, not on one card. */}
         {tab === "overview" && (
-          <div className="seg big" role="group" aria-label="Group by" data-testid="insights-unit">
-            {(["day", "week", "month"] as Unit[]).map((u) => <button key={u} className={unit === u ? "on" : ""} aria-pressed={unit === u} onClick={() => setUnitPick(u)}>{u[0].toUpperCase() + u.slice(1)}</button>)}
-          </div>
+          <Seg big label="Group by" testId="insights-unit" value={unit} onChange={setUnitPick} options={[["day", "Day"], ["week", "Week"], ["month", "Month"]]} />
         )}
       </div>
 
@@ -499,11 +482,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
         </div>
         <div className="row wrap section-picks">
           <ChartKind value={setupChart} onChange={setSetupChart} label="What you brew with as" />
-          <div className="seg big" role="group" aria-label="What you brew with by">
-            {([["brews", "Brews"], ["grams", "Coffee brewed"]] as const).map(([k, l]) => (
-              <button key={k} className={measure === k ? "on" : ""} aria-pressed={measure === k} onClick={() => setMeasure(k)}>{l}</button>
-            ))}
-          </div>
+          <Seg big label="What you brew with by" value={measure} onChange={setMeasure} options={[["brews", "Brews"], ["grams", "Coffee brewed"]]} />
         </div>
       </div>
       <div className="insights-grid">

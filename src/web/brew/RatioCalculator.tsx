@@ -3,6 +3,7 @@ import { FullScreen, NumInput, WaterInput, Field, useData, usePref } from "../ui
 import { useBrewVocab } from "./Advice";
 import type { Method } from "../../shared/grind";
 import { ratioOf, ratioEdit, ANY_RATIOS, FILTER_RATIOS, type LastEdited, type RatioLock, type RatioState } from "../../shared/brew";
+import { Seg } from "../parts";
 
 
 /**
@@ -118,9 +119,7 @@ function RatioCalculatorBody({ initial }: { initial?: CalcStart }) {
   const held = useHeldRatio(initial ? initial.doseG : 20, initial ? initial.waterG : 320, settings.defaultRatio);
   return (
       <div className="stack grouped ratio-calculator">
-        <div className="seg big" role="group" aria-label="Ratios for" data-testid="ratio-for">
-          {CALC_FOR.map(([m, label]) => <button key={m} type="button" className={method === m ? "on" : ""} aria-pressed={method === m} onClick={() => { setMethod(m); if (!initial) setLast(m); }}>{label}</button>)}
-        </div>
+        <Seg big label="Ratios for" testId="ratio-for" value={method} onChange={(m) => { setMethod(m); if (!initial) setLast(m); }} options={CALC_FOR} />
         <div className="group">
           <RatioFields held={held} idPrefix="rc" method={method} waterLabel={method === "espresso" ? "Yield" : "Water"} />
         </div>

@@ -14,6 +14,7 @@ import { aidenAmountsFor, aidenRatios, asAidenRecipe, type AidenRecipe } from ".
 import { AIDEN_ML_PER_CUP, AIDEN_TANK_ML, BATCH_KEY, aidenAmounts, aidenWaterProblem, basketAt, basketRanges, coffeeFor, fitAidenWater, parseRanges, rangesText, type AidenWater } from "../../shared/aidenwater";
 import { MetricCards } from "../cards";
 import { RecipeEditor } from "./Recipes";
+import { Seg } from "../parts";
 
 /** Brewers you can see that take Aiden profiles. */
 export function useAidenBrewers(): Gear[] {
@@ -106,9 +107,7 @@ function AidenBasketField({ basket, waterG, onPick, idPrefix }: { basket: AidenB
   };
   return (
     <Field label="Basket" htmlFor={`${idPrefix}-basket`}>
-      <div className="seg big" role="group" aria-label="Basket" id={`${idPrefix}-basket`}>
-        {(Object.keys(BASKETS) as AidenBasket[]).map((k) => <button key={k} type="button" className={basket === k ? "on" : ""} aria-pressed={basket === k} data-testid={`${idPrefix}-basket-${k}`} onClick={() => pick(k)}>{BASKETS[k]}</button>)}
-      </div>
+      <Seg big label="Basket" id={`${idPrefix}-basket`} value={basket} onChange={pick} options={(Object.keys(BASKETS) as AidenBasket[]).map((k) => [k, BASKETS[k], { testId: `${idPrefix}-basket-${k}` }] as const)} />
     </Field>
   );
 }
@@ -696,9 +695,7 @@ export function ImportBrewLink({ onClose }: { onClose: () => void }) {
             </section>
             <div className="group">
               <Field label="Basket" htmlFor="ai-basket">
-                <div className="seg" role="group" aria-label="Basket" id="ai-basket">
-                  {(Object.keys(BASKETS) as AidenBasket[]).map((k) => <button key={k} type="button" className={basket === k ? "on" : ""} aria-pressed={basket === k} data-testid={`ai-basket-${k}`} onClick={() => setBasket(k)}>{BASKETS[k]}</button>)}
-                </div>
+                <Seg label="Basket" id="ai-basket" value={basket} onChange={setBasket} options={(Object.keys(BASKETS) as AidenBasket[]).map((k) => [k, BASKETS[k], { testId: `ai-basket-${k}` }] as const)} />
               </Field>
               <Field label="Water" htmlFor="ai-water" hint={dose == null ? "No amount on your Aiden's dial suits this basket." : `${dose} g of coffee at the profile's 1:${ratio}.`}>
                 <select id="ai-water" value={water ?? ""} onChange={(e) => setPicked((x) => ({ ...x, [basket]: Number(e.target.value) }))}>

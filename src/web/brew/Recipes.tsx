@@ -36,6 +36,7 @@ import { fmtTarget, scaleTarget } from "../../shared/target";
 import { RecipesStep, LibraryRecipes } from "../Setup";
 import { matchesFilters, NO_FILTERS, type FacetDef, type Filters } from "../../shared/filters";
 import { ActiveFilters, BagFilterChip, FilterButton, FilterSheet } from "../filters";
+import { Seg, ItemHead } from "../parts";
 
 /** The Recipes filter sheet's facets (a facet with one value isn't shown). */
 const RECIPE_FACETS: readonly FacetDef<Recipe>[] = [
@@ -583,9 +584,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
             </select>
           </Field>
           {isAiden ? <Field label="Brew" htmlFor="re-aiden-kind" hint={cold ? "Uses the Aiden's own Cold Brew profile (in Guided Brew), so there's nothing to send." : undefined}>
-            <div className="seg big" role="group" aria-label="Brew" id="re-aiden-kind">
-              {([false, true] as const).map((v) => <button key={String(v)} type="button" className={cold === v ? "on" : ""} aria-pressed={cold === v} onClick={() => set("method", v ? "coldbrew" : null)}>{v ? "Cold brew" : "Hot"}</button>)}
-            </div>
+            <Seg big label="Brew" id="re-aiden-kind" value={cold} onChange={(v) => set("method", v ? "coldbrew" : null)} options={[[false, "Hot"], [true, "Cold brew"]]} />
           </Field> : null}
           {fitted && !cold && <AidenBasketPick recipe={fitted} onChange={setAidenAmounts} idPrefix="re" />}
         </div>
@@ -608,7 +607,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
           </select>
         </Field>
         {pickedRoast && pickedRoast.label !== f.roastLevel && (
-          <button type="button" className="link" style={{ alignSelf: "flex-start", textAlign: "left" }} data-testid="re-roast-from-bag" onClick={() => set("roastLevel", pickedRoast.label)}>
+          <button type="button" className="link at-start" data-testid="re-roast-from-bag" onClick={() => set("roastLevel", pickedRoast.label)}>
             Set to {pickedBag!.name}'s roast ({pickedRoast.label.toLowerCase()})
           </button>
         )}
@@ -663,7 +662,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
         {incompleteWaterTarget(f.steps, f.waterG) && <div className="note" role="status">The last water target is below the total water. Check whether the remaining water is described in the instructions.</div>}
         {f.steps.map((s, i) => (
           <div key={i} className="group step-edit">
-            <div className="step-head"><strong>Step {i + 1}</strong><button type="button" className="row-x" aria-label={`Remove step ${i + 1}`} title="Remove" onClick={() => setSteps(f.steps.filter((_, j) => j !== i))}>×</button></div>
+            <ItemHead title={`Step ${i + 1}`} removeLabel={`Remove step ${i + 1}`} onRemove={() => setSteps(f.steps.filter((_, j) => j !== i))} />
             <AutoTextarea singleLine className="step-detail" id={`re-label${i}`} aria-label={`Step ${i + 1} label`} placeholder="Name" value={s.label} onChange={(e) => setStep(i, { label: e.target.value })} />
             <AutoTextarea className="step-detail" aria-label={`Step ${i + 1} detail`} placeholder="Details" value={s.detail ?? ""} onChange={(e) => setStep(i, { detail: e.target.value })} />
               <div className="cols cols-2">

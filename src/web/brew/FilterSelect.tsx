@@ -7,6 +7,7 @@ import { Field, focusField, useData } from "../ui";
 import { FilterStack } from "./FilterStack";
 import { useBrewVocab } from "./Advice";
 import { FilterEditor, FilterLibrary } from "./Filters";
+import { RemoveButton } from "../parts";
 
 const NEW = "new", NONE = "none", KEPT = "kept";
 const nth = (i: number) => ["First filter", "Second filter", "Third filter"][i] ?? `Filter ${i + 1}`;
@@ -125,7 +126,7 @@ export function FilterSelect({ id, value, onChange, brewerId, method, note, when
             return (
               <div className="list-line fit-line" key={i}>
                 {picker(i)}
-                <button type="button" className="row-x" aria-label={`Remove ${nth(i).toLowerCase()}`} onClick={() => drop(i)}>×</button>
+                <RemoveButton label={`Remove ${nth(i).toLowerCase()}`} onClick={() => drop(i)} />
               </div>
             );
           })}

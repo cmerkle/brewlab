@@ -3,6 +3,7 @@
 import { beverageMl } from "../../shared/caffeine";
 import { useMe } from "../Auth";
 import { Field, NumInput, useData, usePref, useVocab, type WaterUnit } from "../ui";
+import { Seg } from "../parts";
 
 const ML_PER_FL_OZ = 29.5735;
 type Sized = { waterG?: number | null; doseG?: number | null; method?: string | null };
@@ -20,9 +21,7 @@ export function useDrankUnit() {
 }
 
 const UnitSwitch = ({ unit, onUnit }: { unit: Unit; onUnit: (u: Unit) => void }) => (
-  <div className="seg" role="group" aria-label="Units for how much was drunk">
-    {(["ml", "oz"] as const).map((u) => <button key={u} type="button" className={unit === u ? "on" : ""} aria-pressed={unit === u} onClick={() => onUnit(u)}>{u}</button>)}
-  </div>
+  <Seg label="Units for how much was drunk" value={unit} onChange={onUnit} options={[["ml", "ml"], ["oz", "oz"]]} />
 );
 
 function MlInput({ id, unit, value, onChange }: { id: string; unit: Unit; value: number | null; onChange: (ml: number | null) => void }) {

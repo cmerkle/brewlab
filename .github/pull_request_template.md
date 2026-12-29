@@ -11,4 +11,4 @@
 
 ## For code changes
 - [ ] `npm run typecheck` and `npm test` pass
-- [ ] UI changes: ran `tests/e2e` (onboarding + layout audit on a phone viewport)
+- [ ] UI changes: `npm run build && npm run check:ui` passes, and I looked at the pictures it puts in `.ui-check/`

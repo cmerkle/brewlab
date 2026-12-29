@@ -1,9 +1,9 @@
 import { METHOD_LABELS } from "../../shared/grind";
 import { isBlade } from "../../shared/blade";
 import type { Gear } from "../api";
-import { FullScreen, Menu, useData, useOneOpen } from "../ui";
+import { Menu, useData, useOneOpen } from "../ui";
 import { MetricIcon } from "../cards";
-import { Photo } from "./BrewPhotos";
+import { LargePhoto, Photo } from "./BrewPhotos";
 import { useState } from "react";
 import { exportItem } from "../ItemsTransfer";
 import { GearCareLines } from "./GearCare";
@@ -21,9 +21,7 @@ export function FoldCard({ name, summary, testId, onEdit, menu, picture, always,
   const [large, setLarge] = useState(false);
   const photo = picture.photo && <Photo className="gear-thumb" src={picture.photo} fallback={false} alt="" loading="lazy" />;
   return (<>
-    {large && picture.photo && <FullScreen title={name} onClose={() => setLarge(false)}>
-      <Photo className="photo-large" src={picture.photo} alt={`Photo of ${name}`} data-testid="gear-photo-large" />
-    </FullScreen>}
+    {large && picture.photo && <LargePhoto title={name} src={picture.photo} alt={`Photo of ${name}`} testId="gear-photo-large" onClose={() => setLarge(false)} />}
     <article ref={ref} className={`card fold-card${open ? " open" : ""}`} data-testid={testId}>
       <header>
         {!photo ? picture.tile && <span className="gear-thumb none" aria-hidden="true"><MetricIcon name={picture.icon} /></span>

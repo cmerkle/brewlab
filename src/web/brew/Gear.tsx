@@ -16,6 +16,7 @@ import { AccessoriesTab, AccessoryEditor } from "./Accessories";
 import type { FilterFit } from "../../shared/coffeefilter";
 import { settingCount, tooFewSettings, METHODS, METHOD_LABELS, CATEGORY_METHOD, AUTOMATIC_KINDS, validateRanges, type Method, type GrindRanges } from "../../shared/grind";
 import { estimateRanges, estimateNoteFor, type EstimateRules } from "../../shared/estimate";
+import { Fold } from "../parts";
 
 const TYPES = [
   { id: "grinder", slug: "grinders", label: "Grinders" },
@@ -519,14 +520,14 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
               <textarea id="ge-source-note" rows={2} value={info.note ?? ""} onChange={(e) => setInfo((i) => ({ ...i, note: e.target.value }))} />
             </Field>
             </div>
-            <details className="fold-group"><summary>Advanced grind adjustments</summary><div className="group">
+            <Fold title="Advanced grind adjustments">
               <Field label="Adjustment direction" htmlFor="ge-direction"><select id="ge-direction" value={f.direction} onChange={(e) => set("direction", e.target.value as "coarser-up" | "finer-up")}><option value="coarser-up">Higher numbers are coarser</option><option value="finer-up">Higher numbers are finer</option></select></Field>
               <Field label="Safe operating minimum" htmlFor="ge-safe-min"><NumInput id="ge-safe-min" value={f.safeMin} onChange={(n) => set("safeMin", n)} decimals={2} /></Field>
               <Field label="Safe operating maximum" htmlFor="ge-safe-max"><NumInput id="ge-safe-max" value={f.safeMax} onChange={(n) => set("safeMax", n)} decimals={2} /></Field>
               <p className="hint">Optional safe operating limits constrain automatic recommendations; physical limits above still describe the dial.</p>
               {METHODS.map((m) => <Field key={m} label={`${METHOD_LABELS[m]} reference span`} htmlFor={`ge-span-${m}`}><NumInput id={`ge-span-${m}`} value={spans[m] ?? null} min={0.001} decimals={3} onChange={(n) => setSpans((s) => { const next = { ...s }; if (n == null) delete next[m]; else if (n > 0) next[m] = n; return next; })} /></Field>)}
               <p className="hint">Optional reference span in the grinder's native units for each category. Empty uses that category's low–high range.</p>
-            </div></details>
+            </Fold>
           </>
         )}
         {f.type === "brewer" && (

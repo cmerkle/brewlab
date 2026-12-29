@@ -24,7 +24,7 @@ export function OwnedFields({ value, onChange }: { value: Owned; onChange: (patc
       <Field label="No longer used" htmlFor="go-retired" info="Keeps it on your past recipes and brews, but it isn't offered for new ones and has no care reminders.">
         <Switch id="go-retired" checked={Boolean(value.retiredDate)} onChange={(on) => onChange({ retiredDate: on ? today : "" })} />
       </Field>
-      {value.retiredDate && <Field label="Since" htmlFor="go-retired-on"><input id="go-retired-on" type="date" max={today} value={value.retiredDate} onChange={(e) => e.target.value && onChange({ retiredDate: e.target.value })} /></Field>}
+      {value.retiredDate && <Field label="Since" htmlFor="go-retired-on"><DateInput always id="go-retired-on" max={today} value={value.retiredDate} onChange={(v) => v && onChange({ retiredDate: v })} /></Field>}
     </div>
   );
 }

@@ -24,7 +24,8 @@
 - The flavor profile on a brew's page fits the "Extraction balance" beside it, Water cards have their ⋯ at the top like other cards, and every dialog has the page's background.
 - The gear editor shows how many settings a grinder's step, min and max make, and refuses fewer than five. Steps count from the min: a dial from 1 to 9 by 2
   is set at 1, 3, 5, 7 and 9.
-- Even spacing in forms: around labels, notes and ⓘ explanations, and dividers stop short of both edges.
+- Even spacing on every screen: the same room at the top and bottom of cards, rows and forms, dividers that stop short of both edges, and menus, tables and buttons that line up with the text.
+- A notes box grows with what's in it instead of cutting a line in half, and an ⓘ in a card's title opens under the title instead of squeezing it.
 - On the narrowest screens dates are no longer cut short, and a photo leaves room for the gear's name.
 - Scrolling the page closes an open ⋯ menu. Changing the currency also asks when only your gear has prices.
 
