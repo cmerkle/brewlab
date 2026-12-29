@@ -22,7 +22,7 @@ jobs:
 
   # Every page, dialog and form measured on phone, foldable and desktop sizes, with pictures of them all (CLAUDE.md, "Every UI change is checked").
   ui:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # the newest Ubuntu this Playwright version can install its browser on
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
