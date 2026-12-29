@@ -379,18 +379,18 @@ export function PrefsForm() {
 const COMMON_CURRENCIES = ["USD", "EUR", "GBP", "CAD", "AUD", "NZD", "CHF", "JPY"];
 /**
  * The household's currency (the admin's to change). It says what prices are in: changing it relabels the prices already
- * saved and converts none of them, so with prices in the Stash it asks first.
+ * saved and converts none of them, so with prices on bags or gear it asks first.
  */
 function CurrencyField() {
-  const { settings, saveSettings, act, bags } = useData();
+  const { settings, saveSettings, act, bags, gear } = useData();
   const admin = useIsAdmin();
   const code = settings.currency;
   const all = useMemo(() => currencyCodes().map((c) => ({ c, l: `${c} · ${currencyName(c)}` })), []);
   const opt = (c: string) => <option key={c} value={c}>{all.find((x) => x.c === c)?.l ?? c}</option>;
   const { me } = useMe();
-  // Bags kept to themselves by others in the household: their prices change too, unseen here.
-  const unseen = settings.sharing?.stash === false && (me.household?.length ?? 0) > 1;
-  const priced = bags.filter((b) => b.price != null);
+  // Bags and gear kept to themselves by others in the household: their prices change too, unseen here.
+  const unseen = (settings.sharing?.stash === false || settings.sharing?.gear === false) && (me.household?.length ?? 0) > 1;
+  const priced = [...bags, ...gear].filter((x) => x.price != null);
   const pick = (next: string) => {
     if (next === code) return;
     const n = priced.length, was = priced[0]?.price ?? 0;
@@ -407,7 +407,7 @@ function CurrencyField() {
           <optgroup label="All currencies">{all.filter((x) => !COMMON_CURRENCIES.includes(x.c)).map((x) => opt(x.c))}</optgroup>
         </select> : <span id="pref-currency">{currencyName(code)} ({code})</span>}
       </div>
-      <p className="muted small">{admin ? "" : "The household's admin sets this. "}What bag prices and costs are in. A price in another currency, from a roaster's page or the assistant, is converted when it's added.</p>
+      <p className="muted small">{admin ? "" : "The household's admin sets this. "}What prices and costs are in. A price in another currency, from a roaster's page or the assistant, is converted when it's added.</p>
     </>
   );
 }

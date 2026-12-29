@@ -89,7 +89,8 @@ const LANG = /^[A-Za-z]{1,8}(-[A-Za-z0-9]{1,8})*$/;
 export function coffeeJsonRouter(db: DB) {
   const r = express.Router();
   const bad = (res: Response, msg: string, code = 400, kind?: string) => res.status(code).json({ error: msg, ...(kind ? { kind } : {}) });
-  const myGear = (req: Request): Grinder[] => visibleRows(db, uidOf(req), "gear", { order: "name" }).filter((g: any) => inUse(g)).map(gearRow);
+  /** Your gear; one no longer used is still named in what you share, but nothing opened is matched to it. */
+  const myGear = (req: Request, retired = true): Grinder[] => visibleRows(db, uidOf(req), "gear", { order: "name" }).filter((g: any) => retired || inUse(g)).map(gearRow);
   /** The library's grinder for a CoffeeJSON id: the version the sender names, else the first (whose version is then said). */
   const libraryGrinder = (id: string, variant: string | null): Grinder | null => {
     const all = loadCatalog().gear.filter((g) => g.type === "grinder" && g.coffeejsonId === id);
@@ -112,7 +113,7 @@ export function coffeeJsonRouter(db: DB) {
     try {
       const registry = registryLookup();
       const today = realDate(req.body?.today) ? req.body.today : todayLocal(); // the device's local day, else the server's
-      const ctx: ReadContext = { gear: myGear(req), filters: visibleRows(db, uid, "filters", { cols: "id, name", order: "id" }) as { id: number; name: string }[], libraryGrinder: (id, variant) => libraryGrinder(registry(id)?.id ?? id, variant), registry, langs, vocab: cjVocab(), countryName, today,
+      const ctx: ReadContext = { gear: myGear(req, false), filters: visibleRows(db, uid, "filters", { cols: "id, name", order: "id" }) as { id: number; name: string }[], libraryGrinder: (id, variant) => libraryGrinder(registry(id)?.id ?? id, variant), registry, langs, vocab: cjVocab(), countryName, today,
         milkTypes: (loadBrewVocab().vocab.milkTypes ?? []).map((m) => m.label), drinks: (loadBrewVocab().vocab.drinks ?? []).map((d) => d.label), drinkMethods: loadBrewVocab().vocab.drinkMethods };
       const out = readCoffeeJson(decodeCoffeeJsonInput(input), ctx);
       // The Stash's own rule for the same coffee: name + roaster, among bags not finished.

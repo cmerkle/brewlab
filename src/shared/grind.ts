@@ -187,12 +187,24 @@ export function dialToValue(g: GrinderLike, dial: number): number {
   return Math.abs(near - dial) < 0.005 ? near : dial;
 }
 
-/** Any number → the grinder's nearest step. */
-export function valueToDial(g: GrinderLike, value: number): number {
-  const step = effectiveRanges(g)?.step, n = stepParts(step);
+/** The nearest whole number of steps; a step that is a fraction keeps it exact. */
+function toSteps(value: number, step: number | null | undefined): number {
+  const n = stepParts(step);
   if (!n) return roundTo(value, step);
   const k = Math.round(step! * n); // ⅓ → 1, ⅔ → 2
   return (Math.round((value * n) / k) * k) / n;
+}
+/** Steps count from the dial's min (owner's choice 2026-12-29): 1 to 9 by 2 is 1, 3, 5, 7, 9. How far that puts them from multiples of the step: 0 on most dials. */
+function stepOffset(r: GrindRanges | null | undefined): number {
+  if (!r?.step || r.step <= 0 || r.stepless || !r.min || r.min < 0) return 0;
+  const over = r.min - Math.floor(r.min / r.step + 1e-6) * r.step;
+  return over < 1e-6 * Math.max(1, r.min) ? 0 : over;
+}
+
+/** Any number → the grinder's nearest step. */
+export function valueToDial(g: GrinderLike, value: number): number {
+  const r = effectiveRanges(g), off = stepOffset(r);
+  return off ? Math.round((toSteps(value - off, r!.step) + off) * 1000) / 1000 : toSteps(value, r?.step);
 }
 
 const FRACTIONS: Record<string, string> = { "1/2": "½", "1/3": "⅓", "2/3": "⅔", "1/6": "⅙", "5/6": "⅚", "1/7": "⅐", "1/9": "⅑" };
@@ -212,9 +224,9 @@ function mixed(v: number, n: number): string | null {
 function withinDial(g: GrinderLike, value: number, step: number): number {
   const r = effectiveRanges(g), min = Math.max(r?.min ?? 0, 0), max = r?.max ?? Infinity;
   if (r?.stepless) return Math.round(Math.max(min, Math.min(max, value)) * 1000) / 1000;
-  const lo = Math.ceil(min / step - 1e-6), hi = Math.floor(max / step + 1e-6);
+  const off = stepOffset(r), lo = Math.ceil((min - off) / step - 1e-6), hi = Math.floor((max - off) / step + 1e-6);
   if (lo > hi) return valueToDial(g, value);
-  return valueToDial(g, Math.max(lo, Math.min(hi, Math.round(value / step))) * step);
+  return valueToDial(g, Math.max(lo, Math.min(hi, Math.round((value - off) / step))) * step + off);
 }
 
 type DialNumbers = Pick<GrindRanges, "step" | "min" | "max"> | null | undefined;
@@ -244,8 +256,8 @@ export function snapDial(g: GrinderLike | null | undefined, dial: number): numbe
 export function stepDial(g: GrinderLike | null | undefined, dial: number | null, by: 1 | -1): number | null {
   const step = usableStep(g);
   if (!g || !step || dial == null || !Number.isFinite(dial)) return null;
-  const at = dialToValue(g, dial), ticks = at / step;
-  const to = effectiveRanges(g)?.stepless ? at + by * step : (by > 0 ? Math.floor(ticks + 1e-6) + 1 : Math.ceil(ticks - 1e-6) - 1) * step;
+  const at = dialToValue(g, dial), off = stepOffset(effectiveRanges(g)), ticks = (at - off) / step;
+  const to = effectiveRanges(g)?.stepless ? at + by * step : (by > 0 ? Math.floor(ticks + 1e-6) + 1 : Math.ceil(ticks - 1e-6) - 1) * step + off;
   const out = withinDial(g, to, step);
   return Math.sign(dialToValue(g, out) - at) === by ? out : null;
 }
@@ -258,18 +270,19 @@ export function safeRecommendedDial(g: GrinderLike, value: number): number | nul
   const r = effectiveRanges(g);
   const min = Math.max(r?.min ?? -Infinity, r?.safeMin ?? -Infinity);
   const max = Math.min(r?.max ?? Infinity, r?.safeMax ?? Infinity);
-  const step = r?.step || 0.01;
-  const minTick = Math.ceil((min - 1e-9) / step);
-  const maxTick = Math.floor((max + 1e-9) / step);
+  const step = r?.step || 0.01, off = stepOffset(r);
+  const minTick = Math.ceil((min - off - 1e-9) / step);
+  const maxTick = Math.floor((max - off + 1e-9) / step);
   if (minTick > maxTick) return null;
-  return valueToDial(g, Math.max(minTick, Math.min(maxTick, Math.round(value / step))) * step);
+  return valueToDial(g, Math.max(minTick, Math.min(maxTick, Math.round((value - off) / step))) * step + off);
 }
 
 function stepDecimals(g: GrinderLike | null | undefined): number | null {
   const r = g ? effectiveRanges(g) : null;
   const step = r?.step;
-  if (!step || step >= 1) return step ? 0 : null;
-  return Math.min(Math.max(1, (String(step).split(".")[1] ?? "").length), 3);
+  if (!step) return null;
+  const places = (n: number) => (String(Math.round(n * 1000) / 1000).split(".")[1] ?? "").length;
+  return Math.max(step >= 1 ? places(step) : Math.min(Math.max(1, (String(step).split(".")[1] ?? "").length), 3), places(stepOffset(r)));
 }
 /** To the step's decimals; an eighth's three only where they're needed ("5.125", "5.5"). */
 const toDecimals = (n: number, d: number) => (d > 2 ? String(Math.round(n * 1000) / 1000) : n.toFixed(d));
@@ -305,7 +318,7 @@ export function fmtGrindMove(move: number, g?: GrinderLike | null): string {
   const unit = g?.units ? ` ${g.units}` : "";
   const parts = stepParts(r?.step);
   if (parts) {
-    const amount = valueToDial(g!, Math.abs(move));
+    const amount = toSteps(Math.abs(move), r?.step);
     return amount ? `${mixed(amount, parts)}${unit} ${word}` : "";
   }
   const step = r?.step || 0.01;

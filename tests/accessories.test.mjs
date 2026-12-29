@@ -11,6 +11,7 @@ const { createApp } = await import("../dist/server/app.js");
 const { openDb } = await import("../dist/server/db.js");
 const { loadBrewVocab, loadGearCare } = await import("../dist/server/catalog.js");
 const { accessoryGroups, accessoryKind, offered, ownKinds } = await import("../dist/shared/gear.js");
+const { saysAmount } = await import("../dist/shared/money.js");
 const { gearCost, gearSpendEvents, spentIn } = await import("../dist/shared/insights.js");
 const { buildItemsFile, ITEM_KINDS } = await import("../dist/shared/items.js");
 const { careFits } = await import("../dist/shared/care.js");
@@ -106,4 +107,27 @@ test("the assistant sees all gear, with what was paid, and gear spending in a pe
   assert.match(JSON.stringify(run("get_gear", { id: s.id })), /0\.1 g/);
   assert.match(JSON.stringify(run("brew_stats", { from: "2026-04-01", to: "2026-04-30" })), /"gearSpent":80/);
   assert.match(JSON.stringify(run("brew_stats", { from: "2026-05-01", to: "2026-05-30" })), /"gearSpent":0/);
+});
+
+test("all-time gear spending counts what was bought before the first brew", () => {
+  db.prepare("INSERT INTO brews (userId, brewedAt, doseG) VALUES (1, '2026-06-01T08:00:00.000Z', 18)").run();
+  const ctx = assistantContext(db, 1, getSettings(db, 1)), stats = JSON.parse(new ToolRunner(ctx.tools).run("brew_stats", { period: "all" }));
+  const all = db.prepare("SELECT SUM(price) n FROM gear_items WHERE acquiredDate IS NOT NULL").get().n;
+  assert.ok(all >= 80);
+  assert.equal((stats.result ?? stats).totals.gearSpent, all);
+});
+
+test("an upgrade cut short finishes the gear columns on the next start", () => {
+  const file = path.join(process.env.DATA_DIR, "half.db");
+  const first = openDb(file);
+  for (const c of ["url", "acquiredDate", "price", "retiredDate"]) first.exec(`ALTER TABLE gear_items DROP COLUMN ${c}`);
+  first.close();
+  const again = openDb(file), cols = again.prepare("PRAGMA table_info(gear_items)").all().map((c) => c.name);
+  again.close();
+  for (const c of ["kind", "url", "acquiredDate", "price", "retiredDate"]) assert.ok(cols.includes(c), c);
+});
+
+test("a price in someone's words", () => {
+  for (const [text, n, yes] of [["I paid $1,299 for it", 1299, true], ["1.299,00 €", 1299, true], ["49,95 EUR", 49.95, true], ["about 1.2k", 1200, true], ["1 299 kr", 1299, true], ["40 2 years ago", 40, true],
+    ["$165.", 165, true], ["what did my kettle cost?", 165, false], ["I paid 140", 40, false], ["$40.50", 40, false]]) assert.equal(saysAmount(text, n), yes, `${text}: ${n}`);
 });

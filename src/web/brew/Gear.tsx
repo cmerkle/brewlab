@@ -333,7 +333,8 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
       else if (template) {
         const copy = installed.current ??= await api.post<GearT>("/api/gear/from-catalog", { catalogId: template.id });
         created = copy;
-        if (JSON.stringify({ f, spans, cannot, notes, ranges, info }) !== opened)
+        // A draft's price and dates aren't the library's, so they're sent even when nothing was edited here.
+        if (draft || JSON.stringify({ f, spans, cannot, notes, ranges, info }) !== opened)
           await api.put(`/api/gear/${copy.id}`, { ...body, name: f.name === template.name ? copy.name : f.name });
       }
       else created = await api.post<GearT>("/api/gear", body);

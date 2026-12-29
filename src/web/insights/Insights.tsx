@@ -361,7 +361,8 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
   const bestTitle = who === "me" ? "What you rate highest" : person ? `What ${person.name} rates highest` : "What the household rates highest";
 
   // Nothing brewed or used yet: one place to start instead of a page of empty cards. The Coffee tab still has your bags.
-  if (!others.length && loaded && usesFor?.who === who && !brews.length && !uses.length && !(tab === "coffee" && bags.length)) return (
+  if (!others.length && loaded && usesFor?.who === who && !brews.length && !uses.length && !(tab === "coffee" && bags.length)
+    && !(tab === "overview" && gearPriced) && !(tab === "setup" && cost.total > 0)) return (
     <div className="stack insights" data-testid="insights">
       <section className="card stack" data-testid="insights-empty">
         <h2>Nothing to show yet</h2>
@@ -419,7 +420,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
         { key: "bag", label: "Bags finished", value: String(d.k.bagsFinished) },
         { key: "cost", label: stashSpend, value: d.k.spent != null ? big(d.k.spent) : "—" },
         { key: "cost", label: who === "household" ? "Cost per brew" : "Cost per cup", value: d.cost.avg != null ? cents(d.cost.avg) : "—", testId: "kpi-cup-cost", sub: delta(d.cost.avg, d.costPrev?.avg ?? null, p, cents, 0.01) },
-        ...(cost.total > 0 ? [{ key: "cost" as const, label: "Gear cost", value: big(cost.total), testId: "kpi-gear-cost" }] : []),
+        ...(cost.total > 0 ? [{ key: "cost" as const, label: "Gear cost", value: big(cost.total), sub: "gear you still use, any period", testId: "kpi-gear-cost" }] : []),
         { key: "time", label: "Brewing streak", value: String(brewStreak), unit: brewStreak === 1 ? "day" : "days" },
       ]} />
       </div>

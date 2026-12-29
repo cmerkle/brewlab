@@ -1250,8 +1250,17 @@ export function Menu({ items, label = "More actions", icon, primary }: { items: 
     if (!open || !placed) return; // focus once it's placed (it's hidden while measured)
     itemEls()[0]?.focus({ preventScroll: true });
     const outside = (e: Event) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    // The page scrolled under it (a mouse wheel or trackpad): its room has changed, so it closes, as iOS's own do.
+    const at = btn.current?.getBoundingClientRect().top ?? 0;
+    const scrolled = (e: Event) => {
+      if (ref.current?.contains(e.target as Node) || !(e.target as Node).contains(ref.current)) return;
+      if (Math.abs((btn.current?.getBoundingClientRect().top ?? at) - at) < 4) return; // a scroll from before it opened
+      if (ref.current?.contains(document.activeElement)) btn.current?.focus({ preventScroll: true });
+      setOpen(false);
+    };
     document.addEventListener("pointerdown", outside);
-    return () => document.removeEventListener("pointerdown", outside);
+    document.addEventListener("scroll", scrolled, true);
+    return () => { document.removeEventListener("pointerdown", outside); document.removeEventListener("scroll", scrolled, true); };
   }, [open, placed]);
   // Keep the open menu on screen sideways: it hangs from the button's right edge, so a ⋯ near the left (an opened recipe's
   // Brew · Edit · ⋯) would run off that side. Up/down placement is `place` above.

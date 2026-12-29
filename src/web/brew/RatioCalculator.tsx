@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { FullScreen, NumInput, WaterInput, Field, useData } from "../ui";
+import { FullScreen, NumInput, WaterInput, Field, useData, usePref } from "../ui";
 import { useBrewVocab } from "./Advice";
 import type { Method } from "../../shared/grind";
-import { ratioOf, ratioEdit, CALCULATOR_RATIOS, FILTER_RATIOS, type LastEdited, type RatioLock, type RatioState } from "../../shared/brew";
+import { ratioOf, ratioEdit, ANY_RATIOS, FILTER_RATIOS, type LastEdited, type RatioLock, type RatioState } from "../../shared/brew";
 
 
 /**
@@ -57,9 +57,9 @@ const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
  * The ratio card's three fields and quick toggles, one look everywhere. `idPrefix` names the inputs (`<p>-dose`, `-water`,
  * `-ratio`); `waterLabel` is "Water" or "Yield"; `note` adds to the ratio's info; `children` go after the toggles.
  */
-export function RatioFields({ held, idPrefix, waterLabel = "Water", note, method, children }: { held: HeldRatio; idPrefix: string; waterLabel?: string; note?: React.ReactNode; /** Picks the quick ratios (an espresso has its own); none in the calculator, or for a brew with no brewer. */ method?: Method | null; children?: React.ReactNode }) {
+export function RatioFields({ held, idPrefix, waterLabel = "Water", note, method, children }: { held: HeldRatio; idPrefix: string; waterLabel?: string; note?: React.ReactNode; /** Picks the quick ratios (an espresso has its own); none for a brew with no brewer. */ method?: Method | null; children?: React.ReactNode }) {
   const { limits } = useData(), own = useBrewVocab()?.quickRatios;
-  const quick: readonly number[] = method == null ? CALCULATOR_RATIOS : own?.[method] ?? FILTER_RATIOS;
+  const quick: readonly number[] = method == null ? ANY_RATIOS : own?.[method] ?? FILTER_RATIOS;
   const w = waterLabel.toLowerCase();
   const info = (
     <>One of coffee, {w} and the ratio is always locked (the ratio to start with): tap another lock to keep that one fixed instead. Changing one of
@@ -94,7 +94,11 @@ export function RatioFields({ held, idPrefix, waterLabel = "Water", note, method
   );
 }
 
-export function RatioCalculator({ onClose, initial }: { onClose: () => void; initial?: { doseG: number | null; waterG: number | null } }) {
+/** What the calculator's switch offers; the other categories brew at one of these. */
+const CALC_FOR: [Method, string][] = [["pourover", "Filter"], ["aeropress", "AeroPress"], ["rapid", "Rapid"], ["espresso", "Espresso"]];
+
+type CalcStart = { doseG: number | null; waterG: number | null; method?: Method | null };
+export function RatioCalculator({ onClose, initial }: { onClose: () => void; initial?: CalcStart }) {
   return (
     <FullScreen title="Ratio calculator" onClose={onClose}>
       <RatioCalculatorBody initial={initial} />
@@ -107,13 +111,18 @@ export function RatioCalculatorPage() {
   return <RatioCalculatorBody />;
 }
 
-function RatioCalculatorBody({ initial }: { initial?: { doseG: number | null; waterG: number | null } }) {
+function RatioCalculatorBody({ initial }: { initial?: CalcStart }) {
   const { settings } = useData();
+  const [last, setLast] = usePref<Method>("ratio.for", "pourover");
+  const [method, setMethod] = useState<Method>(() => initial?.method ? CALC_FOR.find(([m]) => m === initial.method)?.[0] ?? "pourover" : CALC_FOR.find(([m]) => m === last)?.[0] ?? "pourover");
   const held = useHeldRatio(initial ? initial.doseG : 20, initial ? initial.waterG : 320, settings.defaultRatio);
   return (
       <div className="stack grouped ratio-calculator">
+        <div className="seg big" role="group" aria-label="Ratios for" data-testid="ratio-for">
+          {CALC_FOR.map(([m, label]) => <button key={m} type="button" className={method === m ? "on" : ""} aria-pressed={method === m} onClick={() => { setMethod(m); if (!initial) setLast(m); }}>{label}</button>)}
+        </div>
         <div className="group">
-          <RatioFields held={held} idPrefix="rc" />
+          <RatioFields held={held} idPrefix="rc" method={method} waterLabel={method === "espresso" ? "Yield" : "Water"} />
         </div>
       </div>
   );

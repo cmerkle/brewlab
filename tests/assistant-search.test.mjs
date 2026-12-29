@@ -98,13 +98,16 @@ test("looked-up gear prices keep only with a page the search found, and say they
   const draft = (o) => ({ editId: null, name: null, type: null, brand: null, details: null, units: null, burrs: null, defaultMethod: null, ...o });
   searched = ["https://shop.example/kettle"];
   Object.assign(reply, { bags: [], sources: [{ title: "Kettle", url: "https://shop.example/kettle" }], gear: [draft({ editId: kettle.id, price: 165, priceCurrency: "USD", priceSource: "https://shop.example/kettle" }),
-    draft({ editId: scale.id, price: 80, priceCurrency: "USD", priceSource: "https://shop.example/remembered" }), draft({ name: "Example Tamper", type: "other", kind: "Tamper", price: 40 })] });
-  const { gear } = (await call("POST", "/api/assistant", { messages: [{ role: "user", text: "Look up prices for all my gear" }] })).body;
+    draft({ editId: scale.id, price: 80, priceCurrency: "USD", priceSource: "https://shop.example/remembered" }), draft({ name: "Example Tamper", type: "other", kind: "Tamper", price: 40 }),
+    draft({ name: "Example Grinder Brush", type: "other", kind: "Brush", price: 12 })] });
+  const { gear } = (await call("POST", "/api/assistant", { messages: [{ role: "user", text: "Look up prices for all my gear, and add my tamper: I paid $40.00" }] })).body;
   assert.match(request.input, /search for each piece/);
   assert.equal(gear[0].price, 165);
   assert.match(gear[0].warnings.join(" "), /Price found at shop\.example: change it if you paid something else/);
   assert.equal(gear[1].price, null);
   assert.match(gear[1].warnings.join(" "), /wasn't from a page the search found/);
   assert.deepEqual([gear[2].price, gear[2].kind, gear[2].warnings], [40, "Tamper", []], "a price the person stated needs no page");
+  assert.equal(gear[3].price, null, "a price from nowhere isn't kept");
+  assert.match(gear[3].warnings.join(" "), /didn't come from you or a page/);
   Object.assign(reply, was);
 });

@@ -1194,7 +1194,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
       }} />}
     {aidenSheet && aidenRecipe && <AidenSendSheet recipe={aidenRecipe} auto onClose={() => setAidenSheet(null)} onSent={toAiden}
       run={program && { profile: aidenSheet === "again" && aidenRun ? aidenRun.profile : program, usual: aidenUsual!, basket: aidenBasket }} />}
-    {calc && <RatioCalculator onClose={() => setCalc(false)} initial={{ doseG: dose, waterG: water }} />}
+    {calc && <RatioCalculator onClose={() => setCalc(false)} initial={{ doseG: dose, waterG: water, method: planMethod }} />}
     </>
   );
 }

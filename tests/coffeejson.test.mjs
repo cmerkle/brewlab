@@ -230,6 +230,9 @@ test("API: a recipe opens as a draft with your gear; your grinder's setting is r
     const k6Out = (await call("GET", `/api/recipes/${k6Recipe.id}/coffeejson`)).body.document.recipes[0];
     assert.deepEqual(k6Out.grind, { grinder: { id: "custom", label: "Test K6" }, setting: "90 clicks" });
     assert.equal(k6Out.author, undefined);
+    // Gear no longer used is still what the recipe was made for.
+    db.prepare("UPDATE gear_items SET retiredDate='2026-01-01' WHERE id=?").run(k6.id);
+    assert.deepEqual((await call("GET", `/api/recipes/${k6Recipe.id}/coffeejson`)).body.document.recipes[0].grind, k6Out.grind);
     assert.equal((await call("GET", "/api/recipes/999999/coffeejson")).status, 404);
   } finally { server.close(); db.close(); }
 });

@@ -27,6 +27,7 @@ try {
   const quick = async () => (await p.getByRole("group", { name: "Ratio quick toggles" }).last().getByRole("button").allInnerTexts()).join(" ");
   check(await quick() === "1:1.5 1:2 1:2.5 1:3", `an espresso recipe has espresso ratios (${await quick()})`);
   await p.getByRole("button", { name: "1:2.5", exact: true }).click();
+  await p.waitForFunction(() => document.querySelector("#re-water")?.value === "45", null, { timeout: 3000 }).catch(() => {});
   check(await p.locator("#re-water").inputValue() === "45", "1:2.5 keeps the 18 g and makes 45 g");
   await p.getByRole("button", { name: "1:2", exact: true }).click();
   check(await p.locator("#re-milk").count() === 0, "no milk fields before a milk drink is picked");

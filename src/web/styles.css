@@ -1084,7 +1084,12 @@ div.group > .field > .elev-range > input { padding-inline: 8px; text-align: righ
 div.group > .field > .elev-range > .unit-box input { padding-left: 6px; }
 .elev-range { gap: 4px; }
 /* On the narrowest phones the low–high pair goes under its label, full width. */
-@media (max-width: 359px) { div.group > .field:has(> .elev-range) { flex-wrap: wrap; } div.group > .field > .elev-range { flex-basis: 100%; margin-left: 0; } }
+/* A date (and an elevation's two boxes) is cut short beside its label there, or beside another date: it goes under the label, and one date under the other. */
+@media (max-width: 359px) {
+  div.group > .field:has(> :is(.date-clear, .elev-range)) { flex-wrap: wrap; }
+  div.group > .field > div:is(.date-clear, .elev-range) { flex: 0 0 calc(100% + 32px - 2 * var(--box-inset)); margin-left: calc(var(--box-inset) - 16px); }
+  .filter-dates { grid-template-columns: 1fr; }
+}
 div.group > .field > .list-entry > input { text-align: right; }
 div.group > .field > .with-suffix input { text-align: right; }
 div.group > .field > .label-row { justify-content: flex-start; gap: 10px; }
@@ -1193,6 +1198,8 @@ div.group > .hint, div.group > .note { padding-top: 8px; padding-bottom: 10px; f
 .photo-card > .photo-box.loading { min-height: 240px; background: var(--fill); border-radius: var(--radius); }
 .photo-card .bag-photo { display: block; width: 100%; max-width: none; height: auto; max-height: min(440px, 60vh); object-position: center; border-radius: var(--radius); }
 .fs-body > .ratio-calculator { width: 100%; max-width: 540px; }
+.ratio-calculator > .seg { display: flex; }
+.ratio-calculator > .seg.seg > button { flex: 1 1 auto; padding-inline: 6px; }
 .grouped > .panel { background: var(--surface); border-radius: var(--card-radius); padding: 12px 16px; }
 .grouped > details:where(:not(.fold-group)) { padding: 0 4px; }
 /* A folded group: its name is the card's first row, and its fields the rest of the same card. */
@@ -2012,6 +2019,12 @@ ul.rows > li > :last-child { min-width: 0; text-align: right; white-space: norma
 .fold-card:not(.open) .fold-toggle::after { content: ""; position: absolute; inset: 0; border-radius: var(--card-radius); }
 .fold-card.open .fold-toggle::after { content: ""; position: absolute; inset: 0 0 auto; height: 68px; border-radius: var(--card-radius); }
 .fold-card .fold-toggle:focus-visible { outline: none; }
+/* On the narrowest screens a photo leaves too little for the name: Edit and ⋯ go under it. */
+@media (max-width: 359px) {
+  .card.fold-card:has(.gear-thumb) > header { flex-wrap: wrap; row-gap: 4px; }
+  .fold-card:has(.gear-thumb) > header > .fold-title { flex: 1 1 calc(100% - 60px); }
+  .fold-card:has(.gear-thumb) > header > .fold-title + button { margin-left: auto; }
+}
 .fold-card .fold-toggle:focus-visible::after { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 .fold-card :is(button:not(.fold-toggle), .menu) { position: relative; z-index: 1; }
 .fold-card .menu.open { z-index: 50; }

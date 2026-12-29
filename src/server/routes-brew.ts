@@ -37,7 +37,7 @@ import { BREW_PHOTO_PATH, GEAR_PHOTO_PATH, MAX_BREW_PHOTOS } from "../shared/bre
 import { visibleRow, visibleRows, sharingOf, recipeScope } from "./sharing.js";
 import { getSettings } from "./settings.js";
 import { accessoryKind } from "../shared/gear.js";
-import { fmtMoney, priceFromWords, currencyCode, type PriceFrom } from "../shared/money.js";
+import { fmtMoney, priceFromWords, currencyCode, saysAmount, type PriceFrom } from "../shared/money.js";
 import { settlePrice, convertPrice, currentRates } from "./rates.js";
 import { aidenWaterText, basketAt, fitAidenWater } from "../shared/aidenwater.js";
 import { notifyAfterBrew } from "./notify.js";
@@ -1604,7 +1604,7 @@ export function brewRouter(db: DB) {
           else if (from !== home) { priceNotes.set(d, `The price is ${from ? fmtMoney(d.price, from, { named: true }) : `${d.price} ${d.priceCurrency}`} and there's no exchange rate to turn it into ${home}, so it was left empty. Enter what you paid.`); d.price = null; }
           d.priceCurrency = null;
         }
-        const warnings = checkAssistantDrafts(out, uid, gearRows, { known, grounded: !!found.sources });
+        const warnings = checkAssistantDrafts(out, uid, gearRows, { known, grounded: !!found.sources, said: input.data.messages.flatMap((m) => m.role === "user" ? [m.text] : []).join("\n") });
         for (const d of [...out.bags, ...out.gear]) { const note = priceNotes.get(d); if (note) (d as any).warnings = [...((d as any).warnings ?? []), note]; }
         // An empty answer would leave an empty turn the next request refuses (messages need text).
         if (!out.answer.trim()) out.answer = out.bags.length + out.brews.length + out.recipes.length + out.gear.length + out.waters.length + out.filters.length + out.actions.length ? "Here's a draft for you to review." : "I don't have an answer for that.";
@@ -1623,7 +1623,7 @@ export function brewRouter(db: DB) {
    * Drafts and actions that can't be used are fixed or left out, and the reply says so: ids the person
    * can't see or change, grinds off the dial or for a method the grinder can't do, dates in the future.
    */
-  function checkAssistantDrafts(out: AssistantOutT, uid: number, gearRows: any[], pages: { known: Set<string>; grounded: boolean } = { known: new Set(), grounded: false }): string[] {
+  function checkAssistantDrafts(out: AssistantOutT, uid: number, gearRows: any[], pages: { known: Set<string>; grounded: boolean; said?: string } = { known: new Set(), grounded: false }): string[] {
     // A note about a draft goes on that draft (its editor shows it); one about something left out goes on the reply.
     const warnings: string[] = [];
     let mine: string[] | null = null;
@@ -1752,11 +1752,14 @@ export function brewRouter(db: DB) {
       const link = httpUrl(d.url), page = normUrl(link);
       if (d.url && !(page && (pages.known.has(page) || page === normUrl(was?.url)))) { d.url = null; warn("The link wasn't a page the search found, so it was left empty."); }
       else d.url = link;
-      // A looked-up price keeps only with a page the search found, and says it isn't what was paid.
+      // A price is one the person wrote, or one from a page the search found (which says it isn't what was paid).
       const from = d.priceSource ? httpUrl(d.priceSource) : null, shop = normUrl(from);
       if (d.price != null && d.priceSource) {
         if (pages.grounded || (shop && pages.known.has(shop))) warn(`Price found ${from ? `at ${new URL(from).hostname.replace(/^www\./, "")}` : "online"}: change it if you paid something else.`);
         else { d.price = null; warn("The price wasn't from a page the search found, so it was left empty."); }
+      } else if (d.price != null && d.price !== was?.price && !saysAmount(pages.said ?? "", d.price)) {
+        // No page: it has to be an amount the person wrote.
+        d.price = null; warn("The price didn't come from you or a page, so it was left empty.");
       }
       return true;
     });

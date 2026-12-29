@@ -343,11 +343,14 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
       run: (a) => {
         const brews = allBrews(), all = bags(), byId = new Map(all.map((b: any) => [b.id, b]));
         const uses = db.prepare("SELECT inventoryId, grams, usedAt FROM coffee_uses WHERE userId=?").all(uid) as InsightUse[];
+        const gearSpend = gearSpendEvents(gearRows as any[]).events;
         const first = [...brews.map((b) => brewDate(b.brewedAt)), ...uses.map((u) => new Date(u.usedAt))]
           .reduce<Date | null>((min, date) => min == null || date < min ? date : min, null);
         // from (+ to, else through today); to alone: the period ending that day; neither: the period ending today.
         const r = a.from ? { from: new Date(`${a.from}T00:00:00`), to: a.to ? nextLocalMidnight(a.to) : periodRange("7d", new Date()).to }
           : periodRange(a.period, a.to ? new Date(`${a.to}T12:00:00`) : new Date(), first);
+        // All time starts at the first brew, but gear is often older than that (as in Insights).
+        const gearFrom = !a.from && a.period === "all" ? gearSpend.reduce((min, e) => (e.date < min ? e.date : min), r.from) : r.from;
         const made = brewsMade(brews, uid), drank = cupsDrank(brews, uid);
         const drankSet = new Set(drank);
         const by = a.groupBy;
@@ -371,7 +374,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
         const rated = inRange(drank, r).filter((b) => b.rating != null).map((b) => ({ bag: brewBag(b, byId as any), key: keyOf(b) as string | null, filters: filterNames(b.filters), rating: b.rating as number }));
         const ratedItems: any[] = by === "filter" ? perFilter(rated) : gearGroup || by === "coffee" ? rated.map((x) => ({ ...x, value: x.key })) : byValue(rated, by);
         const day = (d: Date) => localDayOf(d.toISOString());
-        return { label: "brew stats", result: { from: day(r.from), toExclusive: day(r.to), totals: { ...kpis(made, all as any, r, uses, drank), gearSpent: spentIn(gearSpendEvents(gearRows as any[]).events, r) },
+        return { label: "brew stats", result: { from: day(r.from), toExclusive: day(r.to), totals: { ...kpis(made, all as any, r, uses, drank), gearSpent: spentIn(gearSpend, { ...r, from: gearFrom }) },
           groupedBy: by, groups: rankBy(items, (x) => x.value, (x) => x.rating, 15, (x) => x.grams, (x) => x.count, (x) => x.src)
             .rows.map(({ label, count, value, avgRating, rated, other }) => ({ label, count, grams: Math.round(value * 10) / 10, avgRating, rated, other })),
           bestRated: bestRated(ratedItems, (x) => x.value, (x) => x.rating, 2, 5).map((x) => ({ label: x.label, avgRating: x.avgRating, rated: x.rated })) } };

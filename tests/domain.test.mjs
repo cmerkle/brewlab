@@ -145,6 +145,13 @@ test("a typed setting goes to the nearest one the grinder has; − and + move on
   assert.deepEqual([stepDial(o, 11, 1), stepDial(o, 1, -1), stepDial(o, null, 1)], [null, null, null], "the ends, and an empty field");
   assert.deepEqual([snapDial(kul, 72.4), stepDial(kul, 72, 1), stepDial(kul, 0, -1)], [72, 73, null]);
   assert.deepEqual([snapDial(zp6, 5.04), stepDial(zp6, 5.2, 1)], [5, 5.3]);
+  // Steps count from the min: what the editor counts is what can be set.
+  const odd = { id: "odd", name: "Odd", units: "", grindRanges: { step: 2, min: 1, max: 9, methods: { pourover: { low: 3, high: 7 } } } }, seen = [snapDial(odd, 0)];
+  while (stepDial(odd, seen.at(-1), 1) != null) seen.push(stepDial(odd, seen.at(-1), 1));
+  assert.deepEqual([seen, settingCount(odd.grindRanges), stepDial(odd, 1, -1)], [[1, 3, 5, 7, 9], 5, null]);
+  assert.deepEqual([snapDial(odd, 6.2), valueToDial(odd, 4.4), convertSetting(5, odd, odd, "pourover").value, fmtGrindMove(2, odd)], [7, 5, 5, "2 coarser"]);
+  const half = { id: "h", name: "H", units: "", grindRanges: { step: 1, min: 0.5, max: 10, methods: {} } };
+  assert.deepEqual([snapDial(half, 3.2), fmtGrind(3.5, half), stepDial(half, 9.5, 1), settingCount(half.grindRanges)], [3.5, "3.5", null, 10]);
   // Stepless: typed settings are kept (inside the dial), and shown as typed.
   const free = { id: "f", name: "F", units: "", grindRanges: { step: 1, stepless: true, min: 0, max: 90, methods: {} } };
   // Numbers that can't be right (step = the number of clicks, min = max): anything typed is kept.

@@ -18,10 +18,14 @@
 - On iPhone, removing a care reminder or a filter no longer opens the picker next to it.
 - Forms are easier to follow: a unit sits inside its box, a × in the corner of a step, additive, blend component or care reminder takes it off, *+ Add …* reads the same everywhere,
   and settings you rarely need fold away. Edit bag starts with the photo, and a grinder's scale settings are next to its units.
-- The quick ratios suit the brew: 1:1.5, 1:2, 1:2.5 and 1:3 for espresso, 1:13 to 1:17 for the rest. The ratio calculator still has both.
+- The quick ratios suit the brew: espresso, AeroPress, Rapid Brewer, moka pot, Turkish and cold brew each have their own, from a 1:3.6 soup shot to a 1:16 AeroPress; the rest have 1:13 to 1:17.
+  The ratio calculator has a switch for filter, AeroPress, Rapid Brewer and espresso.
 - Bitterness is said as none, a little, moderate, fairly bitter or very bitter.
 - The flavor profile on a brew's page fits the "Extraction balance" beside it, Water cards have their ⋯ at the top like other cards, and every dialog has the page's background.
-- The gear editor shows how many settings a grinder's step, min and max make, and refuses fewer than five.
+- The gear editor shows how many settings a grinder's step, min and max make, and refuses fewer than five. Steps count from the min: a dial from 1 to 9 by 2
+  is set at 1, 3, 5, 7 and 9.
+- On the narrowest screens dates are no longer cut short, and a photo leaves room for the gear's name.
+- Scrolling the page closes an open ⋯ menu. Changing the currency also asks when only your gear has prices.
 
 ## 0.26.2
 
