@@ -86,6 +86,7 @@ try {
 
   // Insights: spending on gear, and what the gear in use cost.
   await page.goto("/#/brew/insights/overview"); await page.getByRole("button", { name: "All time" }).or(page.getByRole("button", { name: "All", exact: true })).first().click();
+  await page.getByTestId("kpi-gear-cost").getByText("$165", { exact: false }).first().waitFor();
   const spend = page.getByTestId("chart-cum-spend"); await spend.scrollIntoViewIfNeeded();
   await page.getByTestId("spend-of").selectOption("gear"); await spend.getByText("$465", { exact: false }).first().waitFor();
   ok(true, "spending on gear counts what's retired, from before the first brew too");

@@ -234,10 +234,11 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
   const ratios = useMemo(() => ratioCounts(d.madeInP), [d]);
   const used = useMemo(() => gramsEvents(d.drankInP, d.taps), [d]);
   const spend = useMemo(() => spendEvents(bags), [bags]);
-  // Spending on coffee, gear or both: offered once some gear has a price and a date.
+  // Spending on coffee, gear or both: offered once some gear has a price (one without a date says so).
   const gearSpend = useMemo(() => gearSpendEvents(gear), [gear]);
   const [spendPick, setSpendOf] = usePref<"coffee" | "gear" | "both">("insights.spend", "coffee");
-  const spendOf = gearSpend.events.length ? spendPick : "coffee";
+  const gearPriced = gear.some((g) => g.price != null);
+  const spendOf = gearPriced ? spendPick : "coffee";
   const spent = useMemo((): InsightEvent<Bought>[] => [
     ...(spendOf === "gear" ? [] : spend.events.map((e) => ({ ...e, item: { bag: e.item } }))),
     ...(spendOf === "coffee" ? [] : gearSpend.events.map((e) => ({ ...e, item: { gear: e.item } }))),
@@ -417,6 +418,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
         { key: "bag", label: "Bags finished", value: String(d.k.bagsFinished) },
         { key: "cost", label: stashSpend, value: d.k.spent != null ? money(d.k.spent) : "—" },
         { key: "cost", label: who === "household" ? "Cost per brew" : "Cost per cup", value: d.cost.avg != null ? cents(d.cost.avg) : "—", testId: "kpi-cup-cost", sub: delta(d.cost.avg, d.costPrev?.avg ?? null, p, cents, 0.01) },
+        ...(cost.total > 0 ? [{ key: "cost" as const, label: "Gear cost", value: money(cost.total), testId: "kpi-gear-cost" }] : []),
         { key: "time", label: "Brewing streak", value: String(brewStreak), unit: brewStreak === 1 ? "day" : "days" },
       ]} />
       </div>
@@ -444,11 +446,12 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
         </EventChart>
 
         <EventChart testId="chart-cum-spend" title={spendOf === "gear" ? "Spent on gear" : spendOf === "both" ? "Spent on coffee and gear" : sharedStash ? "Household spend on bags" : "Spent on bags"} events={spent}
-          pick={gearSpend.events.length > 0 && <select className="pill-select" aria-label="Spending on" data-testid="spend-of" value={spendOf} onChange={(e) => setSpendOf(e.target.value as typeof spendOf)}>
+          pick={gearPriced && <select className="pill-select" aria-label="Spending on" data-testid="spend-of" value={spendOf} onChange={(e) => setSpendOf(e.target.value as typeof spendOf)}>
             <option value="coffee">Coffee</option><option value="gear">Gear</option><option value="both">Both</option></select>}
           range={spendRange} unit={unit} format={money} sub={me.signin && spendOf === "coffee" ? `Purchases in ${stashSubject}` : "By purchase date"}
           onDay={(title, value, items) => openDrill(title, value, { bags: items.flatMap((x) => x.bag ? [x.bag] : []), gear: items.flatMap((x) => x.gear ? [x.gear] : []) })}>
-          {spendSkipped && <p className="muted small insight-foot">Not included: {spendSkipped} without a price or date.</p>}
+          {spendOf !== "coffee" && !gearSpend.events.length ? <p className="muted small insight-foot" data-testid="spend-undated">Add a date acquired to your gear to see it here.</p>
+            : spendSkipped && <p className="muted small insight-foot">Not included: {spendSkipped} without a price or date.</p>}
         </EventChart>
 
         <ChartCard testId="chart-cost" title={who === "me" ? `Cost of your coffee per ${unit}` : `Coffee cost per ${unit}`}

@@ -894,6 +894,9 @@ code.cmd { display: block; margin: 4px 0 6px; max-width: 100%; font-size: var(--
 .insight-section { margin: 8px 0 0; }
 .chart { position: relative; width: 100%; min-width: 0; }
 .chart svg { display: block; overflow: visible; }
+/* Fills its card beside a taller one. The drawing is out of flow, so it follows the card's height and never sets it. */
+.chart.fill { flex: 1 1 auto; max-height: 420px; }
+.chart.fill > svg { position: absolute; inset: 0 auto auto 0; }
 .chart .grid { stroke: var(--line); stroke-width: 1; }
 .chart .column-reference { stroke: var(--text); stroke-width: 1.5; stroke-dasharray: 5 4; }
 .chart .column-reference.under { stroke: var(--surface); stroke-width: 4; stroke-dasharray: none; }

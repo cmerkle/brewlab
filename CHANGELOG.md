@@ -8,9 +8,10 @@
   (a kettle can remind you to descale it) (#12).
 - **Date acquired, price and No longer used** for grinders, brewers and accessories. What you no longer use is folded away in Gear and isn't offered for new recipes and brews;
   the ones that have it keep it. Exports leave these out unless you include personal details.
-- **What your gear cost** in Insights → Setup, by type. Overview's spending chart can show coffee, gear or both.
+- **What your gear cost** in Insights → Setup, by type, with the total on Overview. Overview's spending chart can show coffee, gear or both.
 - The assistant sees all of your gear and can add or change any of it. With web search on, ask it to look up prices for everything you own; *Apply all* saves several changes at once.
 - Text fields are the same height with the same corners everywhere, and in a form every field, picker and switch is the same width too, and a photo in an editor fills its card, with a × in its corner to take it off, and shows as soon as it's added.
+- In Insights, a chart beside a taller card fills its own card instead of leaving a gap under it.
 - The ⋯ and + menus look like iOS's own: rounded, see-through, with lines only between groups. A long one no longer runs behind the tab bar.
 - *Filters it takes* on a brewer is a plain list of shapes, with no grind category beside each.
 - Fields that belong together, such as a picker and your own text for *Custom…*, share one box.
