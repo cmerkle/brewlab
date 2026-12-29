@@ -656,7 +656,7 @@ ul.link-list .link-ico svg { width: 18px; height: 18px; }
 .nudge { position: relative; font-size: var(--fs-small); font-weight: 600; padding: 3px 10px; border-radius: var(--radius-pill); background: var(--fill); } /* relative: keeps its .sr-only text inside the scroller */
 .nudge.ok { background: var(--ok-soft); color: var(--ok); }
 .nudge.warn { background: var(--warn-soft); color: var(--warn); }
-.inline-edit .unit-box { width: 130px; }
+.inline-edit .unit-box { width: 130px; flex: 0 1 130px; min-width: 84px; }
 
 /* ---------- brew dialog extras ---------- */
 .next-step { background: var(--surface-2); color: var(--muted); border: 0; border-radius: var(--radius); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; font-size: var(--fs-secondary); }
@@ -2510,12 +2510,14 @@ div.group > .field:not(:has(> :is(input:not(.switch), select, textarea, .with-su
 input[type="datetime-local"]::-webkit-date-and-time-value { white-space: nowrap; }
 div.group > .field > input[type="datetime-local"] { flex: 1 1 0; width: 0; }
 div.group > .field:has(> input[type="datetime-local"]) > label { flex: none; max-width: none; }
+@media (min-width: 600px) { div.group > .field > input[type="datetime-local"] { flex: 0 0 var(--box-w); width: var(--box-w); } } /* it fits the usual column there */
 div.group input[type="datetime-local"]::-webkit-date-and-time-value { text-align: right; }
 @media (max-width: 389px) {
   div.group > .field:has(> input[type="datetime-local"]) > label { flex: 1 0 100%; min-height: 0; padding-bottom: 4px; line-height: 1.35; }
   div.group > .field > input[type="datetime-local"] { flex: 1 0 calc(100% + 16px); margin-inline: -8px; }
 }
 .storage-period .field + .row { margin-top: 8px; }
+.storage-period .field + .field { margin-top: 6px; }
 /* A unit box under or beside other boxes with their labels on top fills its column and starts at the left, like them; only rows end at the right. */
 .field > .unit-box { width: 100%; }
 :is(.cols, .storage-period, .inline-edit, .sub-card) .with-suffix.unit-box input { text-align: left; }
@@ -2526,7 +2528,8 @@ div.group input[type="datetime-local"]::-webkit-date-and-time-value { text-align
 /* A switch between words in a form is as tall as its boxes, with the same room around it. */
 div.group > .field > .seg { height: var(--field-h); align-items: stretch; }
 div.group > .field:has(> .seg) { padding-block: var(--box-inset); }
-.inline-edit > button { height: var(--field-h); }
+.inline-edit { flex-wrap: wrap; }
+.inline-edit > button { flex: none; white-space: nowrap; height: var(--field-h); }
 @media (max-width: 340px) {
   div.group { --box-w: 50%; } /* "Decaffeination" whole */
   div.group > .field:has(> :is(.date-clear, .elev-range)) > :is(label, .label-info) { min-height: 0; margin-top: -2px; padding-bottom: 4px; line-height: 1.35; }
