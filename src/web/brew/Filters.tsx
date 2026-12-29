@@ -220,7 +220,7 @@ export function FitFields({ id, label, info, values, onChange }: {
 }
 
 /** A new filter from the assistant. `libraryId` + `size`: a library filter, saved from the library with anything edited here. */
-export type AssistantFilterDraft = { libraryId?: string | null; name: string | null; brand: string | null; material: CoffeeFilter["material"] | null; color: CoffeeFilter["color"]; size: string | null; shape: string | null; packSize: number | null; notes: string | null };
+export type AssistantFilterDraft = { photo?: string | null; photoPage?: string | null; libraryId?: string | null; name: string | null; brand: string | null; material: CoffeeFilter["material"] | null; color: CoffeeFilter["color"]; size: string | null; shape: string | null; packSize: number | null; notes: string | null };
 export function FilterEditor({ item, onClose, onSaved, draft, resume, onEdit, warnings, aiEdit, changes, onDiscard, savedId }: { item: CoffeeFilter | null; onClose: () => void; onSaved?: (f: CoffeeFilter) => void; draft?: AssistantFilterDraft } & DraftProps) {
   const { setFilters, reload, toast, act } = useData();
   const used = useUsedValues();
@@ -228,7 +228,7 @@ export function FilterEditor({ item, onClose, onSaved, draft, resume, onEdit, wa
   const [shownLeft] = useState(item?.left == null ? null : Math.max(0, item.left));
   const [f, setF] = useState({
     name: item?.name ?? draft?.name ?? "", brand: item?.brand ?? draft?.brand ?? "", material: item?.material ?? draft?.material ?? "paper", color: item?.color ?? draft?.color ?? null, size: item?.size ?? draft?.size ?? "",
-    shape: item?.fits[0] ?? draft?.shape ?? "", packSize: item?.packSize ?? draft?.packSize ?? null, notes: item?.notes ?? draft?.notes ?? "", source: item?.source ?? "", photo: item?.photo ?? null as string | null,
+    shape: item?.fits[0] ?? draft?.shape ?? "", packSize: item?.packSize ?? draft?.packSize ?? null, notes: item?.notes ?? draft?.notes ?? "", source: item?.source ?? "", photo: item?.photo ?? draft?.photo ?? null as string | null,
     counting: shownLeft != null, count: shownLeft,
     ...((resume?.f ?? {}) as {}),
   });

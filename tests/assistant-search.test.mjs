@@ -111,3 +111,20 @@ test("looked-up gear prices keep only with a page the search found, and say they
   assert.match(gear[3].warnings.join(" "), /didn't come from you or a page/);
   Object.assign(reply, was);
 });
+
+test("a draft's photo page is kept only when it's a page the search found, the person gave, or the item's own link", async () => {
+  const kept = reply.bags;
+  searched = ["https://roaster.example/lot"];
+  const own = (await call("POST", "/api/gear", { name: "Example Kettle", type: "other", url: "https://maker.example/kettle" })).body;
+  reply.bags = [{ ...kept[0], photoPage: "https://roaster.example/lot" }];
+  const g = (editId, photoPage) => ({ editId, name: null, type: null, kind: null, url: null, acquiredDate: null, price: null, priceSource: null, retiredDate: null, brand: null, details: null, units: null, burrs: null, variants: null, defaultMethod: null, automatic: null, blade: null, photoPage });
+  reply.gear = [g(own.id, "https://maker.example/kettle"), g(own.id, "https://elsewhere.example/made-up")];
+  try {
+    const r = await call("POST", "/api/assistant", message);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.bags[0].photoPage, "https://roaster.example/lot");
+    assert.equal(r.body.gear[0].photoPage, "https://maker.example/kettle", "the item's own link");
+    assert.equal(r.body.gear[1].photoPage, null, "a page from nowhere");
+    assert.match(r.body.gear[1].warnings.join(" "), /page for its photo/);
+  } finally { reply.bags = kept; reply.gear = []; await call("DELETE", `/api/gear/${own.id}`); }
+});

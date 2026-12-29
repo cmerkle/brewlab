@@ -115,7 +115,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
   };
   /** Rated brews of these bags, for their freshness windows (one query). */
   const ratedOf = (ids: number[]) => ids.length ? brewLog(db, uid, ` AND b.rating IS NOT NULL AND b.inventoryId IN (${ids.map(() => "?").join(",")})`, ids) : [];
-  const bagBrief = (b: any, rated: any[] = []) => ({ id: b.id, name: b.name, roaster: b.roaster, roastLevel: b.roastLevel, origin: b.origin, processMethod: b.processMethod, decaffeination: b.decaffeination ?? undefined, variety: b.variety, producer: b.producer, elevation: fmtElevation(b, settings.elevationUnit ?? "m"), species: b.species, components: b.components ?? undefined, tastingNotes: b.tastingNotes, ...(b.preGround ? { preGround: true, grindSize: b.grindSize ?? null } : {}),
+  const bagBrief = (b: any, rated: any[] = []) => ({ id: b.id, name: b.name, ...(b.photo ? { hasPhoto: true } : {}), roaster: b.roaster, roastLevel: b.roastLevel, origin: b.origin, processMethod: b.processMethod, decaffeination: b.decaffeination ?? undefined, variety: b.variety, producer: b.producer, elevation: fmtElevation(b, settings.elevationUnit ?? "m"), species: b.species, components: b.components ?? undefined, tastingNotes: b.tastingNotes, ...(b.preGround ? { preGround: true, grindSize: b.grindSize ?? null } : {}),
     status: b.status, roastDate: b.roastDate, openedDate: b.openedDate, amountG: b.amountG, remainingG: b.remainingG, rating: b.rating, ...freshness(b, rated) });
   const bags = once(() => visibleRows(db, uid, "stash", { order: STASH_ORDER }).map((r: any) => inventoryRow(db, r, uid)));
   const allBrews = once(() => brewLog(db, uid));
@@ -125,7 +125,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
   /** The person's own brews with a method each (theirs, else their brewer's), as Brew setup compares them. */
   const ownBrews = once(() => allBrews().filter((b: any) => b.userId === uid).map((b: any) => ({ ...b, method: b.method ?? gearRows.find((g: any) => g.id === b.brewerId)?.defaultMethod ?? null })) as any[]);
   const shapeLabel = (id: string) => loadFilterCatalog().shapes.find((s) => s.id === id)?.label ?? id;
-  const filterBrief = (f: any) => ({ id: f.id, name: f.name, brand: f.brand, material: f.material, color: f.color, size: f.size, shape: f.fits[0] ? shapeLabel(f.fits[0]) : null,
+  const filterBrief = (f: any) => ({ id: f.id, name: f.name, ...(f.photo ? { hasPhoto: true } : {}), brand: f.brand, material: f.material, color: f.color, size: f.size, shape: f.fits[0] ? shapeLabel(f.fits[0]) : null,
     fitsBrewers: gearRows.filter((g: any) => g.type === "brewer" && filterFitsBrewer(f.fits, g) === true).map((g: any) => g.name), ...(countable(f) && f.left != null ? { left: f.left, ...(f.left <= settings.filterLow ? { runningLow: true } : {}) } : {}) });
   /** What a brew or recipe says about its filter: left out when it isn't recorded. */
   const usedFilters = (x: any) => (x.filters == null ? {} : { filter: filtersWords(x.filters) });
@@ -158,7 +158,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
     estimatedCaffeineFullBrewMg: Math.round(b.caffeineMg),
   };
   const bladeFields = (x: any) => ({ ...(x.grindSize ? { grindSize: x.grindSize } : {}), ...(x.grindTimeSec != null ? { grindTimeSec: x.grindTimeSec } : {}) });
-  const gearBrief = (g: any) => ({ id: g.id, name: g.name, brand: g.brand, type: g.type, units: g.units, defaultMethod: g.defaultMethod, ...(g.variants?.length ? { variants: g.variants } : {}), ...(g.type === "other" ? { accessory: g.kind ?? true } : {}), ...(g.acquiredDate ? { acquiredOn: g.acquiredDate } : {}), ...(g.price != null ? { pricePaid: g.price } : {}), ...(g.retiredDate ? { noLongerUsedSince: g.retiredDate } : {}),
+  const gearBrief = (g: any) => ({ id: g.id, name: g.name, ...(g.photo ? { hasPhoto: true } : {}), brand: g.brand, type: g.type, units: g.units, defaultMethod: g.defaultMethod, ...(g.variants?.length ? { variants: g.variants } : {}), ...(g.type === "other" ? { accessory: g.kind ?? true } : {}), ...(g.acquiredDate ? { acquiredOn: g.acquiredDate } : {}), ...(g.price != null ? { pricePaid: g.price } : {}), ...(g.retiredDate ? { noLongerUsedSince: g.retiredDate } : {}),
     ...(g.type === "brewer" && g.profiles === AIDEN_PROFILES ? { takesAidenProfiles: true } : g.type === "brewer" && g.automatic ? { brewsByItself: true } : {}),
     ...(g.type === "brewer" && g.filterFits?.length ? { takesFilters: g.filterFits.map((x: any) => shapeLabel(x.fit)) } : {}),
     ...(isBlade(g) ? { bladeGrinder: true } : g.type === "grinder" ? { dial: { min: g.grindRanges?.min ?? null, max: g.grindRanges?.max ?? null },

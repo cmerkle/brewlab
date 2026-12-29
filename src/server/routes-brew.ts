@@ -33,6 +33,7 @@ import { canGrind, dialToValue, rangeFor, safeRecommendedDial, snapDial } from "
 import { scaleSteps, validateBrewPlan } from "../shared/brew.js";
 import { publicResearchUrl } from "./imports.js";
 import { imageKind, uidOf } from "./auth.js";
+import { PagePhotoError, pagePhoto, pagePhotos } from "./page-photos.js";
 import { BREW_PHOTO_PATH, GEAR_PHOTO_PATH, MAX_BREW_PHOTOS } from "../shared/brew-photos.js";
 import { visibleRow, visibleRows, sharingOf, recipeScope } from "./sharing.js";
 import { getSettings } from "./settings.js";
@@ -1542,6 +1543,7 @@ export function brewRouter(db: DB) {
         web
           ? "You can search the web. Search only for what the records don't cover and the person wants, such as a coffee's details on its roaster's or seller's page, or a piece of gear's specifications; never search for the household's own data. State facts about a coffee or gear only from a page you found (never from memory), prefer the roaster's or manufacturer's own page, and list every page you used in sources (title and https URL). For a coffee draft from a search, set url to the product page and fill price with priceCurrency (the currency the page states) and amountG (grams) from it when the page shows them. Do not put links or citations in the answer text: sources lists them. Grinder ranges are still never filled in from search. When search finds nothing reliable, say so and leave the fields empty."
           : "You cannot look anything up online: say so when the records don't cover something, and leave sources empty. For coffee details, the Add a bag form can look a coffee up online when the AI provider supports search.",
+        `Photos for gear, bags and filters: when the person asks for them (one, or all that have none: hasPhoto says which have one), give a draft with editId and photoPage, the https product page for that exact model or coffee${web ? ": its url when the record has one, a page the person gave, or one your search found, the maker's or roaster's own first" : ": its url when the record has one, or a page the person gave (you can't search for one)"}. Brewlab opens the page itself and shows its photos for the person to choose from, so give the page, never an image address, and don't say what the photo looks like. Also set photoPage on a new gear, bag or filter draft when you ${web ? "found or were given" : "were given"} its product page. Say which ones you have no page for.`,
         `Write the answer as plain text: short paragraphs, and lists as lines starting with "- ". No Markdown emphasis, headings, tables or links. In the answer text, give temperatures in ${units.temperature} and water in ${units.water}. Today is ${todayLocal()}.`,
         `Drafts: brews (brew logs), recipes, gear, bags (coffee), waters (water recipes) and filters (coffee filters, which aren't gear drafts). Only propose drafts when the person asks to add or change something; several are fine when they ask for several (for example two brews); there's no limit on how many: asked for ten recipes, give all ten. To change something that already exists, set editId to its id and fill only the fields to change, leaving the rest null or empty: a brew only when it's in the person's own log (editable), a recipe only when it's their own (not one with an owner), gear, bags, waters and filters they can see. For a quick change to a bag use actions instead of a draft: use_coffee with grams for coffee used without logging a brew, set_remaining with grams for how much is left (back to full = the bag size), finish_bag when a bag is empty, open_bag / unopen_bag (opened by mistake), unfinish_bag (a finished bag back to the Stash), freeze_bag / thaw_bag (now); the person confirms each with a tap. A change to an existing item is a draft with editId; the person reviews it or applies it with a tap, so never say it is done. When you prepare a new draft, fill every field you can from the conversation and the records: link the bag, brewer, grinder and recipe by id (a coffee that isn't in the Stash goes by name in coffee, inventoryId null) and copy what they imply (the bag's name; a recipe's dose, water, temperature, grind and steps; a grinder's units; a known bag's roaster, origin, process, roast level and tasting notes), and carry over everything the person said (rating, taste, notes, price, link, amounts). Leave a field null or empty only when nothing supports a value: do not invent missing values, ask for clarification when names are ambiguous, and use only ids you were given or looked up. Do not invent grinder ranges or specifications. A brewer draft needs defaultMethod, the grind category it brews with (one of: ${METHODS.join(", ")}). Dates are YYYY-MM-DD and never in the future; a bag bought today has purchaseDate today. For coffee words use Brewlab's own when one fits: roast levels ${vocab.roastLevels.map((l) => l.label).join(", ")}; processes ${vocab.processes.join(", ")} (decaffeination is its own field, not a process: ${Object.keys(DECAFFEINATION_METHODS).join(", ")}; keep the original process, e.g. Washed with swiss-water); species ${vocab.species.join(", ")} (a blend is a bag with components, each with its own origin, process, species and share); origins ${vocab.origins.join(", ")} (a blend may list its origins in its notes). An espresso or moka brew or recipe may say what it was made into: drinks ${(brewVocab.drinks ?? []).map((d) => d.label).join(", ")}; milks ${(brewVocab.milkTypes ?? []).map((m) => m.label).join(", ")}; milk in grams; never for other methods. A grind setting must be on the grinder's own dial (within dial min/max) and for a method it can grind; use methodRanges when present, otherwise leave grindSetting null. To move a setting between grinders use convert_grind.`,
         `Brews have scales (where the cup landed between two words, stops 1 to 5, 3 = the middle): ${loadBrewVocab().vocab.sliders.filter((s) => !s.retired).map((s) => `${s.id} = ${s.label} (1 ${s.low}${s.middle ? `, 3 ${s.middle}` : ""}, 5 ${s.high}${s.kind === "dialIn" ? `; aim ${s.target === "high" ? "5" : "3"}` : ""})`).join("; ")}. Lookups show a brew's answers in words. In a brew draft, put what the person says about how the cup brewed or tasted on these scales (for example "a bit sour" = extraction 2, "way too strong" = strength 5) and keep other taste words as tasteTags. For a coffee's dialing in (what to brew next, its best cup, how each setting went against the rating or a scale (outcome: e.g. what made cups sour = extraction), the latest cup against the previous and the best, what changed cup to cup, where recent cups landed) call dial_in; it weighs the cups like the coffee page (Same setup = the latest cup's brewer and grinder, when 4+). For a bag's use (coffee used, cups left, cost per cup, usual recipe) call get_bag.`,
@@ -1604,7 +1606,7 @@ export function brewRouter(db: DB) {
           else if (from !== home) { priceNotes.set(d, `The price is ${from ? fmtMoney(d.price, from, { named: true }) : `${d.price} ${d.priceCurrency}`} and there's no exchange rate to turn it into ${home}, so it was left empty. Enter what you paid.`); d.price = null; }
           d.priceCurrency = null;
         }
-        const warnings = checkAssistantDrafts(out, uid, gearRows, { known, grounded: !!found.sources, said: input.data.messages.flatMap((m) => m.role === "user" ? [m.text] : []).join("\n") });
+        const warnings = checkAssistantDrafts(out, uid, gearRows, { known, grounded: !!found.sources, sites: new Set((found.sources ?? []).map((x) => x.title.trim().toLowerCase().replace(/^www\./, ""))), said: input.data.messages.flatMap((m) => m.role === "user" ? [m.text] : []).join("\n") });
         for (const d of [...out.bags, ...out.gear]) { const note = priceNotes.get(d); if (note) (d as any).warnings = [...((d as any).warnings ?? []), note]; }
         // An empty answer would leave an empty turn the next request refuses (messages need text).
         if (!out.answer.trim()) out.answer = out.bags.length + out.brews.length + out.recipes.length + out.gear.length + out.waters.length + out.filters.length + out.actions.length ? "Here's a draft for you to review." : "I don't have an answer for that.";
@@ -1623,7 +1625,7 @@ export function brewRouter(db: DB) {
    * Drafts and actions that can't be used are fixed or left out, and the reply says so: ids the person
    * can't see or change, grinds off the dial or for a method the grinder can't do, dates in the future.
    */
-  function checkAssistantDrafts(out: AssistantOutT, uid: number, gearRows: any[], pages: { known: Set<string>; grounded: boolean; said?: string } = { known: new Set(), grounded: false }): string[] {
+  function checkAssistantDrafts(out: AssistantOutT, uid: number, gearRows: any[], pages: { known: Set<string>; grounded: boolean; said?: string; /** Gemini's search names only the sites it used. */ sites?: Set<string> } = { known: new Set(), grounded: false }): string[] {
     // A note about a draft goes on that draft (its editor shows it); one about something left out goes on the reply.
     const warnings: string[] = [];
     let mine: string[] | null = null;
@@ -1642,6 +1644,13 @@ export function brewRouter(db: DB) {
       if (!m) return false;
       const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
       return d.toISOString().slice(0, 10) === v && v <= today;
+    };
+    /** A draft's photo page has to be a known one: found, given, or the item's own link. The app reads the page when it shows the draft. */
+    const photoOf = (d: any, was: any) => {
+      const url = httpUrl(d.photoPage), n = normUrl(url);
+      const known = n && (pages.known.has(n) || [was?.url, d.url].some((x) => normUrl(x) === n) || (pages.grounded && pages.sites?.has(new URL(url!).hostname.replace(/^www\./, "").toLowerCase())));
+      if (d.photoPage && !known) warn("The page for its photo wasn't one the search found, so no photo was added.");
+      d.photoPage = known ? url : null;
     };
     /** Links and grind for a brew or recipe; `was` is the item being changed (its own gear counts when the draft leaves it). */
     const links = (d: AssistantOutT["brews"][number] | AssistantOutT["recipes"][number], was: any) => {
@@ -1761,6 +1770,7 @@ export function brewRouter(db: DB) {
         // No page: it has to be an amount the person wrote.
         d.price = null; warn("The price didn't come from you or a page, so it was left empty.");
       }
+      photoOf(d, was);
       return true;
     });
     out.bags = each(out.bags, (d) => {
@@ -1777,6 +1787,7 @@ export function brewRouter(db: DB) {
       else d.url = given;
       const newBags = out.bags.filter((b) => b.editId == null).length;
       if (!d.url && !pages.grounded && d.editId == null && newBags === 1 && out.sources.length === 1) d.url = out.sources[0].url;
+      photoOf(d, was);
       for (const k of ["roastDate", "purchaseDate"] as const) if (!pastDay(d[k])) { d[k] = null; warn(`The ${k === "roastDate" ? "roast" : "purchase"} date wasn't a valid past day, so it was left empty.`); }
       // A blend's components: two or more that pass the same check as the editor, else left for the editor (shares dropped first when only they are off).
       if (d.components) {
@@ -1791,6 +1802,7 @@ export function brewRouter(db: DB) {
     out.filters = each(out.filters, (d) => {
       const was: any = d.editId != null ? visibleRow(db, uid, "filters", d.editId) : null;
       if (d.editId != null && !was) { warn("A change to a filter you can't see was left out."); return false; }
+      photoOf(d, was);
       d.color = colorOf({ material: d.material ?? was?.material ?? "paper", color: d.color });
       if (d.shape != null && !fcat.shapes.some((s) => s.id === d.shape)) { d.shape = null; warn("The shape it named isn't one Brewlab knows, so pick one in the editor."); }
       if (d.libraryId == null) return true;
@@ -2145,6 +2157,18 @@ export function brewRouter(db: DB) {
     const found = await importLinkWithSearch(url);
     if (found.found) await settlePrice(found.draft, getSettings(db, uidOf(req)).currency);
     res.json(found);
+  });
+  /** The photos on a product page (or the one an image link is), as tokens for the next endpoint. Nothing is saved. */
+  r.post("/import/page-photos", async (req, res) => {
+    const url = typeof req.body?.url === "string" ? req.body.url.trim().slice(0, 2000) : "";
+    if (!url) return bad(res, "Paste a product link first.");
+    try { res.json(await pagePhotos(url, uidOf(req))); }
+    catch (e) { if (!(e instanceof PagePhotoError)) console.warn("page photos:", e); bad(res, e instanceof PagePhotoError ? e.message : "Couldn't read that page.", 422); }
+  });
+  r.get("/import/page-photos/:token", async (req, res) => {
+    const photo = await pagePhoto(String(req.params.token), uidOf(req));
+    if (!photo) return bad(res, "That photo couldn't be loaded.", 404);
+    res.set({ "Content-Type": photo.type, "Cache-Control": "private, max-age=3600", "Content-Disposition": "inline" }).send(photo.data);
   });
   /** Prices from a Brewlab items file made in another currency, in the household's (null = no rate). */
   r.post("/import/prices", async (req, res) => {

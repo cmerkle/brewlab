@@ -26,6 +26,8 @@ import { InsideAssistant, type AskFocus } from "./askAssistant";
 import { ACTION_TTL_MS, forgetConversation, loadConversation, saveConversation } from "./assistantStore";
 import { useMe } from "../Auth";
 import { httpUrl } from "../../shared/url";
+import { PagePhotoChoices, findPagePhotos, pagePhotoFile, uploadPhoto } from "./PagePhotos";
+import { Photo } from "./BrewPhotos";
 import { plainText } from "../../shared/assistant";
 import { grindFor, methodOf } from "../grindui";
 import { AIDEN_PROFILES, type AidenProfile } from "../../shared/aiden";
@@ -79,6 +81,18 @@ const FIELDS: Record<Kind, [key: string, label: string, unit?: "size" | "kind" |
   waters: [["name", "Name"], ["volume", "Volume"], ["volumeUnit", "Volume unit"], ["notes", "Notes", "text"]],
   filters: [["name", "Name"], ["brand", "Brand"], ["material", "Material", "material"], ["color", "Color", "color"], ["size", "Size"], ["packSize", "Filters in a pack"], ["notes", "Notes", "text"]],
 };
+/** A draft's photo from its product page: what was found, and the one picked (the first until another is tapped). */
+type Found = { state: "loading" | "ready" | "none"; photos: string[]; picked: string | null; message?: string };
+/** Photos are looked up by themselves for replies this fresh; an older card asks with a button, so reopening the assistant doesn't visit every shop again. */
+const FRESH_MS = 60 * 60_000;
+/** Pages read at once, to go easy on the shops. */
+const PAGES_AT_ONCE = 2;
+let reading = 0;
+const queue: (() => void)[] = [];
+const inTurn = async <T,>(job: () => Promise<T>): Promise<T> => {
+  if (reading >= PAGES_AT_ONCE) await new Promise<void>((go) => queue.push(go)); else reading++;
+  try { return await job(); } finally { const next = queue.shift(); if (next) next(); else reading--; }
+};
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null) || ((a == null || a === "") && (b == null || b === ""));
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -108,6 +122,18 @@ function contextOf(m: Message): string {
   for (const d of Object.values(m.done ?? {})) parts.push(`Done in Brewlab (${d.label}): ${JSON.stringify(d.value)}`);
   if (m.sources?.length) parts.push(`Sources: ${m.sources.map((x) => x.url).join(" ")}`);
   return parts.join("\n").slice(0, 4000);
+}
+
+/** A draft's photo on its card: the one it would get, beside the item's own when it has one, and the page's others to pick from. */
+function DraftPhoto({ name, old, photo, page, disabled, onFind, onPick, onNone }: { name: string; old: string | null; photo: string | null; page?: Found; disabled: boolean; onFind: () => void; onPick: (token: string) => void; onNone: () => void }) {
+  if (!photo && !page) return <div><button type="button" className="small-btn" onClick={onFind} data-testid="assistant-find-photo">Show photos</button></div>;
+  if (!photo && page!.state === "loading") return <p className="muted small" role="status">Finding photos…</p>;
+  if (!photo && page!.state === "none") return <p className="muted small" data-testid="assistant-no-photo">{page!.message}</p>;
+  return <div className="draft-photo" data-testid="assistant-photo">
+    {old && old !== photo && <figure><Photo src={old} alt={`Photo of ${name} now`} /><figcaption className="muted small">Now</figcaption></figure>}
+    {photo ? <figure><Photo src={photo} alt={`New photo of ${name}`} />{old && old !== photo && <figcaption className="muted small">New</figcaption>}</figure>
+      : <PagePhotoChoices photos={page!.photos} picked={page!.picked} onPick={onPick} disabled={disabled} onNone={onNone} />}
+  </div>;
 }
 
 /** Conversation remains in memory; every draft opens the normal editor and every action is a button the person taps. */
@@ -334,9 +360,9 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
       // How the Aiden brews it rides alongside the form (the recipe editor's own fields for an Aiden).
       return { f, ...(d.aidenProfile ? { aiden: d.aidenProfile } : {}) };
     }
-    if (kind === "gear") return { f: { ...only(d, ["name", "type", "kind", "url", "acquiredDate", "price", "retiredDate", "brand", "details", "units", "burrs", "variants", "defaultMethod", "automatic"]), ...(d.blade && !isBlade(was) ? { category: BLADE_GRINDER } : {}) } };
-    if (kind === "bags") return { f: only(d, ["name", "roaster", "origin", "processMethod", "decaffeination", "variety", "producer", "elevationLow", "elevationHigh", "species", "components", "roastLevel", "preGround", "grindSize", "roastDate", "purchaseDate", "tastingNotes", "amountG", "price", "url", "notes"]) };
-    if (kind === "filters") return { f: only(d, ["name", "brand", "material", "color", "size", "shape", "packSize", "notes"]) };
+    if (kind === "gear") return { f: { ...only(d, ["name", "type", "kind", "url", "acquiredDate", "price", "retiredDate", "brand", "details", "units", "burrs", "variants", "defaultMethod", "automatic", "photo"]), ...(d.blade && !isBlade(was) ? { category: BLADE_GRINDER } : {}) } };
+    if (kind === "bags") return { f: only(d, ["name", "roaster", "origin", "processMethod", "decaffeination", "variety", "producer", "elevationLow", "elevationHigh", "species", "components", "roastLevel", "preGround", "grindSize", "roastDate", "purchaseDate", "tastingNotes", "amountG", "price", "url", "notes", "photo"]) };
+    if (kind === "filters") return { f: only(d, ["name", "brand", "material", "color", "size", "shape", "packSize", "notes", "photo"]) };
     return { f: only(d, ["name", "baseId", "volume", "volumeUnit", "notes"]), ...(d.additives?.length ? { lines: d.additives.map((l: any) => ({ ...l, concentrateId: l.concentrateId ?? null })) } : {}) };
   };
 
@@ -393,6 +419,7 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
     if (kind === "recipes" && f.steps) lines.push(`Steps: ${was.steps?.length ?? 0} replaced with ${f.steps.length}`);
     else if (kind === "recipes" && stepsFollowWater(f, was)) lines.push("Steps: water targets scaled to the new water");
     if (kind === "recipes" && start.aiden) lines.push("Fellow Aiden: new bloom, pulses and temperatures");
+    if (f.photo && f.photo !== was.photo) lines.push(was.photo ? "New photo" : "Photo added");
     if (kind === "filters" && f.shape && f.shape !== was.fits?.[0]) lines.push(`Shape: ${shapeName(was.fits?.[0])} → ${shapeName(f.shape)}`);
     if (kind === "waters" && start.lines) lines.push(`Minerals: ${was.lines?.length ?? was.additives?.length ?? 0} replaced with ${start.lines.length}`);
     if (kind === "waters" && f.baseId && f.baseId !== was.baseId) lines.push("Base water changed");
@@ -412,8 +439,8 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
    * Why a change has to be reviewed in its editor instead of applied with one tap (null: Apply is offered). Apply saves
    * exactly the before → after lines shown, so anything the editor would ask the person to look at goes to the editor.
    */
-  const needsReview = (kind: Kind, d: any, was: any): string | null => {
-    if (!was || !summary(kind, d, was).length) return "nothing to apply";
+  const needsReview = (kind: Kind, d: any, was: any, photo = false): string | null => {
+    if (!was || (!photo && !summary(kind, d, was).length)) return "nothing to apply";
     const f = changes(kind, d, was).f as Record<string, any>;
     if (kind === "gear" && f.type && f.type !== was.type) return "another kind of gear";
     // A drink for a brew or recipe that isn't espresso or moka would be dropped on saving: the editor shows why.
@@ -435,9 +462,9 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
     const key = `apply:${index}:${item}:${kind}`;
     if (running[key]) return false;
     setRunning((r) => ({ ...r, [key]: true }));
-    const start = changes(kind, d, was), f: Record<string, any> = { ...start.f };
-    for (const k of ["coffee", "notes", "recipeName", "url"]) if (k in f) f[k] = f[k] || null;
     return act(async () => {
+      const start = changes(kind, await withPhoto(index, item, kind, d), was), f: Record<string, any> = { ...start.f };
+      for (const k of ["coffee", "notes", "recipeName", "url"]) if (k in f) f[k] = f[k] || null;
       if (kind === "bags") await api.put(`/api/inventory/${was.id}`, f);
       else if (kind === "brews") {
         // As in the brew editor: another day is noon local time on it (today: now), the same day keeps the time.
@@ -469,10 +496,50 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
     const seen = new Set<string>();
     return !m.drafts ? [] : KINDS.flatMap((kind) => (m.drafts![kind] as any[]).flatMap((d, item) => {
       const was = target(kind, d), id = `${kind}:${was?.id}`;
-      if (!was || m.done?.[keyOf(kind, item)] || seen.has(id) || edits.current[editKey({ kind, index, item })] || needsReview(kind, d, was)) return [];
+      if (!was || m.done?.[keyOf(kind, item)] || seen.has(id) || edits.current[editKey({ kind, index, item })] || needsReview(kind, d, was, photoReady(index, item, kind, d))) return [];
       seen.add(id);
       return [{ kind, item, d, was }];
     }));
+  };
+  /* ---------- a draft's photo, from its product page ---------- */
+  const [found, setFound] = useState<Record<string, Found>>({});
+  const asked = useRef(new Set<string>());
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  const findPhotos = (key: string, url: string) => {
+    if (asked.current.has(key)) return;
+    asked.current.add(key);
+    const put = (f: Found) => { if (alive.current) setFound((all) => ({ ...all, [key]: f })); };
+    put({ state: "loading", photos: [], picked: null });
+    void inTurn(async () => (alive.current ? findPagePhotos(url) : null)).then((r) => { if (r) put({ state: "ready", photos: r.photos, picked: r.photos[0] }); },
+      (e) => put({ state: "none", photos: [], picked: null, message: e instanceof Error ? e.message : "No photo was found." }));
+  };
+  useEffect(() => {
+    messages.forEach((m, index) => {
+      if (!m.drafts || Date.now() - (m.at ?? 0) > FRESH_MS) return;
+      for (const kind of KINDS) (m.drafts[kind] as any[]).forEach((d, item) => { if (d.photoPage && !d.photo && !m.done?.[keyOf(kind, item)] && target(kind, d) !== undefined) findPhotos(`${index}:${kind}:${item}`, d.photoPage); });
+    });
+  }, [messages]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** The draft with its picked photo copied to Brewlab: kept on the draft, so it's copied once. */
+  const withPhoto = async (index: number, item: number, kind: Kind, d: any): Promise<any> => {
+    const picked = found[`${index}:${kind}:${item}`]?.picked;
+    if (d.photo || !picked) return d;
+    const photo = await uploadPhoto(await pagePhotoFile(picked), kind === "bags" ? "bag" : "gear"), next = { ...d, photo };
+    setMessages((all) => all.map((m, i) => (i === index && m.drafts ? { ...m, drafts: { ...m.drafts, [kind]: (m.drafts[kind] as any[]).map((x, j) => (j === item ? next : x)) } } : m)));
+    return next;
+  };
+  /** A photo to save with this draft: copied already, or picked on its card. */
+  const photoReady = (index: number, item: number, kind: Kind, d: any) => Boolean(d.photo || found[`${index}:${kind}:${item}`]?.picked);
+  /** Opens a draft's editor, its photo filled in. A photo that can't be copied doesn't keep the editor shut. */
+  const review = async (key: Editing, open: () => unknown) => {
+    const d: any = messages[key.index]?.drafts?.[key.kind][key.item], k = `photo:${key.index}:${key.kind}:${key.item}`;
+    if (running[k]) return;
+    if (d && !edits.current[editKey(key)] && !d.photo && photoReady(key.index, key.item, key.kind, d)) {
+      setRunning((r) => ({ ...r, [k]: true }));
+      try { await withPhoto(key.index, key.item, key.kind, d); } catch (e: any) { toast(e.message); }
+      finally { setRunning(({ [k]: _, ...rest }) => rest); }
+    }
+    if (alive.current) open();
   };
   const [applyingAll, setApplyingAll] = useState(false);
   const applyAll = async (index: number, m: Message) => {
@@ -516,7 +583,7 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
           {(count > 0 || !!m.actions?.length) && <ul className="assistant-offers" data-testid="assistant-offers">
             {m.drafts && KINDS.flatMap((k) => m.drafts![k].map((d: any, j) => {
               const done = m.done?.[keyOf(k, j)];
-              if (done) return <li key={`${k}${j}`} className="assistant-saved small" role="status">✓ {done.label}{count > 1 && (d.name || d.coffee) ? `: ${d.name ?? d.coffee}` : ""}</li>;
+              if (done) return <li key={`${k}${j}`} className="assistant-saved small" role="status">✓ {done.label}{count > 1 && (d.name || d.coffee || (k !== "brews" && target(k, d))) ? `: ${d.name ?? d.coffee ?? (target(k, d) as any).name}` : ""}</li>;
               const label = draftLabel(k, d, count > 1);
               if (!label) return <li key={`${k}${j}`} className="muted small">That {NOUN[k]} isn't loaded here, so the change can't be opened.</li>;
               const was: any = target(k, d), key = { kind: k, index: i, item: j }, lines = summary(k, d, was);
@@ -525,20 +592,24 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
               const why = was && needsReview(k, d, was) === CLEARS_DRINK
                 ? <>Open it to check: {drinkWords(was) || "the drink"} would be cleared, since the new method isn't espresso or moka.</> : filterLeftOver(k, d, was);
               // Edited in its editor already: those edits are saved there, not replaced by the suggestion.
-              const apply = was && !edits.current[editKey(key)] && !needsReview(k, d, was);
+              const apply = was && !edits.current[editKey(key)] && !needsReview(k, d, was, photoReady(i, j, k, d));
+              const pageKey = `${i}:${k}:${j}`, page = found[pageKey], opening = !!running[`photo:${pageKey}`];
               const name = k === "brews" ? null : was?.name;
               return <li key={`${k}${j}`}>
                 <div className="assistant-offer">
                   <div className="assistant-offer-text"><strong>{title}</strong>
                     {!was && title !== `New ${NOUN[k]}` && <span className="muted small">New {NOUN[k]}{match ? " · from the library" : ""}{k === "recipes" && d.aidenProfile ? <span data-testid="assistant-aiden"> · for the Fellow Aiden</span> : ""}</span>}
                     {lines.length > 0 && <ul className="assistant-changes small" data-testid="assistant-changes">{lines.map((l, n) => <li key={n}>{l}</li>)}</ul>}
+                    {(d.photoPage || d.photo) && !edits.current[editKey(key)] && <DraftPhoto name={title} old={was?.photo ?? null} photo={d.photo ?? null} page={page} disabled={opening || !!running[`apply:${i}:${j}:${k}`]}
+                      onFind={() => findPhotos(pageKey, d.photoPage)} onPick={(picked) => setFound((all) => ({ ...all, [pageKey]: { ...all[pageKey], picked } }))}
+                      onNone={() => setFound((all) => ({ ...all, [pageKey]: { state: "none", photos: [], picked: null, message: "The photos on that page couldn't be loaded." } }))} />}
                     {why && <p className="muted small" data-testid="assistant-review-why">{why}</p>}
                     {!!d.warnings?.length && <ul className="assistant-warnings muted small">{d.warnings.map((w: string, n: number) => <li key={n}>{w}</li>)}</ul>}
                   </div>
                   <div className="assistant-offer-buttons">
-                    {match && <button aria-label="Review as custom gear" onClick={() => setEditing(key)}>As custom</button>}
-                    {match ? <button className="primary" aria-label={`Review ${match.name} from the library`} onClick={() => fromLibrary(i, j, match)}>Review</button>
-                      : <button className={apply || count > 1 ? "" : "primary"} aria-label={label} onClick={() => setEditing(key)}>Review</button>}
+                    {match && <button aria-label="Review as custom gear" disabled={opening} onClick={() => void review(key, () => setEditing(key))}>As custom</button>}
+                    {match ? <button className="primary" aria-label={`Review ${match.name} from the library`} disabled={opening} onClick={() => void review(key, () => fromLibrary(i, j, match))}>Review</button>
+                      : <button className={apply || count > 1 ? "" : "primary"} aria-label={label} disabled={opening} onClick={() => void review(key, () => setEditing(key))}>Review</button>}
                     {apply && <button className={applicable(i, m).length > 1 ? "" : "primary"} data-testid="assistant-apply" aria-label={`Apply ${lines.length > 1 ? "these changes" : "this change"}${count > 1 && name ? ` to ${name}` : ""}`}
                       disabled={!!running[`apply:${i}:${j}:${k}`]} onClick={() => applyChange(i, j, k, d, was)}>Apply</button>}
                   </div>
@@ -563,7 +634,7 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
       {editing.kind === "brews" && <BrewForm brew={was ?? null} draft={was ? undefined : cur} {...draftProps} />}
       {editing.kind === "recipes" && (was ? <RecipeEditor recipe={was} {...draftProps} /> : initial && <RecipeEditor recipe={null} initial={initial} aidenDraft={cur.aidenProfile ?? null} onBrew={(plan, mode) => { setEditing(null); setBrewMode(mode ?? "timer"); setBrewing(plan); }} {...draftProps} />)}
       {editing.kind === "gear" && ((cur.type ?? was?.type) === "other" && !editing.template) && <AccessoryEditor item={was ?? null} draft={was ? undefined : cur} {...draftProps} />}
-      {editing.kind === "gear" && ((cur.type ?? was?.type) !== "other" || editing.template) && <GearEditor item={was ?? null} template={was ? undefined : editing.template} draft={was ? undefined : editing.template ? { ...NO_GEAR_DRAFT, acquiredDate: cur.acquiredDate, price: cur.price, retiredDate: cur.retiredDate } : cur} {...draftProps} />}
+      {editing.kind === "gear" && ((cur.type ?? was?.type) !== "other" || editing.template) && <GearEditor item={was ?? null} template={was ? undefined : editing.template} draft={was ? undefined : editing.template ? { ...NO_GEAR_DRAFT, photo: cur.photo, acquiredDate: cur.acquiredDate, price: cur.price, retiredDate: cur.retiredDate } : cur} {...draftProps} />}
       {editing.kind === "bags" && <BagForm bag={was ?? null} draft={was ? undefined : cur} {...draftProps} />}
       {editing.kind === "waters" && <WaterEditor water={was ?? null} draft={was ? undefined : cur} {...draftProps} />}
       {editing.kind === "filters" && <FilterEditor item={was ?? null} draft={was ? undefined : cur} {...draftProps} onSaved={(f) => { saved(f.id); setEditing(null); }} />}

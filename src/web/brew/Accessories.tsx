@@ -51,7 +51,7 @@ function AccessoryCard({ gear: g, kinds, photos, onEdit }: { gear: Gear; kinds: 
 }
 
 /** An accessory suggested by the assistant (the fields of its gear draft that an accessory has). */
-export type AccessoryDraft = { name: string | null; kind?: string | null; brand: string | null; details: string | null; url?: string | null; acquiredDate?: string | null; price?: number | null; retiredDate?: string | null };
+export type AccessoryDraft = { photo?: string | null; name: string | null; kind?: string | null; brand: string | null; details: string | null; url?: string | null; acquiredDate?: string | null; price?: number | null; retiredDate?: string | null };
 
 export function AccessoryEditor({ item, onClose, onCreated, onConvert, draft, onSaved, resume, onEdit, warnings, aiEdit, changes, onDiscard }: {
   item: Gear | null; onClose: () => void; onCreated?: (g: Gear) => void; draft?: AccessoryDraft; onSaved?: () => void;
@@ -61,7 +61,7 @@ export function AccessoryEditor({ item, onClose, onCreated, onConvert, draft, on
   const kinds = useKinds(), used = useUsedValues();
   const [f, setF] = useState({
     name: item?.name ?? draft?.name ?? "", kind: item?.kind ?? draft?.kind ?? "", brand: item?.brand ?? draft?.brand ?? "", details: item?.details ?? draft?.details ?? "", url: item?.url ?? draft?.url ?? "",
-    photo: item?.photo ?? null as string | null, care: careForm(item?.care), ...ownedForm(item ?? draft),
+    photo: item?.photo ?? draft?.photo ?? null as string | null, care: careForm(item?.care), ...ownedForm(item ?? draft),
     ...((resume?.f ?? {}) as {}),
   });
   useReportEdits(onEdit, { f });
@@ -105,7 +105,7 @@ export function AccessoryEditor({ item, onClose, onCreated, onConvert, draft, on
           <Field label="Brand" htmlFor="ae-brand"><ListTextInput single id="ae-brand" value={f.brand} suggestions={asSuggestions(used?.brands)} onChange={(v) => set("brand", v)} /></Field>
         </div>
         {onConvert && item && !item.kind && <button type="button" className="link small" data-testid="ae-convert" onClick={onConvert}>It's a grinder or brewer…</button>}
-        <GearPhotoField id="ae-photo" name={f.name || "this accessory"} photo={f.photo} onChange={(p) => set("photo", p)} disabled={saving || uploading} onProcessing={setUploading} />
+        <GearPhotoField id="ae-photo" name={f.name || "this accessory"} photo={f.photo} link={f.url} onChange={(p) => set("photo", p)} disabled={saving || uploading} onProcessing={setUploading} />
         <OwnedFields value={f} onChange={(p) => setF((x) => ({ ...x, ...p }))} />
         <CareFields type="other" category="" kind={f.kind} value={f.care} onChange={(v) => set("care", v)} />
         <div className="group">

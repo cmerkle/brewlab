@@ -604,6 +604,14 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   a user-supplied URL with plain `fetch`. Tests need `IMPORT_ALLOW_HOSTS=<fixture host>`. Shopify `/products/<handle>.js` first, then the page
   (JSON-LD / OG / labelled text; "label on one line, value on the next" only in product context).
   Roaster sites rate-limit server-side fetches (429) — don't vary headers to get around it.
+- **Photos from a product page** (`src/server/page-photos.ts`; `POST /api/import/page-photos {url}` → tokens, `GET /api/import/page-photos/:token` → the
+  picture): JSON-LD product images, Open Graph/Twitter, Shopify's gallery, or an image link itself, at most `MAX_PAGE_PHOTOS`. Page, redirects and
+  pictures all go through `guardedFollow` (the importer's private-address guard on each hop); pictures are size-capped and judged by their bytes
+  (`imageKind`). The browser only gets tokens (per person, an hour), never the shop's address, and a page is kept an hour so it isn't asked twice.
+  Nothing is saved: the client resizes the picked one (`toJpeg`) and uploads it like any photo. Used by `ImagePicker link` ("From a link") and the
+  assistant's cards (`PagePhotoChoices`). An assistant draft for gear, a bag or a filter carries only a `photoPage`, kept when the search found it, the
+  person gave it or it's the item's own link (`photoOf`), never an image address; the card reads it for replies under an hour old, two pages at a time,
+  else on a tap. `tests/page-photos.test.mjs`, `tests/e2e/page-photos.mjs`.
 - Nightly backups to /data/backups (03:00). How many are kept: `settings.backupKeep` (Settings → Data → Backups;
   null = `BACKUP_KEEP`, default 14), applied at once via `PUT /api/backups/retention` and after every
   snapshot. More has back up now, download, delete (`DELETE /api/backups/:name`, names only) and export.

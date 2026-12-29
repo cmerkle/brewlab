@@ -776,6 +776,17 @@ a.button.disabled { opacity: .45; pointer-events: none; }
 .picker-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 .picker-buttons button { flex: 1 1 auto; min-width: 0; white-space: normal; }
 .image-picker { border-radius: var(--radius); }
+.picker-link { display: grid; gap: 10px; margin-top: 10px; }
+/* Photos found on a product page: square tiles, the picked one ringed. */
+.page-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; }
+.page-photo { aspect-ratio: 1; width: 100%; height: auto; min-height: 0; padding: 0; overflow: hidden; border: 0; border-radius: var(--radius-control); background: var(--fill); }
+.page-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.page-photo[aria-pressed="true"] { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.draft-photo { display: grid; gap: 10px; margin-top: 8px; }
+.draft-photo .page-photos { grid-template-columns: repeat(auto-fill, 84px); }
+.draft-photo:has(figure) { grid-template-columns: 84px minmax(0, 1fr); align-items: start; }
+.draft-photo figure { margin: 0; display: grid; gap: 4px; }
+.draft-photo figure img { width: 84px; height: 84px; object-fit: cover; border-radius: var(--radius-control); }
 .image-picker.drop-over { outline: 2px dashed var(--text); outline-offset: 4px; }
 .est-badge { display: inline-block; margin-left: 2px; padding: 0 6px; border-radius: var(--radius-small); font-size: var(--fs-micro); font-weight: 600; letter-spacing: .02em; color: var(--muted, #777); border: 1px dashed currentColor; vertical-align: 1px; }
 .rules { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }

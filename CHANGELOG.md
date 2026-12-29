@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.28.0
+
+- **Photos from product pages.** Ask the assistant to add photos to your gear, filters or coffees, or give it a product link. Each card shows the photos
+  found on the page: pick one and tap Apply, or Apply all. An item that already has a photo shows it beside the new ones, and nothing is saved until you say so.
+- **From a link.** The photo field for gear, accessories, filters and coffees can also take a photo from a product page, without AI.
+- Brewlab reads the page itself and keeps its own copy of the photo, so it stays if the shop removes it. Shops that block automatic requests say so.
+
 ## 0.27.0
 
 - **Photos of your gear.** Add a photo to a grinder, brewer or filter in its editor. It shows on its card in Gear, and large with a tap when the card is open. Like bag

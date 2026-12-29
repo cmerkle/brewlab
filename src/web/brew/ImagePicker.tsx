@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
+import { PagePhotoChoices, findPagePhotos, pagePhotoFile } from "./PagePhotos";
 
 /**
  * Any image the browser can show → a JPEG (longest side ≤ 2048 px). Handles iPhone HEIC photos,
  * large screenshots and pasted PNGs, and keeps uploads small.
  */
-async function toJpeg(blob: Blob, name = "photo.jpg"): Promise<File> {
+export async function toJpeg(blob: Blob, name = "photo.jpg"): Promise<File> {
   const url = URL.createObjectURL(blob);
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
@@ -29,8 +30,12 @@ async function toJpeg(blob: Blob, name = "photo.jpg"): Promise<File> {
   }
 }
 
-/** Take a photo, choose one (Photos / Files), paste from the clipboard, or drop a file (desktop). */
-export function ImagePicker({ id, label, onImage, disabled, onProcessing }: {
+/**
+ * Take a photo, choose one (Photos / Files), paste from the clipboard, or drop a file (desktop). `link`: also from a
+ * product page, starting with the item's own link when it has one ("" = none yet).
+ */
+export function ImagePicker({ id, label, onImage, disabled, onProcessing, link }: {
+  link?: string;
   id: string; label: string; onImage: (f: File) => void | Promise<void>; disabled?: boolean; onProcessing?: (busy: boolean) => void;
 }) {
   const camera = useRef<HTMLInputElement>(null);
@@ -38,6 +43,22 @@ export function ImagePicker({ id, label, onImage, disabled, onProcessing }: {
   const [msg, setMsg] = useState<string | null>(null);
   const [over, setOver] = useState(false);
   const processing = useRef(false);
+  const [linking, setLinking] = useState(false);
+  const [typed, setTyped] = useState<string | null>(null);
+  const [found, setFound] = useState<string[] | null>(null);
+  const [looking, setLooking] = useState(false);
+  const url = typed ?? link ?? "";
+  const look = async () => {
+    if (looking || !url.trim()) return;
+    setLooking(true); setMsg(null); setFound(null);
+    try { setFound((await findPagePhotos(url.trim())).photos); }
+    catch (e) { setMsg(e instanceof Error ? e.message : "Couldn't read that page."); }
+    finally { setLooking(false); }
+  };
+  const takeFrom = async (token: string) => {
+    try { const file = await pagePhotoFile(token); await take(file, "product.jpg"); }
+    catch (e) { setMsg(e instanceof Error ? e.message : "Couldn't load that photo."); }
+  };
   const take = async (blob: Blob | null | undefined, name?: string) => {
     if (!blob || disabled || processing.current) return;
     processing.current = true;
@@ -95,7 +116,16 @@ export function ImagePicker({ id, label, onImage, disabled, onProcessing }: {
         <button type="button" onClick={() => camera.current?.click()} disabled={disabled}>Take photo</button>
         <button type="button" onClick={() => choose.current?.click()} disabled={disabled}>Choose photo or file</button>
         <button type="button" onClick={paste} disabled={disabled}>Paste image</button>
+        {link != null && <button type="button" aria-expanded={linking} onClick={() => setLinking(!linking)} disabled={disabled} data-testid={`${id}-from-link`}>From a link</button>}
       </div>
+      {link != null && linking && <div className="picker-link">
+        <div className="row import-link-row">
+          <input id={`${id}-link`} type="url" inputMode="url" aria-label="Product link" placeholder="https://…" value={url} disabled={disabled} onChange={(e) => { setTyped(e.target.value); setFound(null); }}
+            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void look(); } }} />
+          <button type="button" onClick={() => void look()} disabled={disabled || looking || !url.trim()} data-testid={`${id}-find`}>{looking ? "Finding…" : "Find"}</button>
+        </div>
+        {found && <PagePhotoChoices photos={found} disabled={disabled} onPick={(t) => void takeFrom(t)} onNone={() => { setFound(null); setMsg("The photos on that page couldn't be loaded."); }} />}
+      </div>}
       <input ref={camera} id={`${id}-camera`} type="file" accept="image/*" capture="environment" hidden onChange={pick} aria-label="Take a photo" />
       <input ref={choose} id={`${id}-choose`} type="file" accept="image/*" hidden onChange={pick} aria-label="Choose a photo or file" />
       <span className="hint mouse-only">Or drop an image here, or paste it with ⌘V / Ctrl+V.</span>

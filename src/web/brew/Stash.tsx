@@ -781,14 +781,14 @@ export function BlendFields({ prefix, parts, onChange, onSingle, varieties, prod
   </>;
 }
 
-export type AssistantBagDraft = { preGround?: boolean | null; grindSize?: string | null; name: string | null; roaster: string | null; origin: string | null; processMethod: string | null; decaffeination?: Decaffeination | null; variety?: string | null; producer?: string | null; elevationLow?: number | null; elevationHigh?: number | null; elevation?: string | null; species?: string | null; components?: Component[] | null; roastLevel: string | null; roastDate: string | null; purchaseDate: string | null; tastingNotes: string[]; amountG: number | null; price: number | null; url: string | null; notes: string | null; restWindow?: { rest: number; peakEnd: number } | null };
+export type AssistantBagDraft = { photo?: string | null; photoPage?: string | null; preGround?: boolean | null; grindSize?: string | null; name: string | null; roaster: string | null; origin: string | null; processMethod: string | null; decaffeination?: Decaffeination | null; variety?: string | null; producer?: string | null; elevationLow?: number | null; elevationHigh?: number | null; elevation?: string | null; species?: string | null; components?: Component[] | null; roastLevel: string | null; roastDate: string | null; purchaseDate: string | null; tastingNotes: string[]; amountG: number | null; price: number | null; url: string | null; notes: string | null; restWindow?: { rest: number; peakEnd: number } | null };
 export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carried, resume, onEdit, warnings, aiEdit, changes, onDiscard }: {
   bag: Bag | null; copyOf?: Bag; onClose: () => void; draft?: AssistantBagDraft; onSaved?: (id?: number) => void;
   /** Where an unsaved `draft` came from (instead of the AI note), e.g. a CoffeeJSON file. */ sourceNote?: string;
   /** The CoffeeJSON element an opened coffee came from: saved with the bag, so sharing it sends what came in. */ carried?: unknown;
 } & DraftProps) {
   const signin = useMe().me.signin;
-  const src = bag ?? copyOf ?? (draft ? { ...draft, photo: null, restWindow: draft.restWindow ?? null } : null);
+  const src = bag ?? copyOf ?? (draft ? { ...draft, photo: draft.photo ?? null, restWindow: draft.restWindow ?? null } : null);
   const { limits, reload, toast } = useData();
   const money = useMoney();
   // Varieties already in the Stash (archive included), suggested as you type one.
@@ -1045,7 +1045,7 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
         )}
         {f.photo ? (
           <div className="photo-card"><RemovablePhoto className="bag-photo" src={f.photo} alt="Bag photo" onRemove={() => set("photo", null)} /></div>
-        ) : bag ? <ImagePicker id="bf-attach" label="Photo" disabled={!!busy} onImage={(file) => fromPhoto(file, false)} /> : null}
+        ) : !demo && (bag || draft || f.url) ? <ImagePicker id="bf-attach" label="Photo" link={f.url ?? ""} disabled={!!busy} onImage={(file) => fromPhoto(file, false)} /> : null}
         <div className="group">
           {text("name", "Name")}{text("roaster", "Roaster")}
           <Field label="Roast level" htmlFor="bf-roastLevel">
