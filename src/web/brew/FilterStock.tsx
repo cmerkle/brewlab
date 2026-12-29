@@ -1,6 +1,6 @@
 // A filter's ⋯ menu: adding a pack to one you count, and setting it on brews logged before filters were recorded.
-import { useState } from "react";
-import { api, type CoffeeFilter, type Gear } from "../api";
+import { useRef, useState } from "react";
+import { api, opId, type CoffeeFilter, type Gear } from "../api";
 import { ErrorBox, Field, FullScreen, NumInput, useData, useDiscardGuard, DateInput, PriceInput, useMoney } from "../ui";
 import { filterField, filterFitsBrewer, leftWords } from "../../shared/coffeefilter";
 import { localDay } from "../../shared/filters";
@@ -20,13 +20,17 @@ export function AddPack({ filter: f, onClose }: { filter: CoffeeFilter; onClose:
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const close = useDiscardGuard({ n, price, date }, onClose);
+  // The same pack sent again (the reply was lost) is added once.
+  const op = useRef<{ what: string; id: string } | null>(null);
   const save = async () => {
     if (busy) return;
     if (!counted && price == null) { setError("Enter what it cost."); document.getElementById("fc-price")?.focus(); return; }
     if (counted && n == null) { setError("Enter how many."); document.getElementById("fc-count")?.focus(); return; }
     setBusy(true); setError(null);
+    const what = JSON.stringify([n, price, date]);
+    if (op.current?.what !== what) op.current = { what, id: opId() };
     try {
-      const saved = await api.put<CoffeeFilter>(`/api/filters/${f.id}/stock`, { ...(counted ? { add: n, left: f.left } : {}), price, date });
+      const saved = await api.put<CoffeeFilter>(`/api/filters/${f.id}/stock`, { ...(counted ? { add: n, left: f.left } : {}), price, date, opId: op.current.id });
       setFilters((x) => withFilter(x, saved));
       toast(counted ? `${n} added: ${leftWords(saved.left ?? 0).toLowerCase()}` : "Pack added");
       onClose();

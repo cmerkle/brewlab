@@ -427,8 +427,8 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
       </div>
 
       {caffeine && <CaffeineChart key={who} intake={caffeine} unit={unit} limit={caffeineLimit} onAdd={who === "me" ? () => setAddDrink("new") : undefined}
-        onBucket={(label, items) => openDrill("Caffeine intake", label, { cups: items.filter((x): x is Brew => !("notBrewed" in x)), drinks: items.flatMap((x) => ("notBrewed" in x ? [x.notBrewed] : [])), noun: "cup", caffeine: true,
-          period: `${Math.round(items.reduce((n, x) => n + caffeineShareMg(x), 0)).toLocaleString()} mg` })} />}
+        onBucket={(label, items) => setDrill({ title: "Caffeine", testId: "insights-drill", oneDay: unit === "day", cups: items.filter((x): x is Brew => !("notBrewed" in x)), drinks: items.flatMap((x) => ("notBrewed" in x ? [x.notBrewed] : [])), noun: "cup", caffeine: true,
+          period: `${label} · ${Math.round(items.reduce((n, x) => n + caffeineShareMg(x), 0)).toLocaleString()} mg` })} />}
 
       {/* Eight half-width cards in pairs: activity, running totals, the per-day/week/month money and rating, then the two spreads. */}
       <div className="insights-grid">

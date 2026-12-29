@@ -338,6 +338,13 @@ CREATE TABLE IF NOT EXISTS use_ops (
   createdAt TEXT NOT NULL
 );
 
+-- "Add a pack" requests already applied, the same way (a retry doesn't count its cost twice).
+CREATE TABLE IF NOT EXISTS pack_ops (
+  opId TEXT PRIMARY KEY,
+  filterId INTEGER NOT NULL,
+  createdAt TEXT NOT NULL
+);
+
 -- Brews saved with a client's operation id: a retry (the reply was lost, or a brew kept on the phone while
 -- offline) finds the brew it already made instead of adding it twice. Pruned after 90 days.
 CREATE TABLE IF NOT EXISTS brew_ops (

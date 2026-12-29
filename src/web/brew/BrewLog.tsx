@@ -714,7 +714,7 @@ export function BrewForm({ brew, copyOf, onClose, draft, onSaved, resume, onEdit
     if (ok) onClose();
   };
   return (
-    <FullScreen title={brew ? "Edit brew" : "Log a brew"} onClose={close}
+    <FullScreen title={brew ? "Edit brew" : copyOf ? "Duplicate brew" : "Log a brew"} onClose={close}
       footer={<div className="row">{brew && <button className="danger" onClick={del}>Delete</button>}<button onClick={close}>{brew ? "Close" : "Cancel"}</button><button className="primary grow" onClick={save} disabled={saving || uploadingPhoto || (!f.brewerDrank && !f.drinkers.length)}>{saving ? "Saving…" : "Save brew"}</button></div>}>
       <div className="stack form grouped" data-testid="brew-form">
         <>

@@ -1,11 +1,11 @@
-import { prepKey, prepWords, type PuckPrep } from "../../shared/puckprep";
+import { asksPrep, prepKey, prepWords, type PuckPrep } from "../../shared/puckprep";
 import { basketKey, basketOn, basketWords, mergeBaskets, usedBasket, type BasketUsed } from "../../shared/basket";
 import { sizeLabel, type GrindSize } from "../../shared/grindsize";
 import { BLADE_GRINDER, isBlade } from "../../shared/blade";
 import { usualSize } from "./GrindFields";
 import { asksDrink, drinkWords } from "../../shared/drinks";
 
-const CLEARS_DRINK = "the saved drink and milk would be cleared";
+const CLEARS = "what only an espresso has would be cleared";
 import { DECAFFEINATION_METHODS, type Decaffeination } from "../../shared/decaffeination";
 import { blendWords } from "../../shared/composition";
 import { Fragment, useEffect, useRef, useState } from "react";
@@ -498,6 +498,17 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
   };
   /** A recipe change with new water but not new steps: the steps' targets follow it, as in the recipe editor. */
   const stepsFollowWater = (f: Record<string, any>, was: any) => !f.steps && f.waterG != null && was.waterG && f.waterG !== was.waterG && (was.steps ?? []).some((s: Step) => s.targetWaterG != null);
+  /** What a new method or brewer would clear on saving (the drink, the puck prep), which the summary doesn't list. */
+  const cleared = (kind: Kind, d: any, was: any): string[] => {
+    if (!was || !brewVocab || (kind !== "brews" && kind !== "recipes")) return [];
+    const f = changes(kind, d, was).f as Record<string, any>;
+    if (!("method" in f || "brewerId" in f)) return [];
+    const method = f.method ?? was.method ?? methodOf({ method: null, brewerId: f.brewerId ?? was.brewerId ?? null }, gear);
+    return [
+      ...((was.drink || was.milkG != null || was.milkType) && !asksDrink(method, brewVocab) ? [drinkWords(was) || "the drink"] : []),
+      ...(was.puckPrep?.length && method != null && !asksPrep(method, brewVocab) ? [`its puck prep (${prepWords(was.puckPrep)})`] : []),
+    ];
+  };
   /**
    * Why a change has to be reviewed in its editor instead of applied with one tap (null: Apply is offered). Apply saves
    * exactly the before → after lines shown, so anything the editor would ask the person to look at goes to the editor.
@@ -509,8 +520,7 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
     // A drink for a brew or recipe that isn't espresso or moka would be dropped on saving: the editor shows why.
     const method = f.method ?? was.method ?? methodOf({ method: null, brewerId: f.brewerId ?? was.brewerId ?? null }, gear);
     if ((kind === "brews" || kind === "recipes") && (f.drink || f.milkG != null || f.milkType) && brewVocab && !asksDrink(method, brewVocab)) return "a drink for a method that isn't espresso or moka";
-    // A new method or brewer that isn't espresso or moka would clear the drink already saved, which the summary doesn't list.
-    if ((kind === "brews" || kind === "recipes") && ("method" in f || "brewerId" in f) && (was.drink || was.milkG != null || was.milkType) && brewVocab && !asksDrink(method, brewVocab)) return CLEARS_DRINK;
+    if (cleared(kind, d, was).length) return CLEARS;
     if (filterLeftOver(kind, d, was)) return "a filter that doesn't fit";
     // Another material can end the count of what's left: its editor shows that.
     if (kind === "filters" && f.material && f.material !== was.material && was.left != null) return "a counted filter's material";
@@ -676,8 +686,8 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
               const was: any = target(k, d), key = { kind: k, index: i, item: j }, lines = summary(k, d, was);
               const match = k === "gear" && d.editId == null && library ? libraryMatch(d, library) : null;
               const title = was ? (k === "brews" ? `Brew of ${new Date(was.brewedAt).toLocaleDateString()}` : was.name) : (k === "brews" ? d.coffee ?? bagName(d.inventoryId) : match?.name ?? d.name) || `New ${NOUN[k]}`;
-              const why = was && needsReview(k, d, was) === CLEARS_DRINK
-                ? <>Open it to check: {drinkWords(was) || "the drink"} would be cleared, since the new method isn't espresso or moka.</> : filterLeftOver(k, d, was);
+              const gone = cleared(k, d, was);
+              const why = gone.length ? <>Open it to check: {gone.join(" and ")} would be cleared, since the new method doesn't have {gone.length > 1 ? "them" : "it"}.</> : filterLeftOver(k, d, was);
               // Edited in its editor already: those edits are saved there, not replaced by the suggestion.
               const apply = was && !edits.current[editKey(key)] && !needsReview(k, d, was, photoReady(i, j, k, d));
               const pageKey = photoKey(i, k, j), page = found[pageKey], opening = !!running[`photo:${i}:${k}:${j}`];
@@ -699,7 +709,7 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
                   <div className="assistant-offer-buttons">
                     {match && <button aria-label="Review as custom gear" disabled={opening} onClick={() => void review(key, () => setEditing(key))}>As custom</button>}
                     {match ? <button className="primary" aria-label={`Review ${match.name} from the library`} disabled={opening} onClick={() => void review(key, () => fromLibrary(i, j, match))}>Review</button>
-                      : <button className={apply || count > 1 ? "" : "primary"} aria-label={label} disabled={opening} onClick={() => void review(key, () => setEditing(key))}>{noPhoto ? "Add photo" : "Review"}</button>}
+                      : <button className={apply || count > 1 ? "" : "primary"} aria-label={noPhoto ? `Add photo to ${title}` : label} disabled={opening} onClick={() => void review(key, () => setEditing(key))}>{noPhoto ? "Add photo" : "Review"}</button>}
                     {apply && <button className={applicable(i, m).length > 1 ? "" : "primary"} data-testid="assistant-apply" aria-label={`Apply ${lines.length > 1 ? "these changes" : "this change"}${count > 1 && name ? ` to ${name}` : ""}`}
                       disabled={!!running[`apply:${i}:${j}:${k}`]} onClick={() => applyChange(i, j, k, d, was)}>Apply</button>}
                   </div>

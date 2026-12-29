@@ -100,7 +100,7 @@ try {
   await go(`brew/log/brew-${made.id}`);
   await page.getByRole("button", { name: "More actions for this brew" }).click();
   await page.getByTestId("duplicate").click();
-  await page.getByRole("heading", { name: "Log a brew" }).waitFor();
+  await page.getByRole("heading", { name: "Duplicate brew" }).waitFor();
   assert.equal(await page.locator("#bl-dose").inputValue(), "17");
   assert.deepEqual(errors, []);
   console.log("ok duplicate");

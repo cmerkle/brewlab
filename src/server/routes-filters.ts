@@ -129,11 +129,20 @@ export function filterRouter(db: DB) {
     if (!was) return bad(res, "Filter not found", 404);
     const p = FilterPackSchema.safeParse(req.body);
     if (!p.success) return bad(res, firstError(p.error));
-    const now = filterRow(db, was).left as number | null, { add, price } = p.data;
+    const now = filterRow(db, was).left as number | null, { add, price, opId } = p.data;
+    // A retry of one already added (its reply was lost) answers with the filter as it is.
+    const done = opId ? db.prepare("SELECT filterId FROM pack_ops WHERE opId=?").get(opId) as { filterId: number } | undefined : undefined;
+    if (done) return done.filterId === was.id ? res.json(get(was.id)) : bad(res, "That operation id was already used for another filter.", 409);
     if (add != null && now == null) return bad(res, "This filter isn't being counted.", 409);
     if (add != null && now !== p.data.left) return bad(res, `The count has changed: it's ${now} now. Check it and try again.`, 409);
     const packs = price == null ? packsOf(was.packs) : [...packsOf(was.packs), { date: p.data.date || localDay(nowIso()), price }];
-    db.prepare("UPDATE coffee_filters SET stockCount=stockCount+?, packs=?, updatedAt=? WHERE id=?").run(add ?? 0, packsJson(packs), nowIso(), was.id);
+    db.transaction(() => {
+      if (opId) {
+        db.prepare("DELETE FROM pack_ops WHERE createdAt < ?").run(new Date(Date.now() - 86_400_000).toISOString());
+        db.prepare("INSERT INTO pack_ops (opId, filterId, createdAt) VALUES (?,?,?)").run(opId, was.id, nowIso());
+      }
+      db.prepare("UPDATE coffee_filters SET stockCount=stockCount+?, packs=?, updatedAt=? WHERE id=?").run(add ?? 0, packsJson(packs), nowIso(), was.id);
+    })();
     res.json(get(was.id));
   });
 

@@ -53,7 +53,7 @@ export function startPrep(o: { plan: PuckPrep | undefined; brewerId: string | nu
 }
 
 /** Said in a recipe's text (CoffeeJSON has no puck prep). */
-export const prepNote = (raw: unknown): string | null => { const w = readPrep(raw)?.map((x) => (x.name ? `${x.step} (${quoted(x.name)})` : quoted(x.step))).join(", "); return w ? `Puck prep: ${w}.` : null; };
+export const prepNote = (raw: unknown): string | null => { const w = readPrep(raw)?.map((x) => (x.name ? `${quoted(x.step)} (${quoted(x.name)})` : quoted(x.step))).join(", "); return w ? `Puck prep: ${w}.` : null; };
 const quoted = (s: string) => (/[,()“”]/.test(s) ? `“${s.replace(/[“”]/g, "")}”` : s);
 /** That paragraph read back, only when it's exactly what Brewlab writes. */
 export function readPrepNote(notes: string): { block: string; prep: NonNullable<PuckPrep> } | null {

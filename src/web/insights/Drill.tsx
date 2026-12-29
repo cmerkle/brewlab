@@ -19,6 +19,8 @@ export type Drill = {
   title: string; sub?: string; period?: string; noun?: "brew" | "cup"; testId?: string;
   cups?: Cup[]; bags?: InsightBag[]; uses?: InsightUse[]; coverage?: string; coffeeGrams?: boolean;
   caffeine?: boolean;
+  /** All on one day, which the heading names: rows say the time instead. */
+  oneDay?: boolean;
   /** Caffeine from drinks nobody brewed here. */
   drinks?: CaffeineDrink[];
   /** Gear and filters bought, with what they cost. */
@@ -61,12 +63,13 @@ export function DrillSheet({ d, onClose, onOpen, onDrink }: { d: Drill; onClose:
     e.preventDefault();
     afterDrill(onClose, leave(d, () => { location.hash = hash; }));
   } });
+  const when = (at: string) => (d.caffeine ? new Date(at).toLocaleString(undefined, { ...(d.oneDay ? {} : { dateStyle: "medium" }), timeStyle: "short" }) : fmtDate(at));
   const rows = (cups: Cup[]) => (
     <ul className="taste-cups">
       {cups.map((b) => (
         <li key={b.id}>
           <button type="button" className="taste-cup" onClick={() => afterDrill(onClose, leave(d, () => onOpen(b)))}>
-            <span>{b.bag?.name ?? b.coffee ?? "A coffee"}<span className="muted small">{fmtDate(b.brewedAt)}{b.recipeName ? ` · ${b.recipeName}` : ""}{d.coffeeGrams ? ` · ${gramsOf(b).toLocaleString(undefined, { maximumFractionDigits: 2 })} g of coffee` : ""}{d.caffeine ? ` · ${Math.round(caffeineShareMg(b))} mg estimated` : ""}</span>
+            <span>{b.bag?.name ?? b.coffee ?? "A coffee"}<span className="muted small">{when(b.brewedAt)}{b.recipeName ? ` · ${b.recipeName}` : ""}{d.coffeeGrams ? ` · ${gramsOf(b).toLocaleString(undefined, { maximumFractionDigits: 2 })} g of coffee` : ""}{d.caffeine ? ` · ${Math.round(caffeineShareMg(b))} mg estimated` : ""}</span>
               {d.scales?.length ? (
                 <span className="taste-cup-scale" data-testid="drill-scale">
                   <SliderDots values={b.sliders ?? undefined} defs={d.scales.filter((def) => def.id !== ROASTER_NOTE_SCALE.id)} />
@@ -113,8 +116,8 @@ export function DrillSheet({ d, onClose, onOpen, onDrink }: { d: Drill; onClose:
         </ul>}
         {d.drinks && d.drinks.length > 0 && <ul className="taste-cups" data-testid="drill-drinks">
           {d.drinks.map((x) => {
-            const body = <span>{x.name}<span className="muted small">{fmtDate(x.drankAt)} · {Math.round(x.mg).toLocaleString()} mg</span></span>;
-            return <li key={x.id}>{onDrink ? <button type="button" className="taste-cup" aria-label={`Edit ${x.name}, ${Math.round(x.mg)} mg`} onClick={() => afterDrill(onClose, () => onDrink(x))}>{body}</button> : <div className="taste-cup">{body}</div>}</li>;
+            const body = <span>{x.name}<span className="muted small">{when(x.drankAt)} · {Math.round(x.mg).toLocaleString()} mg</span></span>;
+            return <li key={x.id}>{onDrink ? <button type="button" className="taste-cup" aria-label={`Edit ${x.name}, ${Math.round(x.mg)} mg`} onClick={() => afterDrill(onClose, () => onDrink(x))}>{body}<span className="taste-cup-edit small">Edit</span></button> : <div className="taste-cup">{body}</div>}</li>;
           })}
         </ul>}
         {d.gear && d.gear.length > 0 && <ul className="taste-cups">

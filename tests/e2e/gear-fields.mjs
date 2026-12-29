@@ -17,18 +17,24 @@ const open = async (id, tab = "brewers") => {
   await page.goto(`${base}/#/brew/gear/${tab}`);
   await page.reload();
   await page.getByTestId(`gear-${id}`).getByRole("button", { name: "Edit" }).click();
-  await list.waitFor();
+  await page.locator("#ge-name").waitFor();
 };
-const save = async () => { await page.getByRole("button", { name: "Save", exact: true }).click(); await list.waitFor({ state: "detached" }); };
+const save = async () => { await page.getByRole("button", { name: "Save", exact: true }).click(); await page.locator("#ge-name").waitFor({ state: "detached" }); };
 try {
   await open(aiden.id);
-  assert.deepEqual(await list.locator("input").evaluateAll((x) => x.map((i) => i.value)), ["Single-serve basket", "Batch basket"]);
-  assert.match(await page.getByTestId("ge-automatic-fixed").innerText(), /Brews by itself\s+Yes, with its own brew screen/);
-  await list.scrollIntoViewIfNeeded();
+  const fits = page.getByTestId("ge-fits");
+  assert.deepEqual(await fits.locator("select").evaluateAll((x) => x.map((i) => i.value)), ["ss", "wedge-2", "batch", "basket-8-12"], "each basket beside its filter");
+  assert.match(await page.getByTestId("ge-automatic-fixed").innerText(), /^Brews by itself\s+Yes$/);
+  await fits.scrollIntoViewIfNeeded();
   if (shots) await page.screenshot({ path: `${shots}/gear-fields.png` });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "nothing runs off a small phone");
   await save();
   assert.deepEqual(await variants(aiden.id), ["Single-serve basket", "Batch basket"], "saving changes nothing");
+  // Another filter for one basket, and one that goes in both.
+  await open(aiden.id);
+  await page.getByTestId("ge-fits-add").click(); await page.locator("#ge-fits-2").selectOption("cone-02"); await page.locator("#ge-fits-2-basket").selectOption("ss");
+  await page.locator("#ge-fits-1").selectOption("basket-4-6"); await save();
+  assert.deepEqual((await api("GET", "gear")).find((g) => g.id === aiden.id).filterFits, [{ fit: "wedge-2", methods: ["pourover"] }, { fit: "basket-4-6", methods: ["batch"] }, { fit: "cone-02", methods: ["pourover"] }], "another shape stays in its basket");
 
   await open(drip.id);
   assert.equal(await list.locator("input").count(), 0);

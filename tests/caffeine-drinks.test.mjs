@@ -43,6 +43,8 @@ test("added, changed, removed; bad ones refused", async () => {
   assert.equal(exportAll(db).caffeine_drinks?.length ?? exportAll(db).tables?.caffeine_drinks?.length, 1, "in the export");
   assert.equal((await call("GET", "/export/mine")).body.caffeineDrinks.length, 1);
 
+  assert.deepEqual([(await call("GET", "/setup")).body.empty, (await call("POST", "/setup/restore", { app: "brewlab", gear_items: [] })).status], [false, 409], "an install with only these isn't empty");
+
   // Another person's can't be read (Insights not shared), changed or removed.
   db.prepare("INSERT INTO users (id, name, role, createdAt, updatedAt) VALUES (2, 'Sam', 'member', ?, ?)").run(now, now);
   db.prepare("UPDATE caffeine_drinks SET userId=2").run();

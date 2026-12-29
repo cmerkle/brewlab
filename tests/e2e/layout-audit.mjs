@@ -134,6 +134,11 @@ const PAGES = [
     await p.reload(); await p.locator('[data-testid="accessories"] [data-testid="gear-toggle"]').first().click(); } },
   { name: "dialog: Accessory editor", after: true, hash: "brew/gear/accessories", dialog: true, act: async (p) => {
     await p.locator('[data-testid="accessories"]').getByRole("button", { name: "Edit" }).first().click(); await p.locator("#go-retired").click(); await p.locator("#go-retired-on").waitFor(); } },
+  { name: "dialog: Aiden editor baskets", after: true, hash: "brew/gear/brewers", dialog: true, act: async (p) => {
+    await p.evaluate(async () => {
+      if (!(await (await fetch("/api/gear")).json()).some((g) => g.profiles)) await fetch("/api/gear/from-catalog", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ catalogId: "fellow-aiden" }) });
+    });
+    await p.reload(); await p.locator("article").filter({ hasText: "Fellow Aiden" }).getByRole("button", { name: "Edit" }).click(); await p.getByTestId("ge-fits").scrollIntoViewIfNeeded(); } },
   { name: "dialog: Brewer editor filters", hash: "brew/gear/brewers", dialog: true, act: async (p) => {
     await p.locator("article").first().getByRole("button", { name: "Edit" }).click(); await p.getByTestId("ge-fits-add").click();
     await p.getByTestId("ge-fits").scrollIntoViewIfNeeded();

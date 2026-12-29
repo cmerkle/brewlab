@@ -45,6 +45,11 @@ test("what's left follows the brews made since the count", async () => {
     assert.equal((await call("PUT", `/filters/${paper.id}/stock`, { add: 100, left: 39 })).left, 139);
     const again = await raw("PUT", `/filters/${paper.id}/stock`, { add: 100, left: 39 });
     assert.equal(again.status, 409, "the same tap twice adds one pack"); assert.match(again.body.error, /139 now/);
+    // Not counted: the same request sent again (its reply was lost) is one purchase; another one the same day is a second.
+    const plain = await call("POST", "/filters", { name: "Example Plain", material: "paper", fits: [] }), pack = (opId) => call("PUT", `/filters/${plain.id}/stock`, { price: 10.5, opId });
+    await pack("pack-op-one"); assert.equal((await pack("pack-op-one")).packs.length, 1);
+    assert.equal((await pack("pack-op-two")).packs.length, 2);
+    assert.equal((await raw("PUT", `/filters/${paper.id}/stock`, { price: 1, opId: "pack-op-one" })).status, 409, "one filter's id isn't another's");
     await call("PUT", `/filters/${paper.id}`, { name: "Example Cone 02", material: "paper", fits: [] });
     assert.equal(await left(paper.id), 139, "saving the editor keeps the count");
     await call("DELETE", `/brews/${one.id}`);

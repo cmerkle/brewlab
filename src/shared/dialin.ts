@@ -2,7 +2,7 @@
 // cups on the compass (the dial-in scales). Pure functions over a coffee's brews; the card is src/web/brew/DialIn.tsx.
 
 import { prepWords, samePrep, type PuckPrep } from "./puckprep.js";
-import { basketKey, basketWords as nameOf, sameBasket, type BasketUsed } from "./basket.js";
+import { basketNameKey, basketWords as nameOf, sameBasket, type BasketUsed } from "./basket.js";
 import { filtersKey, filtersWords, sameFilters, type FiltersUsed } from "./coffeefilter.js";
 import { bladeWords } from "./blade.js";
 import type { Step } from "./brew.js";
@@ -243,10 +243,10 @@ export const FILTER_KEYS: Record<keyof DialFilter, (b: DialBrew) => string> = {
   recipe: (b) => (b.recipeId != null ? `r${b.recipeId}` : b.recipeName ?? ""),
   water: (b) => (b.waterId != null ? `w${b.waterId}` : b.waterName ?? ""),
   filter: (b) => filtersKey(b.filters) ?? "",
-  basket: (b) => basketKey(b.basket) ?? "",
+  basket: (b) => (basketNameKey(b.basket) ? `${b.brewerId ?? b.brewerName ?? ""}|${basketNameKey(b.basket)}` : ""),
 };
 /** Cups like this one: the same gear (brewer, grinder, basket and filter, an unrecorded basket or filter counting as the same); recipe and water are left open, so they can be compared (owner's choice). */
-export const comparableTo = (b: DialBrew): DialFilter => ({ brewer: FILTER_KEYS.brewer(b), grinder: FILTER_KEYS.grinder(b), recipe: null, water: null, filter: filtersKey(b.filters) && `~${filtersKey(b.filters)}`, basket: basketKey(b.basket) && `~${basketKey(b.basket)}` });
+export const comparableTo = (b: DialBrew): DialFilter => ({ brewer: FILTER_KEYS.brewer(b), grinder: FILTER_KEYS.grinder(b), recipe: null, water: null, filter: filtersKey(b.filters) && `~${filtersKey(b.filters)}`, basket: FILTER_KEYS.basket(b) ? `~${FILTER_KEYS.basket(b)}` : null });
 export function applyFilter<T extends DialBrew>(brews: T[], f: DialFilter): T[] {
   return brews.filter((b) => (Object.keys(f) as (keyof DialFilter)[]).every((k) => f[k] == null || FILTER_KEYS[k](b) === f[k] || ((k === "filter" || k === "basket") && f[k]!.startsWith("~") && ["", f[k]!.slice(1)].includes(FILTER_KEYS[k](b)))));
 }

@@ -76,6 +76,7 @@ try {
   await page.waitForFunction(async () => (await (await fetch("/api/brews")).json()).some((b) => b.recipeName === "Example shot"));
   const b = (await send("GET", "/brews")).find((x) => x.recipeName === "Example shot");
   assert.deepEqual(b.basket, { id: "double", name: "Double", grams: 18 });
+  await gone(); await page.waitForTimeout(300); // the closing screen steps back in history first
   await go(`brew/log/brew-${b.id}`);
   await page.getByText("Double (18 g)").first().waitFor();
   await shot("brew", page.getByText("Double (18 g)").first());

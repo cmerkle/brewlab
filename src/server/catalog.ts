@@ -335,7 +335,7 @@ const entryBaskets = (l: Basket[]) => l.filter((b) => b.grams != null).map((b) =
  * the library entry it came from (its saved ranges + where they come from, version bumped).
  * Validated with the same schema as the library, so what the app says is fine, CI says is fine.
  */
-export function libraryEntryFor(g: GearRowForEntry, info: { confidence?: string; source?: string; note?: string }) {
+export function libraryEntryFor(g: GearRowForEntry, info: { confidence?: string; source?: string; note?: string; basketsSource?: string }) {
   const base = g.catalogId ? catalogGear(g.catalogId) : null;
   const ranges = g.type === "grinder" && g.grindRanges && (Object.keys(g.grindRanges.methods ?? {}).length || g.grindRanges.unsupported?.length || g.grindRanges.secondaryLabel) ? g.grindRanges : null;
   const est = (g.rangeInfo?.estimated ?? []).filter((m) => ranges?.methods?.[m]);
@@ -347,13 +347,16 @@ export function libraryEntryFor(g: GearRowForEntry, info: { confidence?: string;
         ...(est.length ? { estimated: est, estimateNote: g.rangeInfo?.estimateNote ?? "" } : {}),
       }
     : undefined;
+  // Baskets go along only with the maker's page that lists them: without one the rest can still be suggested.
+  const basketsSource = info.basketsSource?.trim() || base?.basketsSource;
+  const baskets = g.type === "brewer" && g.baskets?.length && basketsSource ? { baskets: entryBaskets(g.baskets), basketsSource } : { baskets: base?.baskets, basketsSource: base?.basketsSource };
   const clean = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== null && !(Array.isArray(v) && !v.length)));
   let kind: "new" | "update";
   let entry: Record<string, unknown>;
   if (base) {
     kind = "update";
     const { grindRanges: _r, rangeInfo: _i, ...rest } = base;
-    entry = clean({ ...rest, version: base.version + 1, coffeejsonId: g.coffeejsonId || base.coffeejsonId, filterFits: g.filterFits ?? base.filterFits, baskets: g.baskets ? entryBaskets(g.baskets) : base.baskets,
+    entry = clean({ ...rest, version: base.version + 1, coffeejsonId: g.coffeejsonId || base.coffeejsonId, filterFits: g.filterFits ?? base.filterFits, ...baskets,
       // Your version of a grinder goes along ([] = taken out); null is a copy from before grinders had one.
       variants: g.type === "grinder" && g.variants ? g.variants : base.variants, grindRanges: ranges ?? undefined, rangeInfo });
   } else {
@@ -363,7 +366,7 @@ export function libraryEntryFor(g: GearRowForEntry, info: { confidence?: string;
       id, version: 1, name: g.name, brand: g.brand ?? null, type: g.type, coffeejsonId: g.coffeejsonId || undefined, category: g.category ?? undefined,
       details: g.details, units: g.type === "grinder" ? g.units : undefined, burrs: g.type === "grinder" ? g.burrs : undefined,
       variants: g.variants,
-      defaultMethod: g.type === "brewer" ? g.defaultMethod : undefined, automatic: (g.type === "brewer" && g.automatic) ? true : undefined, profiles: g.type === "brewer" ? g.profiles ?? undefined : undefined, filterFits: g.type === "brewer" ? g.filterFits ?? undefined : undefined, baskets: g.type === "brewer" && g.baskets ? entryBaskets(g.baskets) : undefined,
+      defaultMethod: g.type === "brewer" ? g.defaultMethod : undefined, automatic: (g.type === "brewer" && g.automatic) ? true : undefined, profiles: g.type === "brewer" ? g.profiles ?? undefined : undefined, filterFits: g.type === "brewer" ? g.filterFits ?? undefined : undefined, ...baskets,
       grindRanges: ranges ?? undefined, rangeInfo,
     });
     if (!("brand" in entry)) entry = { ...entry, brand: null };

@@ -11,7 +11,7 @@ import { AutoTextarea, asSuggestions, ErrorBox, Field, FullScreen, ListTextInput
 import { httpUrl } from "../../shared/url";
 import { AddPack, PastBrews } from "./FilterStock";
 import { brewersTaking, countable, isLow, leftWords, COLOR_LABELS, FILTER_COLORS, FILTER_MATERIALS, MATERIAL_LABELS, materialWords, MAX_FITS, type FilterFit } from "../../shared/coffeefilter";
-import { AIDEN_PROFILES, BASKETS } from "../../shared/aiden";
+import { AIDEN_PROFILES, BASKET_METHOD, BASKETS, fitBasket, type AidenBasket } from "../../shared/aiden";
 import { METHOD_LABELS } from "../../shared/grind";
 import { RemoveButton } from "../parts";
 
@@ -205,26 +205,33 @@ function ShapeOptions({ cat, value, none }: { cat: FilterCatalog | null; value: 
   </>;
 }
 
-/** The filter shapes a brewer takes: a plain list (owner, 2026-12-29). What the library knows about a shape's basket (`methods`) stays with it until the shape is changed. */
-export function FitFields({ id, label, info, values, onChange }: {
-  id: string; label: string; info?: React.ReactNode; values: FilterFit[]; onChange: (v: FilterFit[]) => void;
+/** The filter shapes a brewer takes. `aiden`: each beside the basket it goes in (owner, 2026-12-29); any other brewer has a plain list, and what the library knows
+ *  about a shape (`methods`) stays with it until the shape is changed. */
+export function FitFields({ id, label, info, values, onChange, aiden = false }: {
+  aiden?: boolean; id: string; label: string; info?: React.ReactNode; values: FilterFit[]; onChange: (v: FilterFit[]) => void;
 }) {
   const cat = useFilterCatalog();
   const { button, panel } = useInfo(label, info);
   const add = useRef<HTMLButtonElement>(null);
+  const inBasket = (fit: string, b: string): FilterFit => (b ? { fit, methods: [BASKET_METHOD[b as AidenBasket]] } : { fit });
+  const bare = aiden ? (Object.keys(BASKETS) as AidenBasket[]).find((b) => !values.some((v) => (fitBasket(v) ?? b) === b)) ?? "" : "";
+  const what = aiden ? "filter" : "shape";
   return (
     <div className="field list-fields" role="group" aria-labelledby={`${id}-label`} data-testid={id}>
       <div className="label-info"><span className="label" id={`${id}-label`}>{label}</span>{button}</div>
       {panel}
       {values.map((v, i) => (
-        <div className="list-line" key={i}>
-          <select id={`${id}-${i}`} aria-label={`Shape ${i + 1}`} value={v.fit} onChange={(e) => onChange(values.map((x, j) => (j === i ? { fit: e.target.value } : x)))}>
+        <div className={`list-line ${aiden ? "basket-fit" : ""}`} key={i}>
+          {aiden && <select id={`${id}-${i}-basket`} aria-label={`Basket for filter ${i + 1}`} value={fitBasket(v) ?? ""} onChange={(e) => onChange(values.map((x, j) => (j === i ? inBasket(x.fit, e.target.value) : x)))}>
+            {Object.entries(BASKETS).map(([b, word]) => <option key={b} value={b}>{word}</option>)}<option value="">Both baskets</option>
+          </select>}
+          <select id={`${id}-${i}`} aria-label={aiden ? `Filter ${i + 1}` : `Shape ${i + 1}`} value={v.fit} onChange={(e) => onChange(values.map((x, j) => (j === i ? (aiden ? { ...x, fit: e.target.value } : { fit: e.target.value }) : x)))}>
             <ShapeOptions cat={cat} value={v.fit} none="Choose a shape…" />
           </select>
-          <RemoveButton label={`Remove shape ${i + 1}`} onClick={() => { onChange(values.filter((_, j) => j !== i)); add.current?.focus(); }} />
+          <RemoveButton label={`Remove ${what} ${i + 1}`} onClick={() => { onChange(values.filter((_, j) => j !== i)); add.current?.focus(); }} />
         </div>
       ))}
-      <button type="button" className="small-btn" ref={add} disabled={values.length >= MAX_FITS} data-testid={`${id}-add`} onClick={() => onChange([...values, { fit: "" }])}>+ Add {values.length ? "another" : "a"} shape</button>
+      <button type="button" className="small-btn" ref={add} disabled={values.length >= MAX_FITS} data-testid={`${id}-add`} onClick={() => onChange([...values, inBasket("", bare)])}>+ Add {values.length ? "another" : "a"} {what}</button>
     </div>
   );
 }

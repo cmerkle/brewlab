@@ -19,7 +19,7 @@ import { householdKeysIn, householdSettings, restoreHousehold } from "./settings
 export const DEMO_DIR = process.env.DEMO_DIR || path.resolve("demo");
 
 // Parents before children, so links resolve on restore.
-const DATA_TABLES = ["gear_items", "inventory_items", "water_recipes", "coffee_filters", "recipes", "brews", "board_editions", "picks", "tastings", "avoids"] as const;
+const DATA_TABLES = ["gear_items", "inventory_items", "water_recipes", "coffee_filters", "recipes", "brews", "board_editions", "picks", "tastings", "avoids", "caffeine_drinks"] as const;
 
 function isEmpty(db: DB) {
   return DATA_TABLES.every((t) => (db.prepare(`SELECT COUNT(*) n FROM ${t}`).get() as { n: number }).n === 0);
@@ -234,7 +234,7 @@ export function setupRouter(db: DB) {
         // Older exports: the one Discover status is the admin's.
         if (Array.isArray(ex.refresh_state) && ex.refresh_state[0] && !Array.isArray(ex.discover_state))
           ex.discover_state = [{ userId: 1, lastRunAt: ex.refresh_state[0].lastRunAt ?? null, lastStatus: ex.refresh_state[0].lastStatus ?? null, lastNote: ex.refresh_state[0].lastNote ?? null }];
-        for (const table of [...DATA_TABLES, "refresh_candidates", "user_settings", "discover_state", "brew_drinkers", "bag_notes", "brew_suggestions", "coffee_uses", "caffeine_drinks", "bag_corrections", "gear_care", "brew_ops"] as const) {
+        for (const table of [...DATA_TABLES, "refresh_candidates", "user_settings", "discover_state", "brew_drinkers", "bag_notes", "brew_suggestions", "coffee_uses", "bag_corrections", "gear_care", "brew_ops"] as const) {
           const rows: any[] = Array.isArray(ex[table]) ? ex[table] : [];
           if (!rows.length) continue;
           const cols = new Set((db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name));

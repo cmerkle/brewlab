@@ -37,6 +37,8 @@ try {
   // The day's list has it; a tap changes or deletes it.
   await page.getByTestId("chart-caffeine").getByRole("button", { name: /Open details/ }).last().click();
   await page.getByTestId("drill-drinks").getByText("Café latte").waitFor();
+  assert.equal(await page.getByRole("dialog").getByRole("heading").first().innerText(), "Caffeine");
+  assert.match(await page.getByTestId("drill-drinks").innerText(), /\d:\d\d.*150 mg\s+Edit/s, "its time, and that it can be changed");
   await shot("drill");
   await page.getByRole("button", { name: "Edit Café latte, 150 mg" }).click();
   await page.locator("#cd-mg").fill("90");

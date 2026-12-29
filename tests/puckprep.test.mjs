@@ -82,7 +82,7 @@ test("another prep is a change; one not recorded isn't; the note reads back; ite
   assert.equal(P.samePrep([s("Tamp", "A")], [s("Tamp", "B")]), false);
   assert.equal(P.samePrep([s("Tamp"), s("WDT")], [s("WDT"), s("Tamp")]), false, "another order is another prep");
   assert.ok(changesBetween({ id: 1, ...x([s("Tamp")]) }, { id: 2, ...x([s("WDT"), s("Tamp")]) }, []).some((c) => c.field === "prep"));
-  for (const l of [[s("WDT", "Needles, 0.3 mm (new)"), s("Knock, twice")], [s("Tamp")]]) assert.deepEqual(P.readPrepNote(`Hello.\n\n${P.prepNote(l)}`).prep, l);
+  for (const l of [[s("WDT", "Needles, 0.3 mm (new)"), s("Knock, twice")], [s("Tap (twice)", "Example Tool"), s("Tamp", "Big (58)")], [s("Tamp")]]) assert.deepEqual(P.readPrepNote(`Hello.\n\n${P.prepNote(l)}`).prep, l);
   assert.equal(P.readPrepNote("Puck prep: do it (well) and (twice)."), null);
   const ids = emptyIdMap(); ids.gear.set("a", "here");
   assert.deepEqual(bodyFor("recipes", { name: "R", puckPrep: [s("Tamp", "A", "a"), s("WDT", "B", "b")] }, ids).puckPrep.map((y) => y.id), ["here", null]);

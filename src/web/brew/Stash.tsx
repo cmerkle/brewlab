@@ -899,6 +899,7 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
       r = await api.post<ImportRes>(`/api/import/photo${read ? "" : "?read=0"}`, fd);
       applyDraft(r);
     } catch (e: any) {
+      if (!read) throw e; // the photo field says it
       setImp({ found: false, message: e.message });
     } finally {
       setBusy("");
@@ -1030,7 +1031,7 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
         )}
         {f.photo ? (
           <div className="photo-card"><RemovablePhoto className="bag-photo" src={f.photo} alt="Bag photo" onRemove={() => set("photo", null)} /></div>
-        ) : !demo && (bag || draft || f.url) ? <ImagePicker id="bf-attach" label="Photo" link={f.url ?? ""} disabled={!!busy} onImage={(file) => fromPhoto(file, false)} /> : null}
+        ) : !demo && (bag || copyOf || carried || draft || f.url || !importOpen) ? <ImagePicker id="bf-attach" label="Photo" link={f.url ?? ""} disabled={!!busy} onImage={(file) => fromPhoto(file, false)} /> : null}
         <div className="group">
           {text("name", "Name")}{text("roaster", "Roaster")}
           <Field label="Roast level" htmlFor="bf-roastLevel">

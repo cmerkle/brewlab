@@ -69,7 +69,9 @@ test("saved with a recipe and a brew; renaming follows, removing keeps the name,
   assert.equal((await call("PUT", `/gear/${m.id}`, { type: "brewer", name: "Example Machine", defaultMethod: "espresso" })).body.baskets.length, 2, "left out = kept");
   m = (await call("PUT", `/gear/${m.id}`, { ...m, baskets: [{ ...m.baskets[1], name: "Precision", grams: 20 }] })).body;
   assert.deepEqual((await recipe(r.id)).basket, { id: "double", name: "Precision", grams: 20 });
-  assert.deepEqual((await brew(b.id)).basket, { id: "double", name: "Precision", grams: 20 });
+  assert.deepEqual((await brew(b.id)).basket, { id: "double", name: "Precision", grams: 18 }, "a past brew keeps the size it was made with");
+  await call("PUT", `/brews/${b.id}`, { basket: { id: "double", name: "Precision", grams: 20 }, notes: "Edited" });
+  assert.equal((await brew(b.id)).basket.grams, 18, "also when it's edited");
   // Rating a brew leaves its basket; moving it to another brewer clears it.
   await call("PUT", `/brews/${b.id}`, { rating: 4 });
   assert.equal((await brew(b.id)).basket.name, "Precision");
@@ -96,6 +98,9 @@ test("dialing in: another basket is another setup and a change; advice never ask
   const cup = (id, basket) => ({ id, brewedAt: `2026-01-0${id}`, rating: 4, doseG: 18, waterG: 36, tempC: 93, grindSetting: 10, grinderId: "g", brewerId: "m", brewerName: "M", grinderName: "G", recipeName: "R", basket });
   const D = { id: "d", name: "Double", grams: 18 }, P = { id: "p", name: "Precision", grams: 18 };
   assert.equal(applyFilter([cup(1, D), cup(2, P), cup(3, null)], comparableTo(cup(4, D))).length, 2, "not recorded counts as the same");
+  const fixed = { ...D, grams: 20 };
+  assert.equal(applyFilter([cup(1, D), cup(2, P)], comparableTo(cup(4, fixed))).length, 1, "a corrected size is still the same basket");
+  assert.deepEqual(changesBetween(cup(1, D), cup(2, fixed), { grind: String, temp: String }), []);
   const fmt = { grind: (_b, n) => String(n), temp: String };
   assert.deepEqual(changesBetween(cup(1, D), cup(2, P), fmt).map((c) => c.text), ["Basket Double (18 g) → Precision (18 g)"]);
   const vocab = loadBrewVocab().vocab;
@@ -125,4 +130,26 @@ test("assistant: Brew setup says the basket and when the dose is too big for it"
   assert.equal(run({}).basket, "Double (18 g)");
   assert.ok(run({ doseG: 22 }).why.some((w) => /may not fit/.test(w)));
   assert.equal(run({ basket: "single" }).basket, "Single (9 g)");
+});
+
+test("a long name: saved again, and used by a recipe", async () => {
+  const name = "Precision double basket for a standard bottomless 58 millimeter portafilter";
+  let m = (await call("POST", "/gear", { type: "brewer", name: "Long Machine", defaultMethod: "espresso", baskets: [{ name, grams: 18 }, { name: `${name} two`, grams: 20 }] })).body;
+  assert.ok(m.baskets.every((b) => b.id.length <= 60) && m.baskets[0].id !== m.baskets[1].id);
+  assert.equal((await call("PUT", `/gear/${m.id}`, m)).status, 200);
+  assert.equal((await call("POST", "/recipes", { name: "Long shot", brewerId: m.id, method: "espresso", doseG: 18, waterG: 36, basket: m.baskets[0], steps: [] })).body.basket.name, name);
+  // One saved with a longer id, before they were kept short.
+  const old = [{ id: "a".repeat(75), name: "Old", grams: 18 }];
+  db.prepare("UPDATE gear_items SET baskets=? WHERE id=?").run(JSON.stringify(old), m.id);
+  assert.equal((await call("PUT", `/gear/${m.id}`, { ...m, baskets: old })).status, 200);
+});
+
+test("suggesting it to the library: baskets only with the maker's page", async () => {
+  const m = (await call("POST", "/gear", { type: "brewer", name: "Suggested Machine", brand: "Example", category: "espresso-machine", defaultMethod: "espresso", details: "An example.", baskets: [{ name: "Double", grams: 18 }] })).body;
+  const entry = async (basketsSource) => (await call("POST", `/gear/${m.id}/library-entry`, { basketsSource })).body;
+  const none = await entry("");
+  assert.deepEqual([none.issues, JSON.parse(none.json).baskets], [[], undefined]);
+  const page = await entry("https://maker.example/manual");
+  assert.deepEqual([page.issues, JSON.parse(page.json).baskets.length, JSON.parse(page.json).basketsSource], [[], 1, "https://maker.example/manual"]);
+  assert.match((await entry("not a link")).issues.join(), /https link/);
 });

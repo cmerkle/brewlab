@@ -429,7 +429,7 @@ export function RecipeEditor({ recipe, copyOf, onClose, draft, onBrew, initial, 
   const setStep = (i: number, patch: Partial<Step>) => { setError(null); setSteps(f.steps.map((s, j) => (j === i ? { ...s, ...patch } : s))); };
   const effMethod = f.method ?? methodOf({ method: null, brewerId: f.brewerId }, gear);
   // A new recipe starts like its method (a shot isn't 20 g to 320 g with a pour), and with its basket's size, until its amounts or steps are touched.
-  const starts = useBrewVocab()?.starts, starter = useRef(source || resume ? null : JSON.stringify([f.doseG, f.waterG, f.steps]));
+  const starts = useBrewVocab()?.starts, starter = useRef<string | null>(resume ? resume.starter ?? null : source ? null : JSON.stringify([f.doseG, f.waterG, f.steps]));
   useEffect(() => {
     if (starter.current == null || !starts || gear.find((g) => g.id === f.brewerId)?.profiles) return;
     if (JSON.stringify([f.doseG, f.waterG, f.steps]) !== starter.current) { starter.current = null; return; }
@@ -489,7 +489,7 @@ export function RecipeEditor({ recipe, copyOf, onClose, draft, onBrew, initial, 
   const itsGrinder = grinders.find((g) => g.id === f.grinderId), blade = byBlade(itsGrinder, f);
   const brewVocab = useBrewVocab();
   useReportEdits(onEdit, { f, base: base.current, aiden: prog });
-  useKeepForReload(keep ? "recipe-form" : null, recipe?.id ?? null, { f, base: base.current, aiden: prog, initial: initialForm.current, copyId: copyOf?.id });
+  useKeepForReload(keep ? "recipe-form" : null, recipe?.id ?? null, { f, base: base.current, aiden: prog, initial: initialForm.current, copyId: copyOf?.id, starter: starter.current });
   // The other basket has its own grind range (and the grind category says which basket it is): the setting moves to the same place there (and back again).
   /** Another brewer: a filter that's known not to go in it gives way to the only one of yours that does, else to none. */
   const basketWas = useRef<BasketUsed>(null);

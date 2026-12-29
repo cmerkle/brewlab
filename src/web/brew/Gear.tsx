@@ -4,7 +4,7 @@ import { useBrewVocab } from "./Advice";
 import { copyName } from "../../shared/copy";
 import { BLADE_GRINDER, isBlade } from "../../shared/blade";
 import { AiDraftNote, AI_EDIT_NOTE, useReportEdits, type DraftProps } from "./AiDraft";
-import { PROFILE_FORMATS } from "../../shared/aiden";
+import { AIDEN_PROFILES, PROFILE_FORMATS } from "../../shared/aiden";
 import { exportItem } from "../ItemsTransfer";
 import { CareFields, GearCareLines, careForm, careFromForm } from "./GearCare";
 import { LibraryRecipes, brewerOffer, type BrewerOffer } from "../Setup";
@@ -554,19 +554,19 @@ export function GearEditor({ item, copyOf, startType = "grinder", template, onCl
         )}
         {f.type === "brewer" && (
           <div className="group">
-            <ListFields id="ge-var" label={hasBaskets ? "Sizes" : "Sizes and baskets"} item={hasBaskets ? "size" : "size or basket"} values={f.variants} onChange={(v) => set("variants", v)} placeholder={hasBaskets ? "e.g. 54 mm portafilter" : "e.g. 02, Batch basket"} />
+            {!(f.profiles === AIDEN_PROFILES && f.variants.length > 0 && f.variants.every((v) => /^(single-serve|batch) basket$/i.test(v.trim()))) && <ListFields id="ge-var" label={hasBaskets ? "Sizes" : "Sizes and baskets"} item={hasBaskets ? "size" : "size or basket"} values={f.variants} onChange={(v) => set("variants", v)} placeholder={hasBaskets ? "e.g. 54 mm portafilter" : "e.g. 02, Batch basket"} />}
             <Field label="Grind category" htmlFor="ge-dm" info="Which grind range on your grinders this brewer uses. Recipes can still pick another (e.g. a Switch as pour-over).">
               <select id="ge-dm" value={f.defaultMethod ?? ""} onChange={(e) => set("defaultMethod", (e.target.value || null) as Method | null)}>
                 <option value="" disabled>Choose…</option>
                 {METHODS.map((m) => <option key={m} value={m}>{METHOD_LABELS[m]}</option>)}
               </select>
             </Field>
-            {f.profiles ? <div className="field" data-testid="ge-automatic-fixed"><span className="label">Brews by itself</span><span className="muted">Yes, with its own brew screen</span></div> : <Field label="Brews by itself" htmlFor="ge-automatic" info="For a drip coffee maker: you fill it, press start and it does the rest. Brewing on it shows what to do at the machine instead of the pour timer.">
+            {f.profiles ? <div className="field static-row" data-testid="ge-automatic-fixed"><span className="label">Brews by itself</span><span className="muted">Yes</span></div> : <Field label="Brews by itself" htmlFor="ge-automatic" info="For a drip coffee maker: you fill it, press start and it does the rest. Brewing on it shows what to do at the machine instead of the pour timer.">
               <Switch id="ge-automatic" checked={f.automatic} onChange={(v) => set("automatic", v)} aria-label="Brews by itself" />
             </Field>}
             {hasBaskets && <BasketFields id="ge-baskets" values={f.baskets} onChange={(v) => set("baskets", v)} shapes={f.filterFits} />}
-            <FitFields id="ge-fits" label="Filters it takes" values={f.filterFits} onChange={(v) => set("filterFits", v)}
-              info="The shapes of filter that go in it." />
+            <FitFields id="ge-fits" aiden={f.profiles === AIDEN_PROFILES} label={f.profiles === AIDEN_PROFILES ? "Baskets and filters" : "Filters it takes"} values={f.filterFits} onChange={(v) => set("filterFits", v)}
+              info={f.profiles === AIDEN_PROFILES ? "The filter each basket takes. Brewlab offers the right ones when you pick a basket." : "The shapes of filter that go in it."} />
             <Field label="Brew profiles" htmlFor="ge-profiles" info="For a brewer you can program. Its own settings then replace the standard ones in its recipes, and a recipe can be sent straight to it. For a Fellow Aiden, connect your Fellow account in Settings → Brewing. Leave it at None for any other brewer.">
               <select id="ge-profiles" value={f.profiles ?? ""} onChange={(e) => set("profiles", e.target.value || null)}>
                 <option value="">None</option>
@@ -611,14 +611,15 @@ function SuggestToLibrary({ item, onClose }: { item: GearT; onClose: () => void 
   const [confidence, setConfidence] = useState<string>(item.rangeInfo?.confidence ?? "manufacturer");
   const [source, setSource] = useState(item.rangeInfo?.source ?? "");
   const [note, setNote] = useState(item.rangeInfo?.note ?? "");
+  const [basketsSource, setBasketsSource] = useState("");
   const [entry, setEntry] = useState<LibraryEntry | null>(null);
   const hasRanges = item.type === "grinder" && Boolean(item.grindRanges && Object.keys(item.grindRanges.methods ?? {}).length);
   useEffect(() => {
     const t = setTimeout(() => {
-      api.post<LibraryEntry>(`/api/gear/${encodeURIComponent(item.id)}/library-entry`, { confidence, source, note }).then(setEntry).catch(() => {});
+      api.post<LibraryEntry>(`/api/gear/${encodeURIComponent(item.id)}/library-entry`, { confidence, source, note, basketsSource }).then(setEntry).catch(() => {});
     }, 250);
     return () => clearTimeout(t);
-  }, [item.id, confidence, source, note]);
+  }, [item.id, confidence, source, note, basketsSource]);
   const copy = async () => {
     if (await copyText(entry!.json)) toast("Copied");
     else toast("Couldn't copy — select the text instead", "err");
@@ -657,6 +658,10 @@ function SuggestToLibrary({ item, onClose }: { item: GearT; onClose: () => void 
             </Field>
           </>
         )}
+        {entry?.kind === "new" && !!item.baskets?.length && <>
+          <Field label="Basket sizes link (optional)" htmlFor="sg-baskets"><input id="sg-baskets" type="url" inputMode="url" placeholder="https://…" value={basketsSource} onChange={(e) => setBasketsSource(e.target.value)} autoCapitalize="off" spellCheck={false} /></Field>
+          <p className="muted small">The maker's page or manual that says how much each basket holds. Without it, the baskets are left out.</p>
+        </>}
         {!entry && <p className="muted">Preparing…</p>}
         {entry && (
           <>

@@ -29,7 +29,7 @@ export function tidyBaskets(list: readonly { id?: string | null; name: string; g
     const name = b.name.trim();
     if (!name || out.some((x) => key(x.name) === key(name))) continue;
     let id = b.id && !out.some((x) => x.id === b.id) ? b.id : null;
-    for (let base = key(name).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "basket", n = 1; !id; n++) { const to = n > 1 ? `${base}-${n}` : base; if (!ids.has(to)) { id = to; ids.add(to); } }
+    for (let base = key(name).replace(/[^a-z0-9]+/g, "-").slice(0, 40).replace(/^-|-$/g, "") || "basket", n = 1; !id; n++) { const to = n > 1 ? `${base}-${n}` : base; if (!ids.has(to)) { id = to; ids.add(to); } }
     out.push({ id, name, grams: gramsOf(b.grams), fit: b.fit || null });
   }
   return out.slice(0, MAX_BASKETS);
@@ -56,8 +56,10 @@ export const basketOn = (baskets: readonly Basket[] | null | undefined, used: { 
   (used && (baskets?.find((b) => used.id != null && b.id === used.id) ?? baskets?.find((b) => used.name && key(b.name) === key(used.name)))) || null;
 /** Equal for the same basket; null when not recorded. By name and size: ids are the brewer's own. */
 export const basketKey = (raw: unknown): string | null => { const b = readBasket(raw); return b && `${key(b.name)}|${b.grams ?? ""}`; };
-/** Whether two brews used the same one as far as both say. */
-export const sameBasket = (a: unknown, b: unknown) => { const x = basketKey(a), y = basketKey(b); return x == null || y == null || x === y; };
+/** The same, whatever size it was recorded at: correcting a basket's size leaves past brews' (names follow a rename). For brews on one brewer. */
+export const basketNameKey = (raw: unknown): string | null => { const b = readBasket(raw); return b && key(b.name); };
+/** Whether two brews on the same brewer used the same one as far as both say. */
+export const sameBasket = (a: unknown, b: unknown) => { const x = basketNameKey(a), y = basketNameKey(b); return x == null || y == null || x === y; };
 
 /** The most coffee that goes in it (`room` over its size), or null when its size isn't known. */
 export const basketMost = (raw: unknown, room: number): number | null => { const g = readBasket(raw)?.grams; return g == null ? null : g + room; };

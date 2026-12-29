@@ -2,6 +2,7 @@ import { Fragment, type ReactNode } from "react";
 import { basketWords } from "../../shared/basket";
 import { METHOD_LABELS } from "../../shared/grind";
 import { isBlade } from "../../shared/blade";
+import { AIDEN_PROFILES, BASKETS, fitBasket } from "../../shared/aiden";
 import type { Gear } from "../api";
 import { Menu, useData, useOneOpen } from "../ui";
 import { MetricIcon } from "../cards";
@@ -65,7 +66,7 @@ export function GearCard({ gear: g, photos, onEdit, onDuplicate }: { gear: Gear;
       ["Conversion", ranges ? `${ranges} ${ranges === 1 ? "range" : "ranges"}${confidence ? ` · ${confidence}` : ""}` : "No conversion data yet"] as [string, string],
     ] : []),
     ...(!grinder && g.defaultMethod ? [["Brews as", METHOD_LABELS[g.defaultMethod]] as [string, string]] : []),
-    ...(g.variants?.length ? [[grinder ? "Version" : "Variants", g.variants.join(", ")] as [string, string]] : []),
+    ...(g.variants?.length && !(g.profiles === AIDEN_PROFILES && g.filterFits?.some(fitBasket)) ? [[grinder ? "Version" : "Variants", g.variants.join(", ")] as [string, string]] : []),
     ...(g.baskets?.length ? [["Baskets", <>{g.baskets.map((b, i) => <Fragment key={b.id}>{i > 0 && " "}<span className="nowrap">{basketWords(b)}{i < g.baskets!.length - 1 && ","}</span></Fragment>)}</>] as [string, ReactNode]] : []),
     ...(usedWords ? [["Used by", usedWords] as [string, string]] : []),
     ...owned(g),
@@ -78,7 +79,7 @@ export function GearCard({ gear: g, photos, onEdit, onDuplicate }: { gear: Gear;
       {g.details && <p className="small muted">{g.details}</p>}
       <dl className="rows">
         {rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
-        {!grinder && !!g.filterFits?.length && <div data-testid="takes-filters"><dt>Filters</dt><dd>{g.filterFits.map((x, i) => <div key={i}>{shapes?.shapes.find((s) => s.id === x.fit)?.label ?? x.fit}</div>)}</dd></div>}
+        {!grinder && !!g.filterFits?.length && <div data-testid="takes-filters"><dt>Filters</dt><dd>{g.filterFits.map((x, i) => <div key={i}>{g.profiles === AIDEN_PROFILES && fitBasket(x) ? <span className="muted">{BASKETS[fitBasket(x)!]} · </span> : null}{shapes?.shapes.find((s) => s.id === x.fit)?.label ?? x.fit}</div>)}</dd></div>}
       </dl>
     </FoldCard>
   );

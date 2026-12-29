@@ -483,22 +483,24 @@ export function brewRouter(db: DB) {
     res.json(visibleRows(db, uidOf(req), "gear", { order: "type, name" }).map(gearRow));
   });
 
-  /** A brewer's baskets changed: the recipes and brews that used one follow its name and size; one taken off leaves both behind. */
+  /** A brewer's baskets changed: the recipes that use one follow its name and size, the brews its name (they keep the size they were made
+   *  with, owner's choice 2026-12-29; one that had no size gets it); one taken off leaves both behind. */
   const followBaskets = (brewerId: string, now: ReturnType<typeof tidyBaskets>) => {
     for (const t of ["recipes", "brews"] as const)
       for (const r of db.prepare(`SELECT id, basket FROM ${t} WHERE brewerId=? AND basket IS NOT NULL`).all(brewerId) as { id: number; basket: string }[]) {
         const used = readBasket(r.basket), own = used?.id == null ? null : now.find((b) => b.id === used.id);
         if (used?.id == null) continue;
-        const to = JSON.stringify(own ? usedBasket(own) : { ...used, id: null });
+        const to = JSON.stringify(own ? { ...usedBasket(own), ...(t === "brews" && used.grams != null ? { grams: used.grams } : {}) } : { ...used, id: null });
         if (to !== r.basket) db.prepare(`UPDATE ${t} SET basket=? WHERE id=?`).run(to, r.id);
       }
   };
-  /** A recipe's or brew's basket as saved: its brewer's own one (by id, else by name); a name the brewer doesn't have is kept as said. */
-  const basketValue = (raw: { id?: string | null; name: string; grams?: number | null } | null | undefined, brewerId: string | null | undefined): string | null => {
+  /** A recipe's or brew's basket as saved: its brewer's own one (by id, else by name); a name the brewer doesn't have is kept as said.
+   *  `made`: a saved brew's own on this brewer, which keeps the size it was made with. */
+  const basketValue = (raw: { id?: string | null; name: string; grams?: number | null } | null | undefined, brewerId: string | null | undefined, made?: BasketUsed): string | null => {
     const used = readBasket(raw);
     if (!used) return null;
     const own = basketOn(readBaskets(brewerId ? db.prepare("SELECT baskets FROM gear_items WHERE id=?").pluck().get(brewerId) : null), used);
-    return JSON.stringify(own ? usedBasket(own) : { ...used, id: null });
+    return JSON.stringify(own ? { ...usedBasket(own), ...(made?.id === own.id && made.grams != null ? { grams: made.grams } : {}) } : { ...used, id: null });
   };
   /** A tool was renamed (or deleted: `name` null): puck prep that used it follows, keeping the name of a deleted one. */
   const followTool = (id: string, name: string | null) => {
@@ -672,7 +674,7 @@ export function brewRouter(db: DB) {
     if (!row) return bad(res, "Gear not found", 404);
     const g = gearRow(row);
     const b = req.body ?? {};
-    res.json(libraryEntryFor(g as any, { confidence: typeof b.confidence === "string" ? b.confidence : undefined, source: typeof b.source === "string" ? b.source : undefined, note: typeof b.note === "string" ? b.note.slice(0, 1000) : undefined }));
+    res.json(libraryEntryFor(g as any, { confidence: typeof b.confidence === "string" ? b.confidence : undefined, source: typeof b.source === "string" ? b.source : undefined, note: typeof b.note === "string" ? b.note.slice(0, 1000) : undefined, basketsSource: typeof b.basketsSource === "string" ? b.basketsSource.slice(0, 500) : undefined }));
   });
   /** Replace a grinder's ranges with the library's current ones (offered, never automatic). */
   r.post("/gear/:id/convert-to-clicks", (req, res) => {
@@ -1043,7 +1045,7 @@ export function brewRouter(db: DB) {
     const basket = basketOf(d.waterG, d.method), t = d.tempC;
     return JSON.stringify(t != null && t >= AIDEN_LIMITS.temperature.min && t <= AIDEN_LIMITS.temperature.max && Math.abs(t - basketTemp(profile, basket)) > 0.25 ? shiftProfileTemp(profile, t, basket) : profile);
   };
-  const brewValues = (d: z.infer<typeof BrewSchema>, userId: number, keptRoasterNotes?: string[], legacyNotes = false, keptFilters: FiltersUsed = null, keptPrep: PuckPrep = null) => {
+  const brewValues = (d: z.infer<typeof BrewSchema>, userId: number, keptRoasterNotes?: string[], legacyNotes = false, keptFilters: FiltersUsed = null, keptPrep: PuckPrep = null, keptBasket: BasketUsed = null) => {
     const names = gearNames();
     let coffee = d.coffee ?? null, bag: any = null;
     let bagNotes: string[] = [];
@@ -1081,7 +1083,7 @@ export function brewRouter(db: DB) {
       steps: d.steps ? JSON.stringify(d.steps) : null, photos: JSON.stringify([...new Set(d.photos ?? [])]), inventoryId, rating: drank ? d.rating ?? null : null, brewerDrank: drank ? 1 : 0, drankMl: drank ? d.drankMl ?? null : null,
       notes: d.notes ?? null, totalTimeSec: d.totalTimeSec == null ? null : Math.round(d.totalTimeSec), brewedAt: d.brewedAt || nowIso(),
       waterId, waterName: waterId == null ? d.waterName ?? null : waterNameFor(db, waterId, d.waterName, userId), userId,
-      filters: filterValues(db, userId, d.filters, d.method ?? null, keptFilters), basket: basketValue(d.basket, brewerId), puckPrep: prepValue(d.puckPrep, userId, methodSaved({ ...d, recipeId }), keptPrep), ...targetValues(d), ...drinkValues({ ...d, recipeId }),
+      filters: filterValues(db, userId, d.filters, d.method ?? null, keptFilters), basket: basketValue(d.basket, brewerId, keptBasket), puckPrep: prepValue(d.puckPrep, userId, methodSaved({ ...d, recipeId }), keptPrep), ...targetValues(d), ...drinkValues({ ...d, recipeId }),
       // A bag's notes as brewed, an empty list included (so notes added to the bag later aren't offered on this brew); null = an
       // older brew from before the snapshot, left as it is unless there are notes to keep.
       roasterNotes: notes.length || (inventoryId != null && !legacyNotes) ? JSON.stringify(notes) : null, roasterNoteScores: JSON.stringify(drank ? checkedNoteScores(notes, d.roasterNoteScores) : []),
@@ -1295,7 +1297,7 @@ export function brewRouter(db: DB) {
       if (remade) p.data.method = aidenMethod(p.data, uid);
       const bagChanged = (p.data.inventoryId ?? null) !== ex.inventoryId;
       const keptNotes = bagChanged || ex.roasterNotes == null ? undefined : parseTags(ex.roasterNotes);
-      const v = brewValues(bagChanged && body.roasterNoteScores === undefined ? { ...p.data, roasterNoteScores: [] } : p.data, ex.userId, keptNotes, !bagChanged && ex.roasterNotes == null, readFilters(ex.filters), readPrep(ex.puckPrep));
+      const v = brewValues(bagChanged && body.roasterNoteScores === undefined ? { ...p.data, roasterNoteScores: [] } : p.data, ex.userId, keptNotes, !bagChanged && ex.roasterNotes == null, readFilters(ex.filters), readPrep(ex.puckPrep), (p.data.brewerId ?? null) === ex.brewerId ? readBasket(ex.basket) : null);
       if (!remade && ex.aidenProgram && (p.data.tempC ?? null) === ex.tempC && (body.aidenProgram === undefined || JSON.stringify(body.aidenProgram) === JSON.stringify(JSON.parse(ex.aidenProgram)))) v.aidenProgram = ex.aidenProgram;
       // A brew from when its grinder was a blade one keeps its size and time until the grind itself is changed.
       if (v.grinderId != null && v.grinderId === ex.grinderId && v.grindSetting == null && !v.preGround && p.data.grindSize === ex.grindSize && p.data.grindTimeSec === ex.grindTimeSec) Object.assign(v, { grindSize: ex.grindSize, grindTimeSec: ex.grindTimeSec });

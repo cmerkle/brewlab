@@ -45,19 +45,25 @@ export function ImagePicker({ id, label, onImage, disabled, onProcessing, link }
   const processing = useRef(false);
   const [linking, setLinking] = useState(false);
   const [typed, setTyped] = useState<string | null>(null);
-  const [found, setFound] = useState<string[] | null>(null);
-  const [looking, setLooking] = useState(false);
-  const url = typed ?? link ?? "";
+  // Each for the link it was asked for: with another one in the box it's no longer shown.
+  const [foundAt, setFound] = useState<{ at: string; photos: string[] } | null>(null);
+  const [lookingAt, setLooking] = useState<string | null>(null);
+  const [taking, setTaking] = useState(false);
+  const url = typed ?? link ?? "", at = url.trim(), now = useRef(at);
+  now.current = at;
+  const found = foundAt?.at === at ? foundAt.photos : null, looking = lookingAt === at && at !== "";
   const look = async () => {
-    if (looking || !url.trim()) return;
-    setLooking(true); setMsg(null); setFound(null);
-    try { setFound((await findPagePhotos(url.trim())).photos); }
-    catch (e) { setMsg(e instanceof Error ? e.message : "Couldn't read that page."); }
-    finally { setLooking(false); }
+    if (looking || !at) return;
+    setLooking(at); setMsg(null); setFound(null);
+    try { const { photos } = await findPagePhotos(at); if (now.current === at) setFound({ at, photos }); }
+    catch (e) { if (now.current === at) setMsg(e instanceof Error ? e.message : "Couldn't read that page."); }
+    finally { setLooking((x) => (x === at ? null : x)); }
   };
   const takeFrom = async (token: string) => {
+    setTaking(true);
     try { const file = await pagePhotoFile(token); await take(file, "product.jpg"); }
     catch (e) { setMsg(e instanceof Error ? e.message : "Couldn't load that photo."); }
+    finally { setTaking(false); }
   };
   const take = async (blob: Blob | null | undefined, name?: string) => {
     if (!blob || disabled || processing.current) return;
@@ -120,11 +126,11 @@ export function ImagePicker({ id, label, onImage, disabled, onProcessing, link }
       </div>
       {link != null && linking && <div className="picker-link">
         <div className="row import-link-row">
-          <input id={`${id}-link`} type="url" inputMode="url" aria-label="Product link" placeholder="https://…" value={url} disabled={disabled} onChange={(e) => { setTyped(e.target.value); setFound(null); }}
+          <input id={`${id}-link`} type="url" inputMode="url" aria-label="Product link" placeholder="https://…" value={url} disabled={disabled || taking} onChange={(e) => { setTyped(e.target.value); setMsg(null); }}
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void look(); } }} />
-          <button type="button" onClick={() => void look()} disabled={disabled || looking || !url.trim()} data-testid={`${id}-find`}>{looking ? "Finding…" : "Find"}</button>
+          <button type="button" onClick={() => void look()} disabled={disabled || looking || taking || !at} data-testid={`${id}-find`}>{looking ? "Finding…" : "Find"}</button>
         </div>
-        {found && <PagePhotoChoices photos={found} disabled={disabled} onPick={(t) => void takeFrom(t)} onNone={() => { setFound(null); setMsg("The photos on that page couldn't be loaded."); }} />}
+        {found && <PagePhotoChoices photos={found} disabled={disabled || taking} onPick={(t) => void takeFrom(t)} onNone={() => { setFound(null); setMsg("The photos on that page couldn't be loaded."); }} />}
       </div>}
       <input ref={camera} id={`${id}-camera`} type="file" accept="image/*" capture="environment" hidden onChange={pick} aria-label="Take a photo" />
       <input ref={choose} id={`${id}-choose`} type="file" accept="image/*" hidden onChange={pick} aria-label="Choose a photo or file" />

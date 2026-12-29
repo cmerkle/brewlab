@@ -94,7 +94,7 @@ try {
   const aiden = await (await fetch(`${base}/api/gear/from-catalog`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ catalogId: "fellow-aiden" }) })).json();
   await page.reload(); await page.getByTestId("gear-tab-brewers").click();
   await page.getByTestId(`gear-${aiden.id}`).getByTestId("gear-toggle").click();
-  assert.match(await page.getByTestId(`gear-${aiden.id}`).getByTestId("takes-filters").innerText(), /Wedge #2 \(102\)\n+Basket, 8–12 cups/);
+  assert.match(await page.getByTestId(`gear-${aiden.id}`).getByTestId("takes-filters").innerText(), /Single-serve · Wedge #2 \(102\)\n+Batch · Basket, 8–12 cups/);
   await page.getByTestId(`gear-${v60.id}`).getByRole("button", { name: "Edit" }).click();
   assert.equal(await page.locator("#ge-fits-0").inputValue(), "cone-02");
   const width = page.viewportSize().width;
@@ -105,7 +105,8 @@ try {
   await page.locator("#ge-name").waitFor({ state: "detached" });
   assert.deepEqual((await get("/gear")).find((g) => g.id === v60.id).filterFits, [{ fit: "cone-03" }]);
   await page.getByTestId(`gear-${aiden.id}`).getByRole("button", { name: "Edit" }).click();
-  assert.equal(await page.getByTestId("ge-fits").locator("select").count(), 2, "the Aiden's is a plain list too");
+  assert.equal(await page.getByTestId("ge-fits").locator("select").evaluateAll((l) => l.map((e) => e.value).join()), "ss,wedge-2,batch,basket-8-12", "the Aiden's are beside their baskets");
+  assert.equal(await page.getByTestId("ge-var").count(), 0, "and the baskets aren't listed a second time");
   await page.getByTestId("ge-fits").scrollIntoViewIfNeeded(); if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/fits-aiden.png` });
   await page.locator("#ge-details").fill("Edited"); await page.getByRole("button", { name: "Save", exact: true }).click(); await page.locator("#ge-name").waitFor({ state: "detached" });
   assert.deepEqual((await get("/gear")).find((g) => g.id === aiden.id).filterFits, [{ fit: "wedge-2", methods: ["pourover"] }, { fit: "basket-8-12", methods: ["batch"] }], "an edit keeps what the library knows");
