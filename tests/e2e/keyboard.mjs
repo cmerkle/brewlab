@@ -32,17 +32,17 @@ try {
   for (let i = 0; i < 40; i++) { await p.keyboard.press("Tab"); if ((await focused()).dialog !== "Brew setup") outside++; }
   for (let i = 0; i < 15; i++) { await p.keyboard.press("Shift+Tab"); if ((await focused()).dialog !== "Brew setup") outside++; }
   check(outside === 0, `Tab and Shift+Tab stay in the dialog (${outside} escapes)`);
-  // A nested dialog: the ratio calculator from Brew setup.
-  const calcLink = p.getByRole("dialog", { name: "Brew setup" }).getByRole("button", { name: "Ratio calculator" });
-  await calcLink.focus();
+  // A nested dialog: a new step in Brew setup.
+  const addStep = p.getByRole("dialog", { name: "Brew setup" }).getByRole("button", { name: "+ Add step" });
+  await addStep.focus();
   await p.keyboard.press("Enter");
-  await p.getByRole("dialog", { name: "Ratio calculator" }).waitFor();
-  check((await focused()).dialog === "Ratio calculator", "a nested dialog takes focus");
+  await p.getByRole("dialog", { name: "Add step" }).waitFor();
+  check((await focused()).dialog === "Add step", "a nested dialog takes focus");
   check(await p.evaluate(() => [...document.querySelectorAll('[role="dialog"]')].find((d) => d.getAttribute("aria-label") === "Brew setup")?.hasAttribute("inert")), "the dialog underneath is inert");
   await p.keyboard.press("Escape");
-  await p.getByRole("dialog", { name: "Ratio calculator" }).waitFor({ state: "detached" });
+  await p.getByRole("dialog", { name: "Add step" }).waitFor({ state: "detached" });
   check(await p.getByRole("dialog", { name: "Brew setup" }).isVisible(), "Escape closes only the top dialog");
-  check((await focused()).text === "Ratio calculator", "focus returns to the button that opened it");
+  check((await focused()).text === "+ Add step", "focus returns to the button that opened it");
   check(!(await p.evaluate(() => [...document.querySelectorAll('[role="dialog"]')].some((d) => d.hasAttribute("inert")))), "the remaining dialog is usable again");
   await p.keyboard.press("Escape");
   await p.getByRole("dialog", { name: "Brew setup" }).waitFor({ state: "detached" });

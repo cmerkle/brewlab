@@ -4,7 +4,7 @@ import { httpUrl } from "../../shared/url";
 import { exportItem } from "../ItemsTransfer";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type WaterCatalog, type WaterRecipe, type WaterTemplate } from "../api";
-import { AutoTextarea, Switch, useData, Field, FullScreen, ErrorBox, NumInput, useAction, Info, useInfo, useShared, Menu, useDiscardGuard } from "../ui";
+import { AutoTextarea, Switch, useData, Field, FullScreen, ErrorBox, NumInput, UnitInput, useAction, Info, useInfo, useShared, Menu, useDiscardGuard } from "../ui";
 import { AiDraftNote, AI_EDIT_NOTE, useReportEdits, type DraftProps } from "./AiDraft";
 import {
   AMOUNT_UNITS, CONCENTRATE_UNITS, VOLUME_UNITS, VOLUME_LABELS, hardness, unitsFor, fmtPpm, fmtAmount, fmtVolume,
@@ -272,8 +272,8 @@ export function WaterEditor({ water, onClose, draft, onSaved, resume, onEdit, wa
         {base?.note && <div className="hint">{base.note}</div>}
         {baseUnknown && (
           <div className="cols cols-2">
-            <Field label="Base hardness (GH, ppm)" htmlFor="wr-basegh"><NumInput id="wr-basegh" value={f.baseGh} onChange={(n) => set("baseGh", n)} min={0} max={5000} decimals={1} /></Field>
-            <Field label="Base alkalinity (KH, ppm)" htmlFor="wr-basekh"><NumInput id="wr-basekh" value={f.baseKh} onChange={(n) => set("baseKh", n)} min={0} max={5000} decimals={1} /></Field>
+            <Field label="Base hardness (GH)" htmlFor="wr-basegh"><UnitInput unit="ppm" id="wr-basegh" value={f.baseGh} onChange={(n) => set("baseGh", n)} min={0} max={5000} decimals={1} /></Field>
+            <Field label="Base alkalinity (KH)" htmlFor="wr-basekh"><UnitInput unit="ppm" id="wr-basekh" value={f.baseKh} onChange={(n) => set("baseKh", n)} min={0} max={5000} decimals={1} /></Field>
           </div>
         )}
         </div>
@@ -312,8 +312,8 @@ export function WaterEditor({ water, onClose, draft, onSaved, resume, onEdit, wa
               </div>
               {!l.additiveId && !conc && (
                 <div className="cols cols-2">
-                  <Field label="Adds GH (ppm), if known" htmlFor={`wr-lgh-${i}`}><NumInput id={`wr-lgh-${i}`} value={l.gh ?? null} onChange={(n) => setLine(l.key, { gh: n })} min={0} max={5000} decimals={1} /></Field>
-                  <Field label="Adds KH (ppm), if known" htmlFor={`wr-lkh-${i}`}><NumInput id={`wr-lkh-${i}`} value={l.kh ?? null} onChange={(n) => setLine(l.key, { kh: n })} min={0} max={5000} decimals={1} /></Field>
+                  <Field label="Adds GH, if known" htmlFor={`wr-lgh-${i}`}><UnitInput unit="ppm" id={`wr-lgh-${i}`} value={l.gh ?? null} onChange={(n) => setLine(l.key, { gh: n })} min={0} max={5000} decimals={1} /></Field>
+                  <Field label="Adds KH, if known" htmlFor={`wr-lkh-${i}`}><UnitInput unit="ppm" id={`wr-lkh-${i}`} value={l.kh ?? null} onChange={(n) => setLine(l.key, { kh: n })} min={0} max={5000} decimals={1} /></Field>
                 </div>
               )}
               {a?.note && <div className="hint">{a.note}{httpUrl(a.source) && <> <a href={httpUrl(a.source)!} target="_blank" rel="noreferrer">Source</a></>}</div>}

@@ -17,14 +17,14 @@ import { keepForLater, newOpId, sendBrew, type SavedBrew } from "./brewQueue";
 import { askAssistant, useAssistantAvailable } from "./askAssistant";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api, type Brew, type Recipe } from "../api";
-import { SCREEN_CHANGED, Switch, FullScreen, Glyph, NumInput, AutoTextarea, WaterInput, TempInput, useData, Field, Info, Stars, fmtRating, ErrorBox, fmtTime, fmtDate, getPref, setPref, usePref, useTemp, useVocab, TimeInput, ContactAssumedNote } from "../ui";
+import { SCREEN_CHANGED, Switch, FullScreen, Glyph, NumInput, UnitInput, AutoTextarea, WaterInput, TempInput, useData, Field, Info, Stars, fmtRating, ErrorBox, fmtTime, fmtDate, getPref, setPref, usePref, useTemp, useVocab, TimeInput, ContactAssumedNote } from "../ui";
 import { againstTarget, fmtTarget, scaleTarget, targetWords } from "../../shared/target";
 import { fmtRatio, ratioOf, scaleSteps, scaleStepTimes, timeFactor, fmtG, stepTimes, timerState, nextStepNow, adjustPour, pouredWater, pourWeights, type Pours, type Step, type StepShift, hasUnscaledQuantities, hasTimeText, incompleteWaterTarget } from "../../shared/brew";
 import { DrankAmounts, pickKeys } from "./Drank";
 import { GrinderSwitcher, grindFor, grindLabel, useGrinders, methodOf } from "../grindui";
 import { doseGrindMove, roastGrindMove, moveGrind, fmtGrindMove, effectiveRanges, fmtGrind, toGrindNumber, settingForMethod, METHOD_LABELS, rangeFor, dialToValue, activeGrindInCurrentUnits, fromThirds, inThirds } from "../../shared/grind";
 import { roastLevelOf } from "../../shared/stash";
-import { RatioCalculator, RatioFields, useHeldRatio } from "./RatioCalculator";
+import { RatioFields, useHeldRatio } from "./RatioCalculator";
 import { MachineBrewScreen, TargetNow } from "./MachineBrew";
 import { WaterSelect } from "./Water";
 import { calendarDateForZone, dayKey } from "../../shared/insights";
@@ -433,7 +433,6 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
   const [waitFor, setWaitFor] = useState<number | null>(resume?.waitFor ?? null);
   const [pours, setPours] = useState<Pours>(resume?.pours ?? {});
   const [now, setNow] = useState(Date.now());
-  const [calc, setCalc] = useState(false);
   const [sound, setSound] = usePref<boolean>("sound", true);
   const chime = useChime();
   useEffect(() => () => chime.release(), []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -978,9 +977,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
             {aiden && water ? <>
               {aidenMoved && <p className="note" role="status" data-testid="aiden-water-note">Your Aiden can't be set to {fmtG(plan.doseG)} g of coffee with {fmtG(plan.waterG)} g of water, so this brew starts from the closest it can.</p>}
               <AidenAmountFields recipe={{ waterG: aidenWater, doseG: dose, ratio: aidenSet, basket: aidenBasket }} cold={cold} weighed idPrefix="sd" onChange={setAidenAmounts} />
-            </> : <RatioFields held={held} idPrefix="sd" method={planMethod} waterLabel={waterLabel}>
-              <button type="button" className="link" onClick={() => setCalc(true)}>Ratio calculator</button>
-            </RatioFields>}
+            </> : <RatioFields held={held} idPrefix="sd" method={planMethod} waterLabel={waterLabel} />}
           {!(aiden && cold) && (!automatic || plan.tempC != null || tempC != null) && <Field label="Water temperature" htmlFor="sd-temp" hint={program && askedTemp != null && !onIt ? "Sent to the Aiden for this brew: see the Fellow Aiden card." : undefined}><TempInput id="sd-temp" value={shownTemp} onChange={(c) => { setTempC(c); setTempSet(true); }} /></Field>}
           {target != null && <div className="field static-row" data-testid="sd-target"><span className="label">Target time</span><span className="muted">{fmtTarget(target)}{timeScale !== 1 ? <span className="small"> · Adjusted for dose</span> : null}</span></div>}
           </div>
@@ -989,8 +986,8 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
           {!aiden && !automatic && timingTooLong && <div className="note" role="alert">Adjusted step times exceed the supported limit. Reduce the timing percentage before starting.</div>}
           {!aiden && !automatic && timedSteps && dose !== plan.doseG && (
             <div className="group">
-              <Field label="Timing per 2× dose (%)" htmlFor="sd-timing" info="Step times grow by this much for each doubling of the recipe's dose and shrink the same way for each halving. Empty or 0 = recipe times. The default is in Settings → Brewing → Timing for a different dose.">
-                <NumInput id="sd-timing" className="short" value={timePct} onChange={setTimePct} min={0} max={100} decimals={1} />
+              <Field label="Timing per 2× dose" htmlFor="sd-timing" info="Step times grow by this much for each doubling of the recipe's dose and shrink the same way for each halving. Empty or 0 = recipe times. The default is in Settings → Brewing → Timing for a different dose.">
+                <UnitInput unit="%" id="sd-timing" value={timePct} onChange={setTimePct} min={0} max={100} decimals={1} />
               </Field>
               {timeScale !== 1 && (
                 <div className="hint" role="status" data-testid="time-nudge">
@@ -1194,7 +1191,6 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
       }} />}
     {aidenSheet && aidenRecipe && <AidenSendSheet recipe={aidenRecipe} auto onClose={() => setAidenSheet(null)} onSent={toAiden}
       run={program && { profile: aidenSheet === "again" && aidenRun ? aidenRun.profile : program, usual: aidenUsual!, basket: aidenBasket }} />}
-    {calc && <RatioCalculator onClose={() => setCalc(false)} initial={{ doseG: dose, waterG: water, method: planMethod }} />}
     </>
   );
 }
@@ -1262,7 +1258,7 @@ function StepDialog({ step, index, onSave, onClose, waterLocked, lastPour }: {
         </div>
         <div className="group">
           <div className="cols cols-2">
-            <Field label="Pour to (g)" htmlFor="sd-step-g"><NumInput id="sd-step-g" value={grams} onChange={setGrams} min={0} max={limits?.targetWaterG.max} decimals={1} readOnly={locked} /></Field>
+            <Field label="Pour to" htmlFor="sd-step-g"><UnitInput unit="g" id="sd-step-g" value={grams} onChange={setGrams} min={0} max={limits?.targetWaterG.max} decimals={1} readOnly={locked} /></Field>
             <Field label="Start" htmlFor="sd-step-at"><TimeInput id="sd-step-at" value={at} onChange={setAt} min={0} max={limits?.atSec.max} /></Field>
           </div>
         </div>

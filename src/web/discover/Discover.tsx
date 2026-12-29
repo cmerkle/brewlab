@@ -7,7 +7,7 @@ import { blendWords, varietySuggestions, type Component } from "../../shared/com
 import { decafWords, separateDecaffeination, type Decaffeination } from "../../shared/decaffeination";
 import { BlendFields, DecaffeinationField, EMPTY_PART, formPart, type FormPart } from "../brew/Stash";
 import { api, ApiError, type Avoid, type Edition, type Pick, type Tasting } from "../api";
-import { useData, useDemo, useVocab, useElevation, ElevationInput, TagInput, ListTextInput, useUsedValues, asSuggestions, Field, ChoiceField, FullScreen, ErrorBox, NumInput, fmtDate, confirmDiscard, CardHead, Info, Menu, useMoney, foundPriceNote } from "../ui";
+import { useData, useDemo, useVocab, useElevation, ElevationInput, TagInput, ListTextInput, useUsedValues, asSuggestions, Field, ChoiceField, FullScreen, ErrorBox, UnitInput, fmtDate, confirmDiscard, CardHead, Info, Menu, useMoney, foundPriceNote } from "../ui";
 import { Taste } from "./Taste";
 
 interface Board {
@@ -519,7 +519,7 @@ function CandidateForm({ candidate, onClose, onSaved }: { candidate?: Record<str
   return <FullScreen title={candidate ? "Edit candidate" : "Add candidate"} onClose={close}
     footer={<div className="row"><button onClick={close}>Cancel</button><button className="primary grow" onClick={addCand} disabled={saving}>{saving ? "Saving…" : candidate ? "Save candidate" : "Add candidate"}</button></div>}>
       <div className="stack form grouped" data-testid="candidate-form">
-        {!demo && <div className="field">
+        {!demo && <div className="field panel">
           <label htmlFor="c-link">Fill from a roaster product link</label>
           <div className="row import-link-row">
             <input id="c-link" type="url" placeholder="https://roaster.example/products/coffee" value={link} onChange={(e) => setLink(e.target.value)} />
@@ -552,7 +552,7 @@ function CandidateForm({ candidate, onClose, onSaved }: { candidate?: Record<str
             suggestions={noteSuggestions} placeholder="e.g. strawberry, then Enter" />
         </div>
         <div className="group">
-          <Field label={`Price (${f.priceCurrency ?? money.code})`} htmlFor="c-price"><NumInput id="c-price" value={f.priceAmount} onChange={(n) => set("priceAmount", n)} decimals={currencyDecimals(f.priceCurrency ?? money.code)} /></Field>
+          <Field label="Price" htmlFor="c-price"><UnitInput unit={f.priceCurrency ?? money.code} id="c-price" value={f.priceAmount} onChange={(n) => set("priceAmount", n)} decimals={currencyDecimals(f.priceCurrency ?? money.code)} /></Field>
           {t("url", "Product link")}
         </div>
         <div className="group">

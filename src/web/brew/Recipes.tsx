@@ -23,7 +23,7 @@ import { drinkOrEspresso } from "../../shared/drinks";
 import { reopenFor, useKeepForReload, type Reopen } from "../reopen";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, type Brew, type Recipe } from "../api";
-import { useData, useDemo, useOneOpen, NumInput, WaterInput, Field, FullScreen, ErrorBox, getPref, setPref, useAction, SearchInput, Glyph, useTemp, TempInput, useVocab, confirmDiscard, fmtRating, relativeDayLabel, fmtTime, Menu, AutoTextarea, TimeInput } from "../ui";
+import { useData, useDemo, useOneOpen, UnitInput, WaterInput, Field, FullScreen, ErrorBox, getPref, setPref, useAction, SearchInput, Glyph, useTemp, TempInput, useVocab, confirmDiscard, fmtRating, relativeDayLabel, fmtTime, Menu, AutoTextarea, TimeInput } from "../ui";
 import { inUse, offered } from "../../shared/gear";
 import { GrinderSwitcher, grindFor, grindLabel, methodOf, useGrinders } from "../grindui";
 import { ScaleDialog, planFromRecipe, type BrewPlan } from "./ScaleDialog";
@@ -642,7 +642,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
           {fitted ? <AidenAmountFields recipe={fitted} cold={cold} onChange={setAidenAmounts} idPrefix="re" />
             : <RatioFields held={held} idPrefix="re" method={effMethod} waterLabel={effMethod === "espresso" ? "Yield" : "Water"} note={<>The steps' water targets follow the {effMethod === "espresso" ? "yield" : "water"}.</>} />}
         {draft && !isAiden && f.doseG !== draft.doseG && f.steps.some((s) => (s.atSec ?? 0) > 0) && <>
-          <Field label="Timing per 2× dose (%)" htmlFor="re-timing" info="Adjust step times for the change from the recommended dose. Empty or 0 keeps the original times."><NumInput id="re-timing" value={timePct} onChange={setTimePct} min={0} max={100} decimals={1} /></Field>
+          <Field label="Timing per 2× dose" htmlFor="re-timing" info="Adjust step times for the change from the recommended dose. Empty or 0 keeps the original times."><UnitInput unit="%" id="re-timing" value={timePct} onChange={setTimePct} min={0} max={100} decimals={1} /></Field>
           {timingFactor !== 1 && <div className="hint" role="status">Step times will be {Math.round(Math.abs(timingFactor - 1) * 100)}% {timingFactor > 1 ? "longer" : "shorter"} when saved or brewed. {hasTimeText(f.steps) && "Times written in instructions do not change; review them before brewing."}</div>}
           {timingTooLong && <div className="note" role="alert">Adjusted step times exceed the supported limit. Reduce the timing percentage before saving or brewing.</div>}
         </>}
@@ -650,7 +650,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
         <Field label="Target time" htmlFor="re-target" info="When the whole brew should finish, as m:ss: an espresso shot about 0:30, a V60 about 3:15. Brew setup and the timer show it, and the log compares the time with it (a few seconds either side counts as on target: Settings → Brewing).">
           <TimeInput id="re-target" value={f.targetSec} onChange={(n) => set("targetSec", n)} min={1} max={limits?.totalTimeSec.max} />
         </Field>
-        {f.targetSec != null && <p className="muted small hint" data-testid="re-target-said">Finish at {fmtTarget(finalTarget.targetSec!)}{timingFactor !== 1 ? " with the timing adjustment" : ""}</p>}
+        {f.targetSec != null && finalTarget.targetSec !== f.targetSec && <p className="muted small hint" data-testid="re-target-said">{fmtTarget(finalTarget.targetSec!)} with the timing adjustment</p>}
         </div>
         <DrinkFields idPrefix="re" method={effMethod} value={drinkValue(f)} onChange={(d) => setF((x) => ({ ...x, ...d }))} />
         {fitted?.profile ? <AidenProgramFields p={fitted.profile} onChange={setProg} waterG={fitted.waterG} basket={fitted.basket} idPrefix="ap" /> : cold && !fitted?.steps.length ? null : <>
@@ -666,7 +666,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
             <AutoTextarea singleLine className="step-detail" id={`re-label${i}`} aria-label={`Step ${i + 1} label`} placeholder="Name" value={s.label} onChange={(e) => setStep(i, { label: e.target.value })} />
             <AutoTextarea className="step-detail" aria-label={`Step ${i + 1} detail`} placeholder="Details" value={s.detail ?? ""} onChange={(e) => setStep(i, { detail: e.target.value })} />
               <div className="cols cols-2">
-              <Field label="Target water (g, cumulative)" htmlFor={`re-st${i}`}><NumInput id={`re-st${i}`} value={s.targetWaterG} onChange={(n) => setStep(i, { targetWaterG: n })} min={0} max={limits?.targetWaterG.max} decimals={1} /></Field>
+              <Field label="Target water (total)" htmlFor={`re-st${i}`}><UnitInput unit="g" id={`re-st${i}`} value={s.targetWaterG} onChange={(n) => setStep(i, { targetWaterG: n })} min={0} max={limits?.targetWaterG.max} decimals={1} /></Field>
               <Field label="Start time" htmlFor={`re-sa${i}`} info="When the step starts on the timer, as m:ss (or seconds); 0:00 for the first step."><TimeInput id={`re-sa${i}`} value={s.atSec} onChange={(n) => setStep(i, { atSec: n })} min={0} max={limits?.atSec.max} />
                 {timingFactor !== 1 && s.atSec != null && finalSteps[i]?.atSec != null && <span className="muted small hint" data-testid={`re-scaled-at${i}`}>Starts at {fmtTime(finalSteps[i].atSec!)} with the timing adjustment</span>}</Field>
               </div>

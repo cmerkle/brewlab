@@ -16,7 +16,7 @@
 - *Filters it takes* on a brewer is a plain list of shapes, with no grind category beside each.
 - Fields that belong together, such as a picker and your own text for *Custom…*, share one box.
 - On iPhone, removing a care reminder or a filter no longer opens the picker next to it.
-- Forms are easier to follow: a unit sits inside its box, a × in the corner of a step, additive, blend component or care reminder takes it off, *+ Add …* reads the same everywhere,
+- Forms are easier to follow: a unit sits inside its box (also elevation's two, bag size, prices and care intervals), a × in the corner of a step, additive, blend component or care reminder takes it off, *+ Add …* reads the same everywhere,
   and settings you rarely need fold away. Edit bag starts with the photo, and a grinder's scale settings are next to its units.
 - The quick ratios suit the brew: espresso, AeroPress, Rapid Brewer, moka pot, Turkish and cold brew each have their own, from a 1:3.6 soup shot to a 1:16 AeroPress; the rest have 1:13 to 1:17.
   The ratio calculator has a switch for filter, AeroPress, Rapid Brewer and espresso.
@@ -26,6 +26,7 @@
   is set at 1, 3, 5, 7 and 9.
 - Even spacing on every screen: the same room at the top and bottom of cards, rows and forms, dividers that stop short of both edges, and menus, tables and buttons that line up with the text.
 - A notes box grows with what's in it instead of cutting a line in half, and an ⓘ in a card's title opens under the title instead of squeezing it.
+- Brew setup no longer links to the ratio calculator, since its own ratio card does the same; the calculator is still a page of its own. The recipe editor no longer repeats the target time under its field.
 - On the narrowest screens dates are no longer cut short, and a photo leaves room for the gear's name.
 - Scrolling the page closes an open ⋯ menu. Changing the currency also asks when only your gear has prices.
 

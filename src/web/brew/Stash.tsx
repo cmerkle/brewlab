@@ -16,7 +16,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { readElevation } from "../../shared/elevation";
 import { api, opId, type Bag, type Brew, type Recipe } from "../api";
 import { useMe } from "../Auth";
-import { AutoTextarea, Glyph, Switch, useData, useBandedBags, useDemo, Field, ChoiceField, FullScreen, ErrorBox, NumInput, Stars, Menu, fmtDate, daysSince, useAction, usePref, SearchInput, useVocab, TagInput, ListTextInput, useUsedValues, asSuggestions, ElevationInput, getPref, confirmDiscard, CardHead, useMoney, foundPriceNote, DateInput } from "../ui";
+import { AutoTextarea, Glyph, Switch, useData, useBandedBags, useDemo, Field, ChoiceField, FullScreen, ErrorBox, NumInput, UnitInput, Stars, Menu, fmtDate, daysSince, useAction, usePref, SearchInput, useVocab, TagInput, ListTextInput, useUsedValues, asSuggestions, ElevationInput, getPref, confirmDiscard, CardHead, useMoney, foundPriceNote, DateInput } from "../ui";
 import { usualDose } from "../../shared/brewnext";
 import { BAG_SORTS, BAG_FACETS, BAG_DATES, sortBags, bagMatches, freshnessNote, freshnessAge, restState, splitTags, type BagSort, type SortDir, type RestOverrides, type RoastLevelDef, type FilterableBag, type FrozenPeriod } from "../../shared/stash";
 import { NO_FILTERS, matchesFilters, type Filters } from "../../shared/filters";
@@ -376,16 +376,14 @@ export function useBagActions(b: Bag, { canRecommend, onEdit, onDuplicate, page 
     <>
       {using && (
         <form className="row inline-edit" data-testid="bag-use" onSubmit={(e) => { e.preventDefault(); void useCoffee(); }}>
-          <NumInput id={`bag-use-${b.id}`} aria-label="Grams used" placeholder="Grams used" value={usedG} onChange={setUsedG} min={0.1} max={limits?.amountG.max} decimals={1} />
-          <span className="muted">g</span>
+          <UnitInput unit="g" id={`bag-use-${b.id}`} aria-label="Grams used" placeholder="Used" value={usedG} onChange={setUsedG} min={0.1} max={limits?.amountG.max} decimals={1} />
           <button type="button" onClick={() => setUsing(false)}>Cancel</button>
           <button type="submit" className="primary" disabled={!usedG || usedG <= 0 || usingBusy}>{usingBusy ? "Using…" : "Use"}</button>
         </form>
       )}
       {sizing && (
         <div className="row inline-edit">
-          <NumInput aria-label="Bag size in grams" placeholder="e.g. 340" value={size} onChange={setSize} min={limits?.amountG.min} max={limits?.amountG.max} decimals={0} />
-          <span className="muted">g</span>
+          <UnitInput unit="g" aria-label="Bag size in grams" placeholder="e.g. 340" value={size} onChange={setSize} min={limits?.amountG.min} max={limits?.amountG.max} decimals={0} />
           <button onClick={() => setSizing(false)}>Cancel</button>
           <button className="primary" disabled={!size} onClick={saveSize}>Save</button>
         </div>
@@ -635,7 +633,7 @@ function UsageDialog({ bag, onClose }: { bag: Bag; onClose: () => void }) {
       {usage?.entries.map((u) => <section className="storage-period" key={`${u.kind}-${u.id}`} data-testid={`${u.kind}-${u.id}`}>
         {editing === u.id && u.kind === "use" ? (
           <form className="stack tight" onSubmit={(e) => { e.preventDefault(); save(u); }}>
-            <Field label="Grams used" htmlFor="use-grams"><NumInput id="use-grams" value={grams} onChange={setGrams} min={0.1} max={limits?.amountG.max} decimals={1} /></Field>
+            <Field label="Coffee used" htmlFor="use-grams"><UnitInput unit="g" id="use-grams" value={grams} onChange={setGrams} min={0.1} max={limits?.amountG.max} decimals={1} /></Field>
             <Field label="Used on" htmlFor="use-when"><input id="use-when" type="datetime-local" value={when} max={localDateTime(new Date().toISOString())} onChange={(e) => setWhen(e.target.value)} /></Field>
             <div className="row wrap"><button type="submit" className="primary" disabled={busy || !grams || !when}>Save</button><button type="button" disabled={busy} onClick={() => { setEditing(null); setError(null); }}>Cancel</button></div>
           </form>
@@ -764,7 +762,7 @@ export function BlendFields({ prefix, parts, onChange, onSingle, varieties, prod
       <div key={i} className="group step-edit blend-part" data-testid={`${prefix}-part-${i}`}>
         <ItemHead title={`Component ${i + 1}`} removeLabel={`Remove component ${i + 1}`} testId={`${prefix}-part-remove-${i}`} onRemove={() => removePart(i)} />
         <ChoiceField id={id(i, "origin")} label="Origin" value={c.origin} options={vocab.origins.filter((o) => !BLEND_ORIGIN.test(o))} onChange={(v) => setPart(i, { origin: v })} />
-        <Field label="Share (%)" htmlFor={id(i, "pct")} info="Optional. When every component has one they must add up to 100%."><NumInput id={id(i, "pct")} value={c.pct} min={0} max={100} decimals={1} onChange={(n) => setPart(i, { pct: n })} /></Field>
+        <Field label="Share" htmlFor={id(i, "pct")} info="Optional. When every component has one they must add up to 100%."><UnitInput unit="%" id={id(i, "pct")} value={c.pct} min={0} max={100} decimals={1} onChange={(n) => setPart(i, { pct: n })} /></Field>
         <ChoiceField id={id(i, "processMethod")} label="Process" value={c.processMethod} options={vocab.processes.filter((process) => !separateDecaffeination(process).decaffeination)} onChange={(v) => setPart(i, { processMethod: v })} />
         <DecaffeinationField id={id(i, "decaffeination")} value={c.decaffeination} onChange={(v) => setPart(i, { decaffeination: v })} />
         <ChoiceField id={id(i, "species")} label="Species" value={c.species} options={vocab.species} onChange={(v) => setPart(i, { species: v })} />
@@ -1088,13 +1086,13 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
         </Fold>
         <div className="group">
           <div className="cols cols-2">
-          <Field label="Bag size (g)" htmlFor="bf-amount"><NumInput id="bf-amount" value={f.amountG} onChange={(n) => set("amountG", n)} min={limits?.amountG.min} max={limits?.amountG.max} decimals={0} /></Field>
-          <Field label={`Price (${money.code})`} htmlFor="bf-price"><NumInput id="bf-price" value={f.price} onChange={(n) => set("price", n)} min={limits?.price.min} max={limits?.price.max} decimals={money.decimals} /></Field>
+          <Field label="Bag size" htmlFor="bf-amount"><UnitInput unit="g" id="bf-amount" value={f.amountG} onChange={(n) => set("amountG", n)} min={limits?.amountG.min} max={limits?.amountG.max} decimals={0} /></Field>
+          <Field label="Price" htmlFor="bf-price"><UnitInput unit={money.code} id="bf-price" value={f.price} onChange={(n) => set("price", n)} min={limits?.price.min} max={limits?.price.max} decimals={money.decimals} /></Field>
           </div>
         {bag && f.amountG != null && (
-          <Field label="Coffee left (g)" htmlFor="bf-left"
+          <Field label="Coffee left" htmlFor="bf-left"
             info={`${bag.usedG ? `${bag.usedG} g went into logged brews. ` : ""}Change it for coffee used without logging a brew; logged brews keep counting down from here.`}>
-            <NumInput id="bf-left" value={left} onChange={setLeftTyped} min={0} max={f.amountG} decimals={1} />
+            <UnitInput unit="g" id="bf-left" value={left} onChange={setLeftTyped} min={0} max={f.amountG} decimals={1} />
           </Field>
         )}
           <Field label="Product link" htmlFor="bf-url"><input id="bf-url" type="url" placeholder="https://" value={f.url} onChange={(e) => set("url", e.target.value)} /></Field>

@@ -1416,12 +1416,12 @@ export function ElevationInput({ id, low, high, onChange }: { id: string; low: n
   return (
     <div className="elev-range">
       {/* Short placeholders: at 320 px each box is about five characters wide. */}
-      <NumInput id={`${id}Low`} aria-label={`Elevation (${unit === "ft" ? "feet" : "meters"}), or the bottom of a range`} value={show(low)} decimals={0} min={0} max={max} placeholder="low"
+      <UnitInput unit={unit} id={`${id}Low`} aria-label={`Elevation (${unit === "ft" ? "feet" : "meters"}), or the bottom of a range`} value={show(low)} decimals={0} min={0} max={max} placeholder="low"
         onChange={(n) => onChange(n == null ? null : fromUnit(n, unit), high)} />
       <span aria-hidden="true">–</span>
-      <span className="with-suffix unit-box"><NumInput id={`${id}High`} aria-label={`Elevation, top of the range (optional, ${unit === "ft" ? "feet" : "meters"})`} value={show(high)} decimals={0} min={0} max={max} placeholder="high"
+      <UnitInput unit={unit} id={`${id}High`} aria-label={`Elevation, top of the range (optional, ${unit === "ft" ? "feet" : "meters"})`} value={show(high)} decimals={0} min={0} max={max} placeholder="high"
         aria-describedby={reversed || topOnly ? `${id}-order` : undefined}
-        onChange={(n) => onChange(low, n == null ? null : fromUnit(n, unit))} /><span className="suffix">{unit}</span></span>
+        onChange={(n) => onChange(low, n == null ? null : fromUnit(n, unit))} />
       {(reversed || topOnly) && <span className="error small elev-error" id={`${id}-order`} role="alert">{reversed ? "The top is below the bottom." : "A single elevation goes in the first box."}</span>}
     </div>
   );
@@ -1429,7 +1429,7 @@ export function ElevationInput({ id, low, high, onChange }: { id: string; low: n
 
 /** A number with its unit inside the box, at the right edge, so boxes under each other line up whatever they count. */
 export function UnitInput({ unit, ...p }: Parameters<typeof NumInput>[0] & { unit: string }) {
-  return <span className="with-suffix unit-box"><NumInput {...p} /><span className="suffix">{unit}</span></span>;
+  return <span className="with-suffix unit-box"><NumInput {...p} aria-describedby={[p["aria-describedby"], p.id && `${p.id}-unit`].filter(Boolean).join(" ") || undefined} /><span className="suffix" id={p.id && `${p.id}-unit`}>{unit}</span></span>;
 }
 
 /** A date with a × that empties it: a phone's date picker often can't. */

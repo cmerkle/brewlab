@@ -689,7 +689,7 @@ function LdapForm({ v, onSaved }: { v: SsoView; onSaved: (v: SsoView) => void })
           {field("adminGroup", "Admin group", `${groupHint} A name or a full DN.`)}
           {field("allowedGroup", "Allowed group", allowHint)}
           {field("recoveryUrl", "Password recovery link", "Optional. Shown on the sign-in screen for people who use this directory.", "url")}
-          <Field label="Sign-in timeout (seconds)" htmlFor="ldap-bind-timeout" info="Time to approve a directory MFA request. Default 120 seconds; 10–300."><input id="ldap-bind-timeout" type="number" min={10} max={300} step={1} required value={bindTimeout} onChange={(e) => setBindTimeout(e.target.value)} /></Field>
+          <Field label="Sign-in timeout" htmlFor="ldap-bind-timeout" info="Time to approve a directory MFA request. Default 120 seconds; 10–300."><span className="with-suffix unit-box"><input id="ldap-bind-timeout" type="number" min={10} max={300} step={1} required aria-describedby="ldap-bind-timeout-unit" value={bindTimeout} onChange={(e) => setBindTimeout(e.target.value)} /><span className="suffix" id="ldap-bind-timeout-unit">seconds</span></span></Field>
           <label className="toggle-row"><Switch checked={linkExisting} onChange={(v) => setLinkExisting(v)} /><span>Link existing accounts with the same directory username</span></label>
           <p className="hint">Only enable this if you trust the directory to control usernames. Matching accounts keep their Brewlab role and data.</p>
           <label className="toggle-row"><Switch checked={f.tlsInsecure} onChange={(v) => setF({ ...f, tlsInsecure: v })} /><span>Accept a self-signed certificate (LDAPS or StartTLS)</span></label>

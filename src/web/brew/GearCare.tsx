@@ -2,7 +2,7 @@
 // intervals and the Settings card.
 import { useEffect, useRef, useState } from "react";
 import { api, type Gear } from "../api";
-import { Switch, CardHead, ErrorBox, Field, focusField, FullScreen, Info, NumInput, fmtDate, useData, UnitInput, DateInput } from "../ui";
+import { Switch, CardHead, ErrorBox, Field, focusField, FullScreen, Info, fmtDate, useData, UnitInput, DateInput } from "../ui";
 import { RangeBar } from "../cards";
 import { dayKey } from "../../shared/insights";
 import { httpUrl } from "../../shared/url";
@@ -135,11 +135,11 @@ export function careFromForm(form: CareForm, gear: Kind, tasks: CareTask[]): { c
 
 function IntervalFields({ id, unit, value, onChange, daysOnly }: { daysOnly?: boolean; id: string; unit: CareTask["unit"]; value: CareEntry; onChange: (patch: Partial<CareEntry>) => void }) {
   // An accessory isn't part of a brew, so there's nothing to count but days.
-  if (daysOnly) return <Field label="Every (days)" htmlFor={`${id}-days`}><NumInput id={`${id}-days`} value={value.days} {...CARE_LIMITS.days} decimals={0} onChange={(days) => onChange({ days })} /></Field>;
+  if (daysOnly) return <Field label="Every" htmlFor={`${id}-days`}><UnitInput unit="days" id={`${id}-days`} value={value.days} {...CARE_LIMITS.days} decimals={0} onChange={(days) => onChange({ days })} /></Field>;
   return (
     <div className="cols cols-2">
-      <Field label={unit === "g" ? "Every (g ground)" : "Every (brews)"} htmlFor={`${id}-amount`}><NumInput id={`${id}-amount`} value={value.amount} {...CARE_LIMITS.amount} decimals={0} placeholder="—" onChange={(amount) => onChange({ amount })} /></Field>
-      <Field label="Or every (days)" htmlFor={`${id}-days`}><NumInput id={`${id}-days`} value={value.days} {...CARE_LIMITS.days} decimals={0} placeholder="—" onChange={(days) => onChange({ days })} /></Field>
+      <Field label="Every" htmlFor={`${id}-amount`}><UnitInput unit={unit === "g" ? "g ground" : "brews"} id={`${id}-amount`} value={value.amount} {...CARE_LIMITS.amount} decimals={0} placeholder="—" onChange={(amount) => onChange({ amount })} /></Field>
+      <Field label="Or every" htmlFor={`${id}-days`}><UnitInput unit="days" id={`${id}-days`} value={value.days} {...CARE_LIMITS.days} decimals={0} placeholder="—" onChange={(days) => onChange({ days })} /></Field>
     </div>
   );
 }

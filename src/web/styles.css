@@ -153,7 +153,7 @@ button.ratio-lock.on { color: var(--sel-text); opacity: 1; background: var(--sel
   .ratio-fields button.ratio-lock svg { width: 13px; height: 13px; }
 }
 /* A locked field: shown, not typed in. */
-input.num[readonly] { background: transparent; box-shadow: inset 0 0 0 1px var(--line); color: var(--text); cursor: default; }
+input.num[readonly] { background: transparent; border-color: var(--line); color: var(--text); cursor: default; }
 .big { font-size: var(--fs-section); font-weight: 600; }
 
 /* ---------- top bar & tabs ---------- */
@@ -652,7 +652,7 @@ ul.link-list .link-ico svg { width: 18px; height: 18px; }
 .nudge { position: relative; font-size: var(--fs-small); font-weight: 600; padding: 3px 10px; border-radius: var(--radius-pill); background: var(--fill); } /* relative: keeps its .sr-only text inside the scroller */
 .nudge.ok { background: var(--ok-soft); color: var(--ok); }
 .nudge.warn { background: var(--warn-soft); color: var(--warn); }
-.inline-edit .num { max-width: 120px; }
+.inline-edit .unit-box { width: 130px; }
 
 /* ---------- brew dialog extras ---------- */
 .next-step { background: var(--surface-2); color: var(--muted); border: 0; border-radius: var(--radius); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; font-size: var(--fs-secondary); }
@@ -767,7 +767,7 @@ pre.prompt { white-space: pre-wrap; word-break: break-word; font-size: var(--fs-
 .suggestion { border-color: var(--line); }
 
 /* ---------- suggest to the library ---------- */
-.suggest-row { border-top: 1px solid var(--line); padding-top: 10px; }
+.suggest-row { padding: 0 16px; }
 a.button.primary.soft { background: var(--accent-soft); color: var(--accent-text); border-color: transparent; }
 a.button.primary:not(.soft) { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 a.button.disabled { opacity: .45; pointer-events: none; }
@@ -1020,7 +1020,9 @@ code.cmd { display: block; margin: 4px 0 6px; max-width: 100%; font-size: var(--
 .plain-list .grow { flex: 1 1 auto; min-width: 0; }
 .sub-card { background: var(--fill); border-radius: var(--radius); padding: 12px; }
 .sub-card > .pref-row:first-child { min-height: 0; }
-.sub-card > .field:first-child > label { min-height: 0; height: auto; }
+:is(.sub-card, .storage-period, .storage-period > form) > .field:first-child > label { min-height: 0; height: auto; }
+.field.panel > label { min-height: 0; height: auto; }
+.storage-period > h3:first-child { margin-top: 0; }
 .signin-shell main { display: flex; align-items: flex-start; justify-content: center;
   /* Keep clear of system bars on any side (the Duo outer screen has one along the right). */
   padding: max(48px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
@@ -1071,11 +1073,10 @@ div.group > .field:has(> :is(input:not(.switch), select, textarea.one-line, .wit
 .with-suffix.unit-box > :focus-visible { border-color: transparent; box-shadow: none; }
 /* Elevation: low – high (optional) and the unit, together where a value goes. */
 .elev-range { display: flex; flex-wrap: wrap; align-items: center; min-width: 0; }
-.elev-range > :is(input, .unit-box) { flex: 1 1 0; width: auto; min-width: 0; }
-.elev-range > .unit-box { flex-grow: 1.3; }
+.elev-range > .unit-box { flex: 1 1 0; width: auto; min-width: 0; }
 .elev-range > .elev-error { flex-basis: 100%; text-align: right; margin: 0; } /* a top below the bottom, on its own line */
-div.group > .field > .elev-range > input { padding-inline: 8px; text-align: right; }
 div.group > .field > .elev-range > .unit-box input { padding-left: 6px; }
+@media (max-width: 400px) { .elev-range > .unit-box > .suffix { padding: 0 8px 0 4px; } }
 .elev-range { gap: 4px; }
 /* On the narrowest phones the low–high pair goes under its label, full width. */
 /* A date (and an elevation's two boxes) is cut short beside its label there, or beside another date: it goes under the label, and one date under the other. */
@@ -1198,7 +1199,6 @@ div.group > .hint, div.group > .note { padding-top: 8px; padding-bottom: 10px; f
 .photo-card > .photo-box { display: block; width: 100%; }
 .photo-card > .photo-box.loading { min-height: 240px; background: var(--fill); border-radius: var(--radius); }
 .photo-card .bag-photo { display: block; width: 100%; max-width: none; height: auto; max-height: min(440px, 60vh); object-position: center; border-radius: var(--radius); }
-.fs-body > .ratio-calculator { width: 100%; max-width: 540px; }
 .ratio-calculator > .seg { display: flex; }
 .ratio-calculator > .seg.seg > button { flex: 1 1 auto; padding-inline: 6px; }
 .grouped > .panel { background: var(--surface); border-radius: var(--card-radius); padding: 12px 16px; }
@@ -2135,7 +2135,6 @@ html.tabbar.keyboard .nav { display: none; }
 
 /* Bag editor: a blend's components (src/shared/composition.ts). */
 .blend-add { width: 100%; }
-.blend-total { margin: 0 4px; }
 .blend-parts { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 
 .insight-card [role="button"] { cursor: pointer; }
@@ -2317,7 +2316,7 @@ fieldset.checks > .hint { grid-column: 1 / -1; margin: 0 0 4px; }
 .pref-row > .inline-info { font-size: var(--fs-body); color: var(--text); }
 .advice-changes { list-style: none; padding-left: 0; }
 /* The g / oz switch makes Water's label taller: Coffee and Ratio sit level with it. */
-div.group > .cols:has(.label-row .seg) > .field > :is(label, .label-info, .label-row) { display: flex; align-items: center; min-height: 34px; }
+div.group > .cols:has(.label-row .seg) > .field > :is(label, .label-info, .label-row) { display: flex; align-items: center; min-height: 38px; }
 /* A picker beside a chart's switch is as tall as the switch. */
 select.pill-select:is(.insight-card *) { min-height: 34px; height: 34px; padding-block: 0; }
 /* A figure in a brew's line stays whole, but one wider than the card still wraps. */
@@ -2433,7 +2432,6 @@ div.group > :is(.field, .cols, .switcher) + .hint { padding-bottom: 8px; }
 [aria-labelledby^="recommend-"] > .row.wrap:has(> .link) { column-gap: 16px; }
 .bag-recipe-option > span { font-weight: 400; }
 .col-picker > summary.link { color: var(--accent-text); }
-.grouped > .group-title + p.muted { margin-left: 16px; }
 .page-wait { padding: 24px; }
 .page-error { margin: 16px; }
 .at-start { align-self: flex-start; text-align: left; }
@@ -2447,3 +2445,32 @@ code.whole { user-select: all; }
 .field:not(.group > .field) > .info-panel { margin-bottom: 4px; }
 .card-head.plain + .info-panel { margin-top: 4px; }
 input:is([type="date"], [type="datetime-local"], [type="time"]) { height: var(--field-h); }
+/* A row without a box: its label has all the room beside a switch, and two lines keep off the row's edges. */
+div.group > .field:has(> .switch) > :is(label, .label-info, .label-row) { max-width: calc(100% - 64px); }
+div.group > .field:not(:has(> :is(input:not(.switch), select, textarea, .with-suffix, .date-clear, .list-entry, .elev-range, .grind-input, .joined)), .slider-fields, .list-fields, .tag-field) > :is(label, .label-info, .label-row) { padding-block: 6px; }
+/* A date with a time: iPhones write it out ("Dec 29, 2026 at 11:06 AM"), so its box takes all the room beside the label, on one line; on the narrowest screens it goes under the label. */
+input[type="datetime-local"]::-webkit-date-and-time-value { white-space: nowrap; }
+div.group > .field > input[type="datetime-local"] { flex: 1 1 0; width: 0; }
+div.group > .field:has(> input[type="datetime-local"]) > label { flex: none; max-width: none; }
+div.group input[type="datetime-local"]::-webkit-date-and-time-value { text-align: right; }
+@media (max-width: 389px) {
+  div.group > .field:has(> input[type="datetime-local"]) > label { flex: 1 0 100%; min-height: 0; padding-bottom: 4px; line-height: 1.35; }
+  div.group > .field > input[type="datetime-local"] { flex: 1 0 calc(100% + 16px); margin-inline: -8px; }
+}
+.storage-period .field + .row { margin-top: 8px; }
+/* A unit box under or beside other boxes with their labels on top fills its column and starts at the left, like them; only rows end at the right. */
+.field > .unit-box { width: 100%; }
+:is(.cols, .storage-period, .inline-edit, .sub-card) .with-suffix.unit-box input { text-align: left; }
+.unit-box:has(> input[readonly]) { background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
+.unit-box > input[readonly] { border-color: transparent; }
+/* Words between a form's cards line up with the words in them (a dialog's first words keep to the cards' edge). */
+.stack.grouped > .group ~ :is(p, .hint, .muted):not(.group, .panel, .note, .error, .info-panel, .ok-note, button) { padding-inline: 16px; margin-inline: 0; }
+/* A switch between words in a form is as tall as its boxes, with the same room around it. */
+div.group > .field > .seg { height: var(--field-h); align-items: stretch; }
+div.group > .field:has(> .seg) { padding-block: var(--box-inset); }
+.inline-edit > button { height: var(--field-h); }
+@media (max-width: 340px) {
+  div.group { --box-w: 50%; } /* "Decaffeination" whole */
+  div.group > .field:has(> :is(.date-clear, .elev-range)) > :is(label, .label-info) { min-height: 0; margin-top: -2px; padding-bottom: 4px; line-height: 1.35; }
+  .fs-foot > .row > button:not(.icon-btn) { padding-inline: 10px; } /* three buttons on one line */
+}

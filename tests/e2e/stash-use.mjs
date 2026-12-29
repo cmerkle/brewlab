@@ -36,7 +36,7 @@ try {
   const history = page.getByTestId("usage-dialog");
   await history.getByText("25 g", { exact: true }).waitFor();
   await history.getByRole("button", { name: /^Edit the use of 5 g/ }).click();
-  await history.getByLabel("Grams used").fill("8");
+  await history.getByLabel("Coffee used").fill("8");
   await history.getByLabel("Used on").fill("2025-01-05T08:30");
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/usage-edit.png` });
   await history.getByRole("button", { name: "Save", exact: true }).click();

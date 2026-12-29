@@ -71,6 +71,17 @@ export function spacingInPage({ isDialog }) {
     if (row.matches(".hint") && getComputedStyle(row, "::before").display === "none") continue; // it belongs to the row above
     const c = row.getBoundingClientRect(), its = ink.filter((i) => row.contains(i.el) && !loose(i.el)); if (!its.length || c.height < 20) continue;
     const top = Math.min(...its.map((i) => i.t)) - c.top, bottom = c.bottom - Math.max(...its.map((i) => i.b));
+    // Even isn't enough: words keep off the row's edge, and a name doesn't wrap while there's room beside it.
+    if (row.matches("div.group > .field")) {
+      const words = its.filter((i) => !i.box), near = Math.min(...words.map((i) => Math.min(i.t - c.top, c.bottom - i.b)));
+      if (words.length && near < 9.5) add("tight row", row, `words ${Math.round(near)} from the row's edge`);
+      const l = row.querySelector(":scope > label, :scope > .label-info > label"), box = l && row.querySelector(":scope > .switch");
+      if (box && l.getClientRects().length) {
+        const g = document.createRange(); g.selectNodeContents(l); const lines = new Map(); for (const x of g.getClientRects()) lines.set(Math.round(x.top), (lines.get(Math.round(x.top)) ?? 0) + x.width);
+        const info = l.parentElement.querySelector(":scope > .info-btn"), room = box.getBoundingClientRect().left - 12 - l.getBoundingClientRect().left - (info && info.parentElement !== row ? info.offsetWidth + 6 : 0);
+        if (lines.size > 1 && [...lines.values()].reduce((x, y) => x + y, 0) + 6 < room) add("wraps early", l, `${Math.round(room)} of room`);
+      }
+    }
     // The first and last rows of a list in a card leave the outer space to the card.
     if (row.parentElement.matches("dl, ul, ol, .ranges") && (row === row.parentElement.firstElementChild || row === row.parentElement.lastElementChild)) continue;
     if (Math.abs(top - bottom) > (row === row.parentElement.lastElementChild ? 6 : 4)) add("row space", row, `${Math.round(top)} above, ${Math.round(bottom)} below ${ends(its)}`);
@@ -92,6 +103,23 @@ export function spacingInPage({ isDialog }) {
   // A form's boxes are all one height (--field-h), whatever they hold.
   const fieldH = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--field-h"));
   for (const f of scope.querySelectorAll("div.group > .field :is(input:not([type=checkbox], [type=radio], [type=range], [type=file]), select), div.group > .cols :is(input:not([type=checkbox]), select)")) if (shown(f) && !sr(f) && !f.closest(".seg, .ptag-row, .ptag-add, .range-row") && f.offsetHeight > 20 && Math.abs(f.getBoundingClientRect().height - fieldH) > 1) add("field height", f, `${Math.round(f.getBoundingClientRect().height * 10) / 10}, others ${fieldH}`);
+  // Words between a form's cards start where the words in the cards do.
+  for (const g of scope.querySelectorAll(".stack.grouped")) { const card = g.querySelector(":scope > div.group"); if (!card || !shown(card)) continue; const want = card.getBoundingClientRect().left + 16;
+    for (const x of g.children) if (shown(x) && card.compareDocumentPosition(x) & 4 && !boxed(x) && ![...x.children].some(boxed) && !x.matches(".group, button, .row, .seg, details, form")) { const w = ink.filter((i) => !i.box && x.contains(i.el) && !loose(i.el)).sort((p, q) => p.t - q.t)[0]; if (w && w.l - card.getBoundingClientRect().left < 40 && Math.abs(w.l - want) > 1.5) add("between cards", x, `${Math.round(w.l - want)} from the cards' words`); }
+  }
+  // A switch between words sits as far from its card's top as from its side.
+  for (const s of scope.querySelectorAll("div.group > .field > .seg")) if (shown(s)) { const r = s.getBoundingClientRect(), f = s.parentElement.getBoundingClientRect(), top = r.top - f.top, right = f.right - r.right; if (Math.abs(top - right) > 1.5 && r.top - f.top < 20) add("switch inset", s, `${Math.round(top)} above, ${Math.round(right)} beside`); }
+  // A number is whole in its box.
+  for (const f of scope.querySelectorAll("input.num")) if (shown(f) && f.value && f.scrollWidth > f.clientWidth + 1) add("number cut", f, `${f.scrollWidth} in ${f.clientWidth}`);
+  // The labels over fields side by side are on one line (their last lines, when one wraps).
+  for (const row of scope.querySelectorAll("div.group > .cols")) if (shown(row)) {
+    const ls = [...row.querySelectorAll(":scope > .field > label, :scope > .field > :is(.label-info, .label-row) > label")].filter(shown).map((l) => { const g = document.createRange(); g.selectNodeContents(l); const r = [...g.getClientRects()].at(-1); return r && { l, y: (r.top + r.bottom) / 2, box: l.closest(".field").getBoundingClientRect().top }; }).filter(Boolean);
+    for (const x of ls) { const off = x.y - ls[0].y; if (Math.abs(x.box - ls[0].box) < 2 && Math.abs(off) > 1 && Math.abs(off) < 14) add("label line", x.l, `${Math.round(off * 10) / 10} from "${say(ls[0].l)}"`); }
+  }
+  // iPhones write dates out ("Dec 29, 2026 at 11:06 AM", about 12 times the letter size wide), longer than this browser does.
+  for (const f of scope.querySelectorAll("input[type=date], input[type=datetime-local]")) if (shown(f)) { const s = st(f), room = f.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight), need = parseFloat(s.fontSize) * (f.type === "date" ? 6.2 : 12); if (room < need - 1) add("date too narrow", f, `${Math.round(room)} of ${Math.round(need)} for an iPhone's date`); }
+  // Save and Cancel keep off the field above them.
+  for (const b of scope.querySelectorAll(".field + .row, .cols + .row, .group + .row")) if (shown(b) && b.querySelector("button")) { const f = b.previousElementSibling, d = Math.min(...[...b.children].map((x) => x.getBoundingClientRect().top)) - f.getBoundingClientRect().bottom; if (d >= 0 && d < 8) add("buttons close", b, `${Math.round(d)} under the field`); }
   // The title bar's last thing ends where the page's cards do (a drawn icon's tap area may reach further; the account picture is a circle you can see).
   const face = !isDialog && document.querySelector("header.top .avatar-btn, .desk-pagebar .avatar-btn"), wide = face && scope.querySelector(".card, div.group");
   if (face && wide && face.closest(".pagebar") && innerWidth < 900) { const d = wide.getBoundingClientRect().right - face.getBoundingClientRect().right; if (innerWidth - wide.getBoundingClientRect().right < 40 && Math.abs(d) > 2) add("title bar", face, `${Math.round(-d)} past the cards' edge`); }

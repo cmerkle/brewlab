@@ -2,7 +2,7 @@
 // audit with its spacing rules on every page, tab, dialog and form in parallel, and puts full-length pictures of them all, every ⓘ and fold open,
 // on sheets in .ui-check/ to look at. Exits 1 on any finding.
 //   --page <regex>   only these screens (names in layout-audit.mjs), while working on one
-//   --view <regex>   other sizes than the four usual ones (VIEWPORTS in layout-audit.mjs); --all: every size
+//   --view <regex>   other sizes than the five usual ones (VIEWPORTS in layout-audit.mjs); --all: every size
 //   --light          in the light theme (a finding is a finding in both; colours are for the eye)
 //   --verify         runs nothing: fails unless the last full run passed on exactly the UI as it is now
 import { chromium } from "playwright";
@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url)), root = path.join(here, "../.."), out = path.join(root, ".ui-check");
 const args = process.argv.slice(2), has = (a) => args.includes(a), val = (a) => (has(a) ? args[args.indexOf(a) + 1] : null);
 const files = (dir) => fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => path.join(f.parentPath ?? f.path, f.name)).sort();
+// The Duo's outer screen is 466 wide, but its status column leaves pages about 393: the 6.1" size stands for that.
 /** What the screens are made of: a change to any of it needs a new check. */
 const ui = () => { const h = createHash("sha256"); for (const f of [...files(path.join(root, "src/web")), ...files(path.join(root, "src/shared")), ...["layout-audit.mjs", "spacing.mjs"].map((f) => path.join(here, f))]) h.update(path.relative(root, f)).update(fs.readFileSync(f)); return h.digest("hex"); };
 const stamp = path.join(out, "passed.json");
@@ -28,8 +29,8 @@ if (has("--verify")) {
 const built = path.join(root, "dist/server.js"), newest = Math.max(...[...files(path.join(root, "src"))].map((f) => fs.statSync(f).mtimeMs));
 if (!fs.existsSync(built) || fs.statSync(built).mtimeMs < newest) { console.log("The build is older than the source: run `npm run build` first."); process.exit(1); }
 
-const page = val("--page"), view = val("--view"), usual = ["Duo outer portrait", "iPhone SE portrait", "Duo inner landscape", "Desktop"];
-const sizes = has("--all") ? ["iPhone", "Duo outer", "Duo inner (portrait|landscape)", "Split View", "Large foldable", "Desktop"] : view ? [view] : page ? usual.slice(0, 1) : usual;
+const page = val("--page"), view = val("--view"), usual = ["Duo outer portrait", "^iPhone \\(6.1.*portrait", "iPhone SE portrait", "Duo inner landscape", "Desktop"];
+const sizes = has("--all") ? ["iPhone", "Duo outer", "Duo inner (portrait|landscape)", "Split View", "Large foldable", "Desktop"] : view ? [view] : page ? usual.slice(0, 2) : usual;
 const PARTS = 5, jobs = [];
 for (const s of sizes) { if (page) jobs.push({ view: s, part: "" }); else { for (let i = 1; i <= PARTS; i++) jobs.push({ view: s, part: `${i}/${PARTS}` }); jobs.push({ view: s, part: "auth" }); } }
 if (!page) jobs.push({ view: "", part: "fold" });

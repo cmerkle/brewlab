@@ -615,8 +615,8 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   side safe-area insets and caps the bottom inset at 34px. After a resize (fold, rotate) `useRelayoutOnResize` forces a layout and gives `<main>` its own layer for
   one frame (`html.repaint`): a layout alone left stale tiles of the old frame on screen. Print (`@media print`, end of styles.css) undoes the shell so the document flows (Safari's Print/PDF only takes the document's own height), hides bars and buttons, and keeps cards whole; `beforeprint`/`afterprint` (ui.tsx) switch to the light colours while printing.
 - **More** (`#/more`, `More` in More.tsx) and the main tabs (owner's choice 2026-12-18): the tabs, in order, are Recipes, Stash, Log,
-  Gear, Water, Insights, Discover (when on), Guide, Ratio Calculator (`#/brew/ratio`, the calculator as a page; Brew setup still opens
-  it as a dialog) and Settings (`#/more/settings/<tab>`, `Settings`, every preference card in tabs: Brewing (a list of pages), AI & Discover, Account,
+  Gear, Water, Insights, Discover (when on), Guide, Ratio Calculator (`#/brew/ratio`, the calculator as a page; Brew setup's own
+  ratio card is the same thing, so it has no link to it: owner, 2026-12-29) and Settings (`#/more/settings/<tab>`, `Settings`, every preference card in tabs: Brewing (a list of pages), AI & Discover, Account,
   Household, Data, App). On every device `MainNav` (App.tsx) keeps that order and moves the last tabs that don't fit into More, which
   then comes last; when everything fits there's no More tab. Desktop measures a hidden copy of every tab; the touch tab bar gives each
   tab `--tab-min` (styles.css: 60px, 76px from 600px wide, 96px in short landscape), so a phone shows about five and More. The More
@@ -845,7 +845,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
 - **Every UI change is checked by eye and by measure** (owner, 2026-12-29: "detailed visual checks like this every time we change the UI"). Any change to a page, dialog, form,
   component or style, however small, isn't done until all of this is:
   1. While working: `npm run build && npm run check:ui -- --page "<screen>"` (names in `tests/e2e/layout-audit.mjs`; under a minute) and look at its sheets.
-  2. Before committing: `npm run check:ui`. It starts its own throwaway servers, measures every page, tab, dialog and form with every ⓘ and fold open on four sizes (`--all`: every
+  2. Before committing: `npm run check:ui`. It starts its own throwaway servers, measures every page, tab, dialog and form with every ⓘ and fold open on five sizes (`--all`: every
      size; `--light`: the light theme) and puts full-length pictures on sheets in `.ui-check/`. Findings are fixed in the style or component, never by widening a
      tolerance, adding to `known` or dropping a screen. `npm run check:ui -- --verify` says whether the UI as it is now has passed; CI runs the check too.
   3. **Open the sheets** of what changed, and of every screen that uses a shared piece you changed. The measures can't see wrong emphasis, a cramped heading, a button that doesn't look like
@@ -876,10 +876,10 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   - **Under a field** (2026-12-29): an ⓘ panel is as wide as the boxes, and it, a hint or a converted grind has `--box-inset` above and below: never a margin of its own. A label over its box sits close to it, the pair evenly between the dividers, which are inset 16px on both sides.
   - **Spacing is measured** (owner, 2026-12-29: "I really want all of these issues found"): the layout audit runs `tests/e2e/spacing.mjs` on every screen, as it
     opens and with every ⓘ and fold open: even space above and below in cards and rows, dividers inset alike, things in a row one height and centred, edges that
-    line up, form boxes all `--field-h` high, the account picture in line with the cards, no split words, nothing touching, no ⓘ panel squeezed beside a title. Fix the style, don't widen the tolerance; what's meant to differ is listed in
+    line up, form boxes all `--field-h` high, switches between words too with the same room above as beside, words between cards starting where the cards' words do, words at least 10px from a row's edge, no label wrapping while there's room, date boxes wide enough for an iPhone's long dates (this browser writes shorter ones, and so does Playwright's WebKit), the account picture in line with the cards, no split words, nothing touching, no ⓘ panel squeezed beside a title. Fix the style, don't widen the tolerance; what's meant to differ is listed in
     its `known`. An ⓘ, ⋯ or text button's tap area is made with negative margins or `::before`, never with height that moves what's around it. It can't judge
     taste: `SPACING=<file> SHOTS=<dir>` also saves every screen full length with everything open, to look at.
-  - **Shared inputs** (2026-12-28): a number with a unit is `UnitInput` (the unit inside the box, never beside it), a date is `DateInput` (its × clears it). An item in a list being edited (a step, additive, component,
+  - **Shared inputs** (2026-12-28): a number with a unit is `UnitInput` (the unit inside the box, never beside it or in the label; only "Coffee (g)" beside a ratio lock has no room for it; owner, 2026-12-29), a date is `DateInput` (its × clears it). An item in a list being edited (a step, additive, component,
     reminder) has a small heading with a `row-x` at its right, and the list ends in "+ Add a …" (a step: "+ Add step"). Settings few people need are a `details.fold-group`. App text is US spelling (color, flavor, meters).
   - A scale whose stops need their own words lists five `steps` in `catalog/brew-vocab.json` (bitterness), used by `stepWord`.
   - **Spacing in cards** (2026-12-26): `--gap-lines` (4px) between lines that belong together (a bar and its words, a name and its details), `--gap-parts` (12px) between a card's parts, `--gap-cards` (12px)

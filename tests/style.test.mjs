@@ -31,7 +31,6 @@ const DIALOGS = {
   "brew/GearCare.tsx": ["dialog: Gear care"],
   "brew/PhotoLibrary.tsx": ["Brew Log photo viewer"],
   "brew/QrScanner.tsx": ["Scan a CoffeeJSON code"],
-  "brew/RatioCalculator.tsx": ["dialog: Ratio calculator"],
   "brew/Recipes.tsx": ["dialog: Recipe library", "dialog: Recipe editor"],
   "brew/RecommendBrew.tsx": ["dialog: Recommend a brew"],
   "brew/ScaleDialog.tsx": ["dialog: Resume brew, grinder gone", "dialog: Brew setup", "dialog: Brew setup, a step"],
@@ -174,4 +173,15 @@ test("every dialog is on the visual check (tests/e2e/layout-audit.mjs), or measu
     if (what) assert.match(readFileSync(new URL(`e2e/${what}`, import.meta.url), "utf8"), /checkSpacing\(/, `${what} measures "${file}" with checkSpacing`);
     else assert.ok(audit.includes(name), `layout-audit.mjs has no "${name}"`);
   }
+});
+
+test("a unit is inside its box: never beside it, never in the label", () => {
+  const bad = [];
+  for (const f of readdirSync(root, { recursive: true }).map(String).filter((x) => x.endsWith(".tsx"))) {
+    const s = readFileSync(new URL(f, root), "utf8");
+    for (const m of s.matchAll(/<(?:NumInput|TimeInput)\b[^\n]*\/>\s*<span[^>]*>\s*(?:g|ml|oz|%|ppm|days?|s|sec|min|hours?|°C|m)\s*<\/span>/g)) if (!/with-suffix/.test(s.slice(Math.max(0, m.index - 80), m.index))) bad.push(`${f}: ${m[0].slice(0, 80)}`);
+    // "Coffee (g)" sits beside a lock, with no room for the unit too on a small phone.
+    for (const m of s.matchAll(/label="([^"]*\((?:g|ml|oz|%|ppm|days?|seconds|minutes|hours|GH, ppm|KH, ppm|g,[^)]*|g ground|brews)\)[^"]*)"/g)) if (m[1] !== "Coffee (g)") bad.push(`${f}: label "${m[1]}"`);
+  }
+  assert.deepEqual(bad, [], "use UnitInput");
 });
