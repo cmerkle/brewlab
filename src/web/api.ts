@@ -243,6 +243,7 @@ export interface Recipe {
   aidenProfile?: RecipeAiden | null;
 }
 
+export type { CaffeineDrink } from "../shared/caffeine";
 export interface Brew {
   /** Estimated caffeine in the full brew. A personal view applies the drinker's share. */
   caffeineMg?: number | null;

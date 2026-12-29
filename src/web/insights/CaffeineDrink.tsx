@@ -1,0 +1,45 @@
+// Caffeine from something you didn't brew (a café's drink, a tea): what it was, how much and when. Counts toward the day's caffeine only.
+import { useMemo, useState } from "react";
+import { MAX_DRINK_MG } from "../../shared/caffeine";
+import { api, type CaffeineDrink } from "../api";
+import { asSuggestions, confirmDiscard, ErrorBox, Field, FullScreen, ListTextInput, UnitInput, useData } from "../ui";
+import { localDateTime, storageTimestamp } from "../when";
+
+/** `past`: your own entries, newest first: a name used before brings its mg. */
+export function CaffeineDrinkDialog({ drink, past, onClose, onSaved }: { drink: CaffeineDrink | null; past: CaffeineDrink[]; onClose: () => void; onSaved: () => void }) {
+  const { toast } = useData();
+  const now = useMemo(() => localDateTime(new Date().toISOString()), []);
+  const [name, setName] = useState(drink?.name ?? ""), [mg, setMg] = useState<number | null>(drink?.mg ?? null), [when, setWhen] = useState(drink ? localDateTime(drink.drankAt) : now);
+  const [typed, setTyped] = useState(drink != null), [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false);
+  const run = async (what: () => Promise<unknown>, done: string) => {
+    setError(null); setBusy(true);
+    try { await what(); toast(done); onSaved(); onClose(); } catch (e: any) { setError(e.message); } finally { setBusy(false); }
+  };
+  const close = () => { if (!busy && confirmDiscard(name !== (drink?.name ?? "") || mg !== (drink?.mg ?? null) || when !== (drink ? localDateTime(drink.drankAt) : now))) onClose(); };
+  const save = () => {
+    const drankAt = drink && when === localDateTime(drink.drankAt) ? drink.drankAt : storageTimestamp(when);
+    if (!name.trim()) return setError("Say what you had.");
+    if (!mg) return setError("Enter how much caffeine it had.");
+    if (!drankAt) return setError("Enter a valid date and time.");
+    const body = { name, mg, drankAt };
+    void run(() => (drink ? api.put(`/api/caffeine-drinks/${drink.id}`, body) : api.post("/api/caffeine-drinks", body)), "Caffeine saved");
+  };
+  const names = useMemo(() => asSuggestions([...new Map(past.map((x) => [x.name.toLowerCase(), x.name])).values()]), [past]);
+  return <FullScreen title={drink ? "Edit caffeine" : "Add caffeine"} onClose={close}
+    footer={<div className="row">
+      {drink && <button className="danger" disabled={busy} onClick={() => confirm(`Delete ${drink.name}?`) && void run(() => api.del(`/api/caffeine-drinks/${drink.id}`), "Caffeine deleted")}>Delete</button>}
+      <button disabled={busy} onClick={close}>Cancel</button>
+      <button className="primary grow" disabled={busy} onClick={save}>{busy ? "Saving…" : "Save"}</button>
+    </div>}>
+    <div className="stack grouped" data-testid="caffeine-drink">
+      <div className="group">
+        <Field label="Drink" htmlFor="cd-name"><ListTextInput single id="cd-name" value={name} suggestions={names} maxLength={100} placeholder="e.g. Café latte"
+          onChange={(v) => { setName(v); const same = past.find((x) => x.name.toLowerCase() === v.trim().toLowerCase()); if (!typed) setMg(same?.mg ?? null); }} /></Field>
+        <Field label="Caffeine" htmlFor="cd-mg"><UnitInput unit="mg" id="cd-mg" value={mg} onChange={(n) => { setTyped(n != null); setMg(n); }} min={1} max={MAX_DRINK_MG} decimals={0} /></Field>
+        <Field label="When" htmlFor="cd-when"><input id="cd-when" type="datetime-local" value={when} max={now} onChange={(e) => setWhen(e.target.value)} /></Field>
+      </div>
+      <p className="hint">Counts toward your daily caffeine only, not your brews or coffee used.</p>
+      <ErrorBox error={error} />
+    </div>
+  </FullScreen>;
+}

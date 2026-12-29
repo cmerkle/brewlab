@@ -38,6 +38,7 @@ const DIALOGS = {
   "brew/Water.tsx": ["dialog: Water library", "dialog: Water editor"],
   "discover/Discover.tsx": ["dialog: Log a coffee", "dialog: Add to avoid list", "dialog: Add candidate"],
   "filters.tsx": ["dialog: Filter brews"],
+  "insights/CaffeineDrink.tsx": ["dialog: Add caffeine"],
   "insights/Drill.tsx": ["Insights origin drill"],
 };
 

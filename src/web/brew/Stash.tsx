@@ -1,3 +1,4 @@
+import { localDateTime, storageTimestamp } from "../when";
 import { useBrewVocab } from "./Advice";
 import { methodOf } from "../grindui";
 import { preGroundWords, sizeFits, sizeRange } from "../../shared/grindsize";
@@ -495,17 +496,6 @@ export function durationLabel(days: number, compact = false): string {
   if (minutes < 60) return minutes < 1 ? "Just now" : `${minutes} ${compact ? "min" : minutes === 1 ? "minute" : "minutes"}`;
   if (minutes < 1440) { const hours = Math.floor(minutes / 60); return `${hours} ${compact ? "h" : hours === 1 ? "hour" : "hours"}`; }
   return compact ? compactDays(Math.floor(days)) : dayLabel(Math.floor(days));
-}
-const localDateTime = (iso: string) => {
-  const d = new Date(iso);
-  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-};
-/** Retain the selected local offset so roast-day comparisons use the date the person entered. */
-function storageTimestamp(value: string): string {
-  const d = new Date(value);
-  if (!value || !Number.isFinite(d.getTime())) return "";
-  const offset = -d.getTimezoneOffset(), sign = offset < 0 ? "-" : "+";
-  return `${value}:00${sign}${String(Math.floor(Math.abs(offset) / 60)).padStart(2, "0")}:${String(Math.abs(offset) % 60).padStart(2, "0")}`;
 }
 function localNow(): string {
   const d = new Date(), offset = -d.getTimezoneOffset(), sign = offset < 0 ? "-" : "+";

@@ -21,10 +21,6 @@ Ideas for later releases. Nothing here is promised or dated; what has shipped is
 
 - **Shot settings.** Pre-infusion time and pressure as fields of espresso recipes and brews. CoffeeJSON recipes that have them would fill them in; today they go to the notes.
 
-## Caffeine
-
-- **Caffeine from elsewhere.** Add the caffeine from a drink you didn't brew, such as one from a coffee shop, without logging a brew. It counts toward your day's caffeine, but not your brews, coffee used or ratings.
-
 ## Households
 
 - **Hide shared items.** Each person can hide shared gear, coffee and water they don't use from their own lists, without changing it for anyone else.

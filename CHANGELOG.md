@@ -19,6 +19,8 @@
   its profile.
 - **Puck prep.** Espresso recipes and brews can say how the puck was prepared (spray, shake, WDT, distribute, tamp, or your own steps) and with which of your tools. Brew setup starts with the recipe's
   steps, or the last ones used on that machine. Dialing in points out when they changed.
+- **Caffeine from drinks you didn't brew.** *Add* on the caffeine chart in Insights records a drink from a café, with how much caffeine it had and when. It counts toward your day's caffeine and
+  daily limit, not your brews, coffee used or ratings.
 - Blind shaker is an accessory type, under Puck prep.
 - Settings pickers that don't fit beside their label fill the row below it.
 - Prices always show their cents ($285.80, not $285.8), in the fields and everywhere they're listed.

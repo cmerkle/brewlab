@@ -3,7 +3,7 @@ import { basketKey, basketOn, readBasketWords, readBasket, readBaskets, tidyBask
 import { GRIND_SIZES, GRIND_SIZE_LABELS, type GrindSize } from "../shared/grindsize.js";
 import { bladeValues, isBlade } from "../shared/blade.js";
 import { roasterNotes, roasterNoteAverage, type RoasterNoteScore } from "../shared/roaster-notes.js";
-import { beverageMl, drankShares, estimateCaffeineMg, type CaffeineCoffee } from "../shared/caffeine.js";
+import { beverageMl, drankShares, estimateCaffeineMg, type CaffeineCoffee, type CaffeineDrink } from "../shared/caffeine.js";
 import { bagBase } from "../shared/coffeejson.js";
 import { DECAFFEINATION_METHODS, separateDecaffeination, type Decaffeination } from "../shared/decaffeination.js";
 import express, { type Request, type Response } from "express";
@@ -14,7 +14,7 @@ import fs from "node:fs";
 import crypto from "node:crypto";
 import path from "node:path";
 import { type DB, nowIso, todayLocal, localDayOf, deriveStatus, UPLOAD_DIR } from "./db.js";
-import { RecipeSchema, BrewSchema, RoasterNoteScoresSchema, InventorySchema, GearSchema, RecommendationSchema, TastingSchema, LIMITS, firstError } from "./schemas.js";
+import { CaffeineDrinkSchema, RecipeSchema, BrewSchema, RoasterNoteScoresSchema, InventorySchema, GearSchema, RecommendationSchema, TastingSchema, LIMITS, firstError } from "./schemas.js";
 import { settingForMethod, validateRanges, METHODS, toGrindNumber, fromThirds, inThirds, CATEGORY_METHOD, AUTOMATIC_KINDS, type Method } from "../shared/grind.js";
 import { filterFromCatalog, loadFilterCatalog, loadWaterCatalog } from "./catalog.js";
 import { unitsFor, CONCENTRATE_UNITS } from "../shared/water.js";
@@ -162,6 +162,9 @@ function bagProcessing(bag: { processMethod?: string | null; decaffeination?: De
   return { ...separated, decaffeination: separated.decaffeination ?? (imported ? "decaf" as const : null) };
 }
 
+/** A person's drinks they didn't brew, newest first. */
+export const caffeineDrinks = (db: DB, uid: number) =>
+  db.prepare("SELECT * FROM caffeine_drinks WHERE userId=? ORDER BY drankAt DESC, id DESC").all(uid) as CaffeineDrink[];
 function caffeineCoffee(bag: { name?: string; species?: string | null; variety?: string | null; processMethod?: string | null; decaffeination?: Decaffeination | null; components?: string | null; coffeejson?: string | null }): CaffeineCoffee {
   const components = tidyComponents(parseJ(bag.components));
   return { name: bag.name, species: bag.species, variety: bag.variety ?? null, components, ...bagProcessing(bag, components) };
@@ -961,6 +964,7 @@ export function brewRouter(db: DB) {
       recipes: (db.prepare("SELECT * FROM recipes WHERE userId=? ORDER BY name").all(uid) as any[]).map((r) => recipeRow({ ...r, aidenProfile: portableAidenJson(r.aidenProfile) })),
       brews: brewLog(db, uid),
       coffeeUses: db.prepare("SELECT inventoryId, coffee, grams, usedAt FROM coffee_uses WHERE userId=? ORDER BY usedAt DESC").all(uid),
+      caffeineDrinks: db.prepare("SELECT name, mg, drankAt FROM caffeine_drinks WHERE userId=? ORDER BY drankAt DESC").all(uid),
       bagRatings: db.prepare(`SELECT i.name, i.roaster, i.origin, i.purchaseDate, n.rating, n.notes FROM bag_notes n JOIN inventory_items i ON i.id=n.bagId
         WHERE n.userId=? AND (n.rating IS NOT NULL OR COALESCE(n.notes,'')<>'') ORDER BY i.purchaseDate DESC, i.name`).all(uid),
       tastings: db.prepare("SELECT * FROM tastings WHERE userId=? ORDER BY createdAt DESC").all(uid),
@@ -986,6 +990,33 @@ export function brewRouter(db: DB) {
     if (person !== uid && !sharingOf(db).insights) return bad(res, "The household doesn't share Insights.", 403);
     if (!db.prepare("SELECT 1 FROM users WHERE id=?").get(person)) return bad(res, "Person not found.", 404);
     res.json({ limitMg: getSettings(db, person).dailyCaffeineLimitMg });
+  });
+  /** Caffeine you had from drinks you didn't brew. ?who= as for /brews. */
+  r.get("/caffeine-drinks", (req, res) => {
+    const uid = uidOf(req), who = String(req.query.who ?? "");
+    if (who && who !== String(uid)) {
+      if (!sharingOf(db).insights) return bad(res, "The household doesn't share brew logs. The admin can turn that on in Settings → Household.", 403);
+      if (who === "household") return res.json(db.prepare("SELECT * FROM caffeine_drinks ORDER BY drankAt DESC, id DESC").all());
+      if (!/^\d+$/.test(who)) return bad(res, "who is household or a person's id");
+      return res.json(caffeineDrinks(db, Number(who)));
+    }
+    res.json(caffeineDrinks(db, uid));
+  });
+  const saveDrink = (req: Request, res: Response, id: number | null) => {
+    const p = CaffeineDrinkSchema.safeParse(req.body);
+    if (!p.success) return bad(res, firstError(p.error));
+    const { name, mg, drankAt } = p.data, at = new Date(drankAt).toISOString();
+    if (Date.parse(at) > Date.now() + 60_000) return bad(res, "The date can't be in the future.");
+    const done = id == null ? db.prepare("INSERT INTO caffeine_drinks (userId, name, mg, drankAt) VALUES (?,?,?,?)").run(uidOf(req), name, mg, at)
+      : db.prepare("UPDATE caffeine_drinks SET name=?, mg=?, drankAt=? WHERE id=? AND userId=?").run(name, mg, at, id, uidOf(req));
+    if (!done.changes) return bad(res, "That drink wasn't found.", 404);
+    res.status(id == null ? 201 : 200).json(db.prepare("SELECT * FROM caffeine_drinks WHERE id=?").get(id ?? done.lastInsertRowid));
+  };
+  r.post("/caffeine-drinks", (req, res) => saveDrink(req, res, null));
+  r.put("/caffeine-drinks/:id", (req, res) => saveDrink(req, res, Number(req.params.id)));
+  r.delete("/caffeine-drinks/:id", (req, res) => {
+    if (!db.prepare("DELETE FROM caffeine_drinks WHERE id=? AND userId=?").run(Number(req.params.id), uidOf(req)).changes) return bad(res, "That drink wasn't found.", 404);
+    res.json({ ok: true });
   });
   /** Your "Use coffee" taps (dated grams; Insights adds them to coffee used). ?who= as for /brews. */
   r.get("/coffee-uses", (req, res) => {
@@ -1625,7 +1656,7 @@ export function brewRouter(db: DB) {
         `Puck prep: an espresso recipe or brew can say what was done before the shot and with which accessory, in puckPrep; without it it isn't recorded. Its steps, in order: ${(loadBrewVocab().vocab.prepSteps ?? []).map((x) => `${x.label}${x.tools ? ` (${x.tools.join(", ")})` : ""}`).join(", ")}; another step goes in the person's words. In a draft set puckPrep only when it's said or asked for, with the whole list; name a tool only by the id of one of their accessories.`,
         "Coffee filters (papers, cloths, metal filters, puck screens) are in the snapshot, and coffee_filters has more on them. A brew or recipe says which it used in filter; without that it isn't recorded, which is not the same as \"No filter\". In a brew or recipe draft, set filters by id when the person names one of theirs or the recipe it follows has one, leave it null when not said, and set noFilter true only when they say it was made without one. For a new filter, look for it with coffee_filters (library: true) and give its libraryId and size when it's there; otherwise fill only what's known. How many are left is worked out from the brews and only the person sets it: point them to the filter's editor in Gear, Filters (Count what's left, or add a pack). Say one filter runs faster or tastes better than another only from the person's own cups (compared in coffee_filters, or brew_troubleshoot), never from general knowledge as a fact, and don't change a grind for a filter by itself.",
         "Use the person's settings: when they give no ratio, use the snapshot's defaultRatio. For a brew or recipe based on an existing recipe at another dose, with another bag or another grinder, call brew_setup and use its numbers, the same ones Brew setup shows. For what to change to improve a brew (sour, bitter, weak, too fast…), call brew_troubleshoot, base the advice on its rules of thumb and say which brew and words it used. For a water draft, call water_recipes with library: true and use its base and additive ids and units; never invent mineral strengths.",
-        "For questions about how much caffeine the person has had or their daily limit, use caffeine_intake. For the estimate on a single recorded brew, use get_brew. These values estimate caffeine from logged coffee, including the person's share of a shared brew, or the part of it they said they drank (drankMl). Treat the limit as their tracking preference.",
+        "For questions about how much caffeine the person has had or their daily limit, use caffeine_intake. For the estimate on a single recorded brew, use get_brew. These values estimate caffeine from logged coffee, including the person's share of a shared brew, or the part of it they said they drank (drankMl), plus drinks they didn't brew and entered themselves. You can't add one: the person does, with Add on the caffeine chart in Insights, Overview. Treat the limit as their tracking preference.",
         "For a newly devised recipe, provide a plausible elapsed start time in seconds for every step, in nondecreasing order, with 0 for the first step; steps at the same time may share a start time. Explain that suggested times are starting points. When transcribing an existing recipe whose timing is unknown, do not invent the missing time: use null and tell the person which step needs a time. Put pre-timer preparation in the notes rather than as a timed step.",
         `Drafts are reviewed by the person before saving. A brew log is dated today unless the person names another day: then set brewedOn to that date (YYYY-MM-DD, not in the future). Draft numbers are always grams and Celsius, whatever units the answer text uses. Bag prices are in the household's currency, ${settings.currency}. When a price is stated in another currency, give the amount exactly as stated with its priceCurrency code: Brewlab converts it at the day's rate, so never convert or estimate a rate yourself. When a price has no currency, take it as ${settings.currency} if the person wrote it, and leave it null if it came from a page. Messages may mention drafts as context; one marked saved is already in Brewlab, so do not propose it again.`,
         gearRows.some((g) => g.type === "brewer" && g.profiles === AIDEN_PROFILES)

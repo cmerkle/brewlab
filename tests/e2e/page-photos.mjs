@@ -45,7 +45,7 @@ try {
   await page.route("**/api/assistant", (r) => r.fulfill({ json: reply }));
   await page.reload(); await page.getByRole("button", { name: /assistant/i }).first().click();
   await page.locator("#assistant-message").fill("Add photos to my gear"); await page.getByRole("button", { name: "Send" }).click();
-  await page.getByTestId("assistant-apply-all").waitFor();
+  await page.getByTestId("assistant-apply-all").filter({ hasText: "Apply all 3 changes" }).waitFor(); // it counts them as their photos arrive
   const cards = page.locator(".assistant-offer"), at = (i) => cards.nth(i);
   ok(await page.getByTestId("assistant-apply-all").innerText() === "Apply all 3 changes", "the ones with a photo can be applied together");
   ok(await at(0).locator("figure img").getAttribute("src") === first, "an item with a photo shows the one it has beside the new ones");

@@ -32,7 +32,7 @@ import { RatioFields, useHeldRatio } from "./RatioCalculator";
 import { MachineBrewScreen, TargetNow } from "./MachineBrew";
 import { WaterSelect } from "./Water";
 import { calendarDateForZone, dayKey } from "../../shared/insights";
-import { caffeineShareMg } from "../../shared/caffeine";
+import { caffeineShareMg, drinkCups, type CaffeineDrink } from "../../shared/caffeine";
 import { AidenAmountFields, AidenBasketPick, AidenBrewScreen, AidenSendSheet, AidenSetupCard, aidenCold, onAiden, takesAidenProfile, useAidenBrewers, useFellowAccount, type AidenRun } from "./AidenProfile";
 import { aidenPours, aidenRatio, basketOf, basketTemp, BASKETS, BASKET_METHOD, bothBaskets, eitherBasket, type AidenBasket, type AidenProfile, programFor, pulseCount, pulsesLogged, sameProfile, shiftProfileTemp } from "../../shared/aiden";
 import { basketAt, coffeeFor, fitAidenWater } from "../../shared/aidenwater";
@@ -322,7 +322,10 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
   resume?: ActiveBrew;
 }) {
   const { limits, gear, bags, brews, recipes, water: waters, filters: allFilters, reload, toast, settings, setup } = useData();
-  const caffeineNow = (b: Brew) => caffeineToday(b, brews, setup?.timeZone, settings.dailyCaffeineLimitMg);
+  // Drinks you didn't brew count toward the day's caffeine said after saving.
+  const [others, setOthers] = useState<CaffeineDrink[]>([]);
+  useEffect(() => { api.get<CaffeineDrink[]>("/api/caffeine-drinks").then(setOthers, () => {}); }, []);
+  const caffeineNow = (b: Brew) => caffeineToday(b, [...brews, ...drinkCups(others)], setup?.timeZone, settings.dailyCaffeineLimitMg);
   const vocab = useVocab(), brewVocab = useBrewVocab();
   const temp = useTemp();
   const grinders = useGrinders();
@@ -1293,7 +1296,7 @@ function StepDialog({ step, index, onSave, onClose, waterLocked, lastPour }: {
 }
 
 /** Today's estimated caffeine, this brew included, against the person's daily limit (days in the server's time zone, like Insights). */
-function caffeineToday(saved: Brew, log: Brew[], timeZone: string | undefined, limitMg: number): { text: string; over: boolean } | null {
+function caffeineToday(saved: Brew, log: (Brew | { id?: undefined; brewedAt: string; caffeineMg: number })[], timeZone: string | undefined, limitMg: number): { text: string; over: boolean } | null {
   const dateOf = calendarDateForZone(timeZone);
   const today = dayKey(dateOf(saved.brewedAt));
   const total = caffeineShareMg(saved) + log.filter((x) => x.id !== saved.id && dayKey(dateOf(x.brewedAt)) === today)

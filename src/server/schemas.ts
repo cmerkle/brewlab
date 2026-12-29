@@ -1,3 +1,4 @@
+import { MAX_DRINK_MG } from "../shared/caffeine.js";
 import { MAX_PREP } from "../shared/puckprep.js";
 import { MAX_BASKETS } from "../shared/basket.js";
 import { BREW_PHOTO_PATH, GEAR_PHOTO_PATH, MAX_BREW_PHOTOS } from "../shared/brew-photos.js";
@@ -87,6 +88,10 @@ const usedBasket = z.object({ id: str(60), name: z.string().trim().min(1, "Give 
 
 /** Puck prep steps and the accessory for each. Null = not recorded; left out = kept. */
 const usedPrep = z.array(z.object({ step: z.string().trim().min(1, "Name the puck prep step").max(60), id: str(100), name: str(200) })).max(MAX_PREP, `At most ${MAX_PREP} puck prep steps`).nullable().optional();
+
+/** A drink you didn't brew, for the day's caffeine. */
+export const CaffeineDrinkSchema = z.object({ name: z.string().trim().min(1, "Say what you had").max(100), mg: z.number({ error: "Enter how much caffeine it had" }).positive("Enter how much caffeine it had").max(MAX_DRINK_MG, `At most ${MAX_DRINK_MG} mg`),
+  drankAt: z.string().refine((x) => /^\d{4}-\d{2}-\d{2}T/.test(x) && !Number.isNaN(Date.parse(x)), "Enter a valid date and time") });
 
 export const RecipeSchema = z.object({
   name: z.string().trim().min(1, "Name is required").max(200),

@@ -26,7 +26,9 @@ import { StashTable } from "./StashTable";
 import { ChartCard, ColumnChart, RankChart, Heatmap, LineChart, DriverList, rateColor } from "./charts";
 import { MetricCards } from "../cards";
 import { TasteSection, CoffeeSettings } from "./Taste";
-import { CaffeineChart, caffeineTodayWords, useCaffeineLimit } from "./Caffeine";
+import { CaffeineDrinkDialog } from "./CaffeineDrink";
+import { drinkCups, type CaffeineDrink } from "../../shared/caffeine";
+import { type CaffeineCup, CaffeineChart, caffeineTodayWords, useCaffeineLimit } from "./Caffeine";
 import { CaffeineInfo } from "../CaffeineInfo";
 import { Seg } from "../parts";
 
@@ -165,6 +167,15 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
     return () => { live = false; };
   }, [who, bags]);
   const uses = usesFor?.who === who ? usesFor.uses : [];
+  // Caffeine from drinks nobody brewed here, for the same person or people.
+  const [othersFor, setOthersFor] = useState<{ who: string; list: CaffeineDrink[] } | null>(null), [othersTurn, setOthersTurn] = useState(0);
+  useEffect(() => {
+    let live = true;
+    api.get<CaffeineDrink[]>(`/api/caffeine-drinks${who === "me" ? "" : `?who=${who}`}`).then((l) => live && setOthersFor({ who, list: l }), () => live && setOthersFor({ who, list: [] }));
+    return () => { live = false; };
+  }, [who, othersTurn]);
+  const notBrewed = useMemo(() => (othersFor?.who === who ? othersFor.list : []), [othersFor, who]);
+  const [addDrink, setAddDrink] = useState<CaffeineDrink | "new" | null>(null);
   const [period, setPeriod] = usePref<Period>("insights.period", "30d");
   const [scopePick, setScope] = usePref<Scope>("insights.scope", "brewed");
   const scope = scopePick in SCOPES ? scopePick : "brewed";
@@ -247,19 +258,20 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
   const accessories = brewVocab?.accessories;
   const cost = useMemo(() => gearCost(gear, (g) => g.type === "grinder" ? "Grinders" : g.type === "brewer" ? "Brewers" : accessoryGroups([g], accessories ?? [])[0].title), [gear, accessories]);
   const usedTl = useMemo(() => eventTimeline(used, d.range, unit), [used, d, unit]);
+  const caffeineCups = useMemo((): CaffeineCup[] => [...d.drank, ...drinkCups(notBrewed)], [d.drank, notBrewed]);
   const caffeineRange = useMemo(() => {
     const today = brewDate(caffeineDay);
-    const first = p === "all" ? d.drank.reduce((earliest, brew) => {
+    const first = p === "all" ? caffeineCups.reduce((earliest, brew) => {
       const date = caffeineDate(brew.brewedAt);
       return date < earliest ? date : earliest;
     }, today) : null;
     return periodRange(p, today, first);
-  }, [d.drank, p, caffeineDate, caffeineDay]);
-  const caffeine = useMemo(() => (who === "household" || tab !== "overview" ? null : dailyCaffeine(d.drank, caffeineRange, unit, caffeineDate)),
-    [d.drank, who, tab, caffeineRange, unit, caffeineDate]);
+  }, [caffeineCups, p, caffeineDate, caffeineDay]);
+  const caffeine = useMemo(() => (who === "household" || tab !== "overview" ? null : dailyCaffeine(caffeineCups, caffeineRange, unit, caffeineDate)),
+    [caffeineCups, who, tab, caffeineRange, unit, caffeineDate]);
   // The household: an average person's, with no limit (each has their own).
-  const shared = useMemo(() => (who !== "household" || tab !== "overview" ? null : householdCaffeine(d.drank, caffeineRange, unit, caffeineDate)),
-    [d.drank, who, tab, caffeineRange, unit, caffeineDate]);
+  const shared = useMemo(() => (who !== "household" || tab !== "overview" ? null : householdCaffeine(caffeineCups, caffeineRange, unit, caffeineDate)),
+    [caffeineCups, who, tab, caffeineRange, unit, caffeineDate]);
   // The same limit the caffeine chart shows (another person's is fetched; none for the household).
   const caffeineLimit = useCaffeineLimit(person?.id, settings.dailyCaffeineLimitMg);
   const costTl = useMemo(() => costTimeline(d.drankInP, d.taps, d.bagMap, d.range, unit), [d, unit]);
@@ -414,8 +426,8 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
       ]} />
       </div>
 
-      {caffeine && <CaffeineChart key={who} intake={caffeine} unit={unit} limit={caffeineLimit}
-        onBucket={(label, cups) => openDrill("Caffeine intake", label, { cups, noun: "cup", caffeine: true })} />}
+      {caffeine && <CaffeineChart key={who} intake={caffeine} unit={unit} limit={caffeineLimit} onAdd={who === "me" ? () => setAddDrink("new") : undefined}
+        onBucket={(label, items) => openDrill("Caffeine intake", label, { cups: items.filter((x): x is Brew => !("notBrewed" in x)), drinks: items.flatMap((x) => ("notBrewed" in x ? [x.notBrewed] : [])), noun: "cup", caffeine: true })} />}
 
       {/* Eight half-width cards in pairs: activity, running totals, the per-day/week/month money and rating, then the two spreads. */}
       <div className="insights-grid">
@@ -614,7 +626,8 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
       </>}
 
       {!viewingLoading && (tab === "taste" || tab === "brewing") && <TasteSection view={tab} brews={d.drankInP} person={person?.name} household={who === "household"} onDrill={(d) => setDrill({ ...d, period: periodLabel })} onOpen={dialogs.open} />}
-      {drill && <DrillSheet d={drill} onClose={() => setDrill(null)} onOpen={dialogs.open} />}
+      {drill && <DrillSheet d={drill} onClose={() => setDrill(null)} onOpen={dialogs.open} onDrink={who === "me" ? setAddDrink : undefined} />}
+      {addDrink && <CaffeineDrinkDialog drink={addDrink === "new" ? null : addDrink} past={notBrewed} onClose={() => setAddDrink(null)} onSaved={() => setOthersTurn((n) => n + 1)} />}
       {dialogs.dialogs}
     </div>
   );

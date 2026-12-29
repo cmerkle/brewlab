@@ -309,6 +309,16 @@ CREATE TABLE IF NOT EXISTS coffee_uses (
 );
 CREATE INDEX IF NOT EXISTS coffee_uses_user ON coffee_uses(userId, usedAt);
 
+-- Caffeine from drinks the person didn't brew (a café's). Only the daily caffeine counts them, never brews or coffee used.
+CREATE TABLE IF NOT EXISTS caffeine_drinks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  userId INTEGER NOT NULL DEFAULT 1,
+  name TEXT NOT NULL,
+  mg REAL NOT NULL,
+  drankAt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS caffeine_drinks_user ON caffeine_drinks(userId, drankAt);
+
 -- Each "edit what's left", dated, for the bag's Usage history: grams = how much less it left (negative = more).
 -- Never coffee used: Insights, metrics and the assistant's stats read coffee_uses only. Goes with its bag.
 CREATE TABLE IF NOT EXISTS bag_corrections (
@@ -388,7 +398,7 @@ CREATE TABLE IF NOT EXISTS discover_state (
 export const SHARED_TABLES = ["gear_items", "inventory_items", "water_recipes", "coffee_filters"] as const;
 
 /** Tables whose rows belong to one person (userId; rows from before households are user 1's). */
-export const PERSONAL_TABLES = ["recipes", "brews", "board_editions", "picks", "tastings", "avoids", "refresh_candidates", "coffee_uses", "bag_corrections"] as const;
+export const PERSONAL_TABLES = ["recipes", "brews", "board_editions", "picks", "tastings", "avoids", "refresh_candidates", "coffee_uses", "caffeine_drinks", "bag_corrections"] as const;
 
 export function openDb(file = DB_PATH): DB {
   fs.mkdirSync(path.dirname(file), { recursive: true });

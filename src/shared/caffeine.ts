@@ -1,6 +1,12 @@
 import { varietiesOf, type Component } from "./composition.js";
 
 export const DEFAULT_CAFFEINE_LIMIT_MG = 400;
+/** The most one drink you didn't brew can be entered with. */
+export const MAX_DRINK_MG = 2000;
+export interface CaffeineDrink { id: number; userId: number; name: string; mg: number; drankAt: string }
+/** Drinks you didn't brew, as the caffeine totals take a cup: all of it yours. */
+export const drinkCups = <T extends Pick<CaffeineDrink, "mg" | "drankAt"> & { userId?: number }>(l: readonly T[]) =>
+  l.map((x) => ({ notBrewed: x, brewedAt: x.drankAt, caffeineMg: x.mg, userId: x.userId }));
 /** From this much water (g) a brew asks how much of it you drank (`settings.largeBrewG`). */
 export const DEFAULT_LARGE_BREW_G = 600;
 

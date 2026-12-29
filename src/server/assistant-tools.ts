@@ -19,7 +19,7 @@ import { imageKind } from "./auth.js";
 import type { AssistantImage, AssistantTool } from "./llm.js";
 import type { Settings } from "./settings.js";
 import { visibleRow, visibleRows, recipeScope } from "./sharing.js";
-import { brewCount, brewLog, gearRow, inventoryRow, recipeRow } from "./routes-brew.js";
+import { caffeineDrinks, brewCount, brewLog, gearRow, inventoryRow, recipeRow } from "./routes-brew.js";
 import { waterRow, concentrateMap } from "./routes-water.js";
 import { filterRow } from "./routes-filters.js";
 import { countable, filterFitsBrewer, filterNames, filtersKey, filtersWords, startFilters, type FiltersUsed } from "../shared/coffeefilter.js";
@@ -41,7 +41,7 @@ import { fold } from "../shared/filters.js";
 import { METHODS, METHOD_LABELS, contactDial, convertSetting, fmtGrind, type Method } from "../shared/grind.js";
 import { ROASTER_NOTE_INTENSITY } from "../shared/roaster-notes.js";
 import { PERIODS, periodRange, inRange, gearSpendEvents, filterSpendEvents, spentIn, kpis, rankBy, bestRated, brewBag, brewDate, dayKey, gramsOf, brewsMade, cupsDrank, byValue, usesInRange, type InsightUse, type Period } from "../shared/insights.js";
-import { caffeineShareMg } from "../shared/caffeine.js";
+import { caffeineShareMg, drinkCups } from "../shared/caffeine.js";
 import { decafWords } from "../shared/decaffeination.js";
 import { timelineDiffs, timelineLines } from "../shared/timeline.js";
 import { drinkOrEspresso, normalizeDrink, normalizeMilk } from "../shared/drinks.js";
@@ -418,13 +418,13 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
     },
     {
       name: "caffeine_intake",
-      description: "The signed-in person's estimated caffeine from logged brews, with today's total, daily limit, period total, calendar-day average, and up to 30 recent days with intake. Shared brews count only their share. Defaults to today. Supply dates for a specific day or range.",
+      description: "The signed-in person's estimated caffeine from logged brews and drinks they entered themselves (notBrewed), with today's total, daily limit, period total, calendar-day average, and up to 30 recent days with intake. Shared brews count only their share. Defaults to today. Supply dates for a specific day or range.",
       input: z.object({ period: z.enum(["today", "7d", "30d", "90d", "12m", "all"]).default("today"),
         from: day.optional(), to: day.optional().describe("Inclusive last day") }),
       preload: { period: "30d" },
       preloadWhen: /\b(caffeine|caffeinated|decaf|half[ -]?caff?)\b/i,
       run: (a) => {
-        const cups = cupsDrank(allBrews(), uid);
+        const others = caffeineDrinks(db, uid), cups: { brewedAt: string; caffeineMg?: number | null }[] = [...cupsDrank(allBrews(), uid), ...drinkCups(others)];
         const end = a.to ? brewDate(a.to) : now;
         if (!Number.isFinite(+end)) return { label: "your caffeine intake", result: { error: "Choose a valid end date." } };
         const first = cups.reduce<Date>((d, b) => brewDate(b.brewedAt) < d ? brewDate(b.brewedAt) : d, end);
@@ -454,6 +454,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
           from: dayKey(from), through: dayKey(end), calendarDays, estimatedTotalMg: Math.round(total),
           estimatedDailyAverageMg: Math.round(total / calendarDays), today, estimatedTodayMg: Math.round(todayMg),
           dailyLimitMg: settings.dailyCaffeineLimitMg, daysWithLoggedCaffeine: days.size, perDay,
+          notBrewed: others.filter((x) => { const at = brewDate(x.drankAt); return at >= from && at < to; }).slice(0, 20).map((x) => ({ name: x.name, mg: x.mg, date: dayKey(brewDate(x.drankAt)) })),
         } };
       },
     },
