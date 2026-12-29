@@ -732,7 +732,7 @@ export function ChoiceField({ id, label, value, options, onChange, groupOf }: { 
   const [custom, setCustom] = useState(Boolean(value.trim()) && !known);
   useEffect(() => { if (value.trim() && !known && options.length) setCustom(true); }, [value, known, options.length]);
   return <Field label={label} htmlFor={id}>
-    <select id={id} value={custom ? CUSTOM_CHOICE : known ?? ""} onChange={(e) => {
+    <div className="joined"><select id={id} value={custom ? CUSTOM_CHOICE : known ?? ""} onChange={(e) => {
       if (e.target.value === CUSTOM_CHOICE) { setCustom(true); if (known) onChange(""); }
       else { setCustom(false); onChange(e.target.value); }
     }}>
@@ -741,7 +741,7 @@ export function ChoiceField({ id, label, value, options, onChange, groupOf }: { 
       {groups.map((g) => <optgroup key={g} label={g}>{options.filter((o) => groupOf!(o) === g).map((o) => <option key={o} value={o}>{o}</option>)}</optgroup>)}
       <option value={CUSTOM_CHOICE}>Custom…</option>
     </select>
-    {custom && <input id={`${id}-custom`} aria-label={`${label} (your own)`} value={value} onChange={(e) => onChange(e.target.value)} placeholder={`Your own ${label.toLowerCase()}`} />}
+    {custom && <input id={`${id}-custom`} aria-label={`${label} (your own)`} value={value} onChange={(e) => onChange(e.target.value)} placeholder={`Your own ${label.toLowerCase()}`} />}</div>
   </Field>;
 }
 

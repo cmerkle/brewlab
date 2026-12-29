@@ -531,13 +531,12 @@ try {
       for (const [i, v] of (lib.filterFits ?? []).entries()) {
         await p.getByTestId("ge-fits-add").click();
         await p.selectOption(`#ge-fits-${i}`, v.fit);
-        if (v.methods) await p.selectOption(`#ge-fits-${i}-method`, v.methods[0]);
       }
     }
     await p.getByRole("button", { name: "Save", exact: true }).click();
     await p.locator(".card h3", { hasText: name }).waitFor({ timeout: 5000 }).catch(() => {});
     const mine = (await (await fetch(`${BASE}/api/gear`)).json()).find((g) => g.name === name);
-    const diff = mine ? FIELDS.filter((k) => JSON.stringify(norm(mine[k])) !== JSON.stringify(norm(lib[k]))) : ["(not saved)"];
+    const diff = mine ? FIELDS.filter((k) => JSON.stringify(norm(mine[k])) !== JSON.stringify(norm(k === "filterFits" ? lib[k]?.map((x) => ({ fit: x.fit })) : lib[k]))) /* the shapes: which of the Aiden's baskets one is for is the library's own */ : ["(not saved)"];
     check(diff.length === 0, `${libId} rebuilt by hand in the gear editor matches the library copy${diff.length ? ` — differs: ${diff.map((k) => `${k}: ${JSON.stringify(norm(mine?.[k]))} ≠ ${JSON.stringify(norm(lib[k]))}`).join("; ").slice(0, 600)}` : ""}`);
   }
 

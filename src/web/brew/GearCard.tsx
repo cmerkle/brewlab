@@ -77,7 +77,7 @@ export function GearCard({ gear: g, photos, onEdit }: { gear: Gear; /** Somethin
       {g.details && <p className="small muted">{g.details}</p>}
       <dl className="rows">
         {rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
-        {!grinder && !!g.filterFits?.length && <div data-testid="takes-filters"><dt>Filters</dt><dd>{g.filterFits.map((x, i) => <div key={i}>{shapes?.shapes.find((s) => s.id === x.fit)?.label ?? x.fit}{!!x.methods?.length && <span className="muted"> · {x.methods.map((m) => METHOD_LABELS[m].replace(/ \([^)]*\)$/, "")).join(", ")}</span>}</div>)}</dd></div>}
+        {!grinder && !!g.filterFits?.length && <div data-testid="takes-filters"><dt>Filters</dt><dd>{g.filterFits.map((x, i) => <div key={i}>{shapes?.shapes.find((s) => s.id === x.fit)?.label ?? x.fit}</div>)}</dd></div>}
       </dl>
     </FoldCard>
   );

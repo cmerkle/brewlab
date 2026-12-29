@@ -716,7 +716,7 @@ function GrindPercentageFields({ label, percentages, automatic, save, children }
   const auto = automatic(grinder, method);
   return (
     <>
-      <div className="row wrap">
+      <div className="joined">
         <select aria-label={`${label}: grinder`} value={grinder.id} onChange={(e) => setId(e.target.value)}>
           {grinders.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
         </select>

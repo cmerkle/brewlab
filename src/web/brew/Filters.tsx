@@ -10,7 +10,7 @@ import { httpUrl } from "../../shared/url";
 import { AddPack, PastBrews } from "./FilterStock";
 import { brewersTaking, countable, isLow, leftWords, COLOR_LABELS, FILTER_COLORS, FILTER_MATERIALS, MATERIAL_LABELS, materialWords, MAX_FITS, type FilterFit } from "../../shared/coffeefilter";
 import { AIDEN_PROFILES, BASKETS } from "../../shared/aiden";
-import { METHODS, METHOD_LABELS, type Method } from "../../shared/grind";
+import { METHOD_LABELS } from "../../shared/grind";
 
 export const useFilterCatalog = () => useShared<FilterCatalog>("/api/filters/catalog");
 
@@ -194,35 +194,25 @@ function ShapeOptions({ cat, value, none }: { cat: FilterCatalog | null; value: 
   </>;
 }
 
-/** Rows of filter shapes a brewer takes; with `methods`, each can be for one grind category only (a machine with two baskets). */
-export function FitFields({ id, label, info, values, onChange, methods = false }: {
-  id: string; label: string; info?: React.ReactNode; values: FilterFit[]; onChange: (v: FilterFit[]) => void; methods?: boolean;
+/** The filter shapes a brewer takes: a plain list (owner, 2026-12-29). What the library knows about a shape's basket (`methods`) stays with it until the shape is changed. */
+export function FitFields({ id, label, info, values, onChange }: {
+  id: string; label: string; info?: React.ReactNode; values: FilterFit[]; onChange: (v: FilterFit[]) => void;
 }) {
   const cat = useFilterCatalog();
   const { button, panel } = useInfo(label, info);
   const add = useRef<HTMLButtonElement>(null);
-  const set = (i: number, patch: Partial<FilterFit>) => onChange(values.map((v, j) => (j === i ? { ...v, ...patch } : v)));
   return (
     <div className="field list-fields" role="group" aria-labelledby={`${id}-label`} data-testid={id}>
       <div className="label-info"><span className="label" id={`${id}-label`}>{label}</span>{button}</div>
       {panel}
-      {values.map((v, i) => {
-        const many = (v.methods?.length ?? 0) > 1;
-        return (
-          <div className="list-line fit-line" key={i}>
-            <select id={`${id}-${i}`} aria-label={`Shape ${i + 1}`} value={v.fit} onChange={(e) => set(i, { fit: e.target.value })}>
-              <ShapeOptions cat={cat} value={v.fit} none="Choose a shape…" />
-            </select>
-            {methods && <select id={`${id}-${i}-method`} aria-label={`Shape ${i + 1} is for`} value={many ? "many" : v.methods?.[0] ?? ""}
-              onChange={(e) => e.target.value !== "many" && set(i, { methods: e.target.value ? [e.target.value as Method] : undefined })}>
-              <option value="">Any grind category</option>
-              {many && <option value="many">{v.methods!.map((m) => METHOD_LABELS[m]).join(", ")}</option>}
-              {METHODS.map((m) => <option key={m} value={m}>{METHOD_LABELS[m]}</option>)}
-            </select>}
-            <button type="button" className="row-x" aria-label={`Remove shape ${i + 1}`} onClick={() => { onChange(values.filter((_, j) => j !== i)); add.current?.focus(); }}>×</button>
-          </div>
-        );
-      })}
+      {values.map((v, i) => (
+        <div className="list-line" key={i}>
+          <select id={`${id}-${i}`} aria-label={`Shape ${i + 1}`} value={v.fit} onChange={(e) => onChange(values.map((x, j) => (j === i ? { fit: e.target.value } : x)))}>
+            <ShapeOptions cat={cat} value={v.fit} none="Choose a shape…" />
+          </select>
+          <button type="button" className="row-x" aria-label={`Remove shape ${i + 1}`} onClick={() => { onChange(values.filter((_, j) => j !== i)); add.current?.focus(); }}>×</button>
+        </div>
+      ))}
       <button type="button" className="small-btn" ref={add} disabled={values.length >= MAX_FITS} data-testid={`${id}-add`} onClick={() => onChange([...values, { fit: "" }])}>+ Add {values.length ? "another" : "a"} shape</button>
     </div>
   );

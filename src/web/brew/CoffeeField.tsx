@@ -18,7 +18,7 @@ export function CoffeeField({ idPrefix, inventoryId, coffee, bags, onChange, kee
   const picked = bags.find((b) => b.id === inventoryId);
   return <>
     <Field label="Coffee" htmlFor={`${idPrefix}-bag`}>
-      <select id={`${idPrefix}-bag`} value={inventoryId != null ? String(inventoryId) : customSelected ? "custom" : ""} onChange={(e) => {
+      <div className="joined"><select id={`${idPrefix}-bag`} value={inventoryId != null ? String(inventoryId) : customSelected ? "custom" : ""} onChange={(e) => {
         const value = e.target.value;
         if (value === "custom") {
           setCustomSelected(true);
@@ -41,9 +41,7 @@ export function CoffeeField({ idPrefix, inventoryId, coffee, bags, onChange, kee
         {bags.filter((b) => b.status !== "finished" || b.id === inventoryId).map((b) => <option key={b.id} value={b.id}>{b.name}{b.roaster ? ` — ${b.roaster}` : ""}</option>)}
         <option value="custom">Custom…</option>
       </select>
+      {customSelected && inventoryId == null && <input id={`${idPrefix}-coffee`} aria-label="Custom coffee" placeholder="Coffee name" maxLength={200} value={coffee} onChange={(e) => { setCustomText(e.target.value); onChange({ inventoryId: null, coffee: e.target.value }); }} />}</div>
     </Field>
-    {customSelected && inventoryId == null && <Field label="Custom coffee" htmlFor={`${idPrefix}-coffee`}>
-      <input id={`${idPrefix}-coffee`} maxLength={200} value={coffee} onChange={(e) => { setCustomText(e.target.value); onChange({ inventoryId: null, coffee: e.target.value }); }} />
-    </Field>}
   </>;
 }

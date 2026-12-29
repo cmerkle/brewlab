@@ -398,6 +398,12 @@ input, select, textarea {
   width: 100%; min-width: 0; max-width: 100%; font: inherit; color: var(--text); background: var(--fill);
   border: 1px solid transparent; border-radius: var(--radius); padding: 9px 12px; min-height: var(--field-h);
 }
+/* Fields that belong together (a picker and your own text, a filter and its basket): one box with a line between its parts. */
+.joined { background: var(--fill); border-radius: var(--radius); overflow: hidden; min-width: 0; }
+.joined > * { display: block; background-color: transparent; border: 0; border-radius: 0; }
+.joined > * + * { border-top: .5px solid var(--line-strong, var(--line)); }
+.joined:has(> :focus-visible) { box-shadow: 0 0 0 1px var(--muted), 0 0 0 4px color-mix(in srgb, var(--text) 12%, transparent); }
+.joined > :focus-visible { box-shadow: none; background-color: var(--fill); }
 /* Every picker has the same arrow, not each browser's own. */
 select { -webkit-appearance: none; appearance: none; background: var(--fill) var(--chevron) no-repeat right 12px center / 11px 7px; padding-right: 30px; }
 input:focus-visible, select:focus-visible, textarea:focus-visible { outline: none; border-color: var(--muted); box-shadow: 0 0 0 3px color-mix(in srgb, var(--text) 12%, transparent); }
@@ -1050,7 +1056,7 @@ div.group > .field > .label-row > label, div.group > .field > .label-info > labe
 /* A box sits --box-inset from the card's edge on every side, with the corner that follows the card's (22 - 8 = 14px: --radius). */
 div.group { --box-inset: 8px; --box-w: 62%; }
 @media (max-width: 400px) { div.group { --box-w: 58%; } } /* room for a long word in the label */
-div.group > .field > :is(input:not(.switch), select, textarea.one-line, .date-clear, .with-suffix, .list-entry, .elev-range, .grind-input), div.group > .switcher > select {
+div.group > .field > :is(input:not(.switch), select, textarea.one-line, .date-clear, .with-suffix, .list-entry, .elev-range, .grind-input, .joined), div.group > .switcher > select {
   flex: 0 0 var(--box-w); width: var(--box-w); max-width: none; min-width: 0; margin-left: auto; margin-right: calc(var(--box-inset) - 16px); text-align: right;
 }
 /* A switch between words fills the column too, unless its words need more. */
@@ -1058,7 +1064,7 @@ div.group > .field > .seg { flex: 0 0 auto; width: max-content; min-width: var(-
 div.group > .field > .seg > button { flex: 1 1 auto; padding-inline: 8px; }
 div.group > .field > textarea:not(.one-line), div.group > .field > .list-line, div.group > .tag-field > :has(> input) { width: calc(100% + 32px - 2 * var(--box-inset)); max-width: none; margin-left: calc(var(--box-inset) - 16px); margin-right: calc(var(--box-inset) - 16px); }
 /* The same room above and below a box as beside it. */
-div.group > .field:has(> :is(input:not(.switch), select, textarea.one-line, .with-suffix, .date-clear, .list-entry, .elev-range, .grind-input)), div.group > .switcher { padding-block: var(--box-inset); }
+div.group > .field:has(> :is(input:not(.switch), select, textarea.one-line, .with-suffix, .date-clear, .list-entry, .elev-range, .grind-input, .joined)), div.group > .switcher { padding-block: var(--box-inset); }
 /* Elevation: low – high (optional) and the unit, together where a value goes. */
 .elev-range { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .elev-range > input { flex: 1 1 0; min-width: 0; }
@@ -1075,11 +1081,11 @@ div.group > .field > .list-entry > input { text-align: right; }
 div.group > .field > .with-suffix input { text-align: right; }
 div.group > .field > .label-row { justify-content: flex-start; gap: 10px; }
 div.group input[type="date"]::-webkit-date-and-time-value { text-align: right; }
-div.group > .field > select, div.group > .switcher > select { text-align-last: right; text-overflow: ellipsis; }
+div.group > .field > select, div.group > .field > .joined > *, div.group > .switcher > select { text-align-last: right; text-overflow: ellipsis; }
 div.group > .field > .label-info { justify-content: flex-start; gap: 6px; }
 /* Anything after the value (hints, an ⓘ's panel, the "your own" text box, warnings) takes a line of its own. */
 div.group > .field > :is(.hint, .info-panel, .note), div.group > .switcher > :not(label, select) { flex: 1 0 100%; max-width: none; }
-div.group > .field > :is(input, select, .seg) + input { margin-top: 8px; } /* "your own" text, under its picker */
+div.group > .field > .joined > * { text-align: right; }
 div.group > .field > .hint, div.group > .switcher > .grind-out { padding-bottom: 8px; }
 /* An open ⓘ panel takes its own line (rows wrap with no gap): keep it off the field under it. */
 div.group > .field > .info-panel, div.group > .switcher > .info-panel { margin: 2px 0 10px; }
@@ -1099,7 +1105,7 @@ div.group > .field.list-fields { flex-direction: column; align-items: stretch; g
 .list-line { display: flex; gap: 8px; align-items: center; }
 .list-line > input { flex: 1; min-width: 0; width: auto; text-align: left; }
 /* A shape, then what it's for under it; the × beside both. */
-.list-line.fit-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+.list-line.fit-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 .grouped .list-line.fit-line > select { grid-column: 1; width: 100%; min-width: 0; max-width: 100%; }
 .list-line.fit-line > .row-x { grid-column: 2; grid-row: 1; }
 .list-line.fit-line > .seg { grid-column: 1; width: 100%; }

@@ -12,6 +12,8 @@
 - The assistant sees all of your gear and can add or change any of it. With web search on, ask it to look up prices for everything you own; *Apply all* saves several changes at once.
 - Text fields are the same height with the same corners everywhere, and in a form every field, picker and switch is the same width too, and a photo in an editor fills its card, with a × in its corner to take it off, and shows as soon as it's added.
 - The ⋯ and + menus look like iOS's own: rounded, see-through, with lines only between groups. A long one no longer runs behind the tab bar.
+- *Filters it takes* on a brewer is a plain list of shapes, with no grind category beside each.
+- Fields that belong together, such as a picker and your own text for *Custom…*, share one box.
 - On iPhone, removing a care reminder or a filter no longer opens the picker next to it.
 - The gear editor shows how many settings a grinder's step, min and max make, and refuses fewer than five.
 
