@@ -220,7 +220,7 @@ export function FitFields({ id, label, info, values, onChange }: {
 }
 
 /** A new filter from the assistant. `libraryId` + `size`: a library filter, saved from the library with anything edited here. */
-export type AssistantFilterDraft = { photo?: string | null; photoPage?: string | null; libraryId?: string | null; name: string | null; brand: string | null; material: CoffeeFilter["material"] | null; color: CoffeeFilter["color"]; size: string | null; shape: string | null; packSize: number | null; notes: string | null };
+export type AssistantFilterDraft = { photo?: string | null; photoPages?: string[]; libraryId?: string | null; name: string | null; brand: string | null; material: CoffeeFilter["material"] | null; color: CoffeeFilter["color"]; size: string | null; shape: string | null; packSize: number | null; notes: string | null };
 export function FilterEditor({ item, onClose, onSaved, draft, resume, onEdit, warnings, aiEdit, changes, onDiscard, savedId }: { item: CoffeeFilter | null; onClose: () => void; onSaved?: (f: CoffeeFilter) => void; draft?: AssistantFilterDraft } & DraftProps) {
   const { setFilters, reload, toast, act } = useData();
   const used = useUsedValues();

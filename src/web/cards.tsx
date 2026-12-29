@@ -73,11 +73,13 @@ export function MetricIcon({ name }: { name: Metric["key"] }) {
   return <Icon d={TILE_ICONS[name]} size={15} />;
 }
 
+/** A long amount ("$1,234.50") is set smaller, so it stays on one line in a third of a phone's width. */
+const longNumber = (value: string) => { const n = /^\D{0,4}(\d[\d.,\s]*)\D{0,4}$/.exec(value)?.[1].trim().length ?? 0; return n >= 10 ? " long longer" : n >= 8 ? " long" : ""; };
 export function MetricTile({ tile: t, children, place }: { tile: Metric; children?: React.ReactNode; place?: Place }) {
   return (
     <div className={`num-tile tile-${t.key}${t.featured ? " featured" : ""}${place?.lone ?? ""}`} style={place?.style} data-testid={t.testId}>
       <span className="tile-head"><MetricIcon name={t.key} /><span>{t.label}</span>{t.action}</span>
-      <span className={`num${/^[A-Z][a-z]+([ -][a-z]+)*$/.test(t.value) ? " words" : ""}`} data-testid={t.valueTestId}>{t.value}{t.unit && <small> {t.unit}</small>}</span>
+      <span className={`num${/^[A-Z][a-z]+([ -][a-z]+)*$/.test(t.value) ? " words" : ""}${longNumber(t.value)}`} data-testid={t.valueTestId}>{t.value}{t.unit && <small> {t.unit}</small>}</span>
       {t.bar && <RangeBar {...t.bar} />}
       {t.spark && <Sparkline values={t.spark} />}
       {t.sub && <span className="num-sub">{t.sub}</span>}

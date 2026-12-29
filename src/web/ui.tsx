@@ -550,9 +550,11 @@ export function NumInput(props: {
   fractions?: boolean;
   /** Shown but not typed in (the ratio card's locked field). */
   readOnly?: boolean;
+  /** Always all its decimals once you leave the field: a price reads 285.80, not 285.8. */
+  fixed?: boolean;
 }) {
   const { value, onChange, decimals = 2 } = props;
-  const show = (v: number | null | undefined) => (props.fractions ? fmtFraction(v, decimals) : fmtNum(v, decimals));
+  const show = (v: number | null | undefined) => (props.fractions ? fmtFraction(v, decimals) : props.fixed && v != null ? v.toFixed(decimals) : fmtNum(v, decimals));
   const [text, setText] = useState(show(value));
   const focused = useRef(false);
   useEffect(() => {
@@ -1372,10 +1374,10 @@ export function useTemp() {
     fmt: (c: number | null | undefined) => (c == null ? "" : unit === "F" ? `${Math.round(cToF(c))}°F` : `${Math.round(c * 10) / 10}°C`),
   };
 }
-/** The household's currency and amounts written in it: `fmt` always with its decimals, `whole` without them on a whole amount. */
+/** The household's currency and amounts written in it: `fmt` always with its decimals; `tick` for a chart's scale, plain on a whole amount. */
 export function useMoney() {
   const code = useData().settings.currency ?? DEFAULT_CURRENCY;
-  return useMemo(() => ({ code, decimals: currencyDecimals(code), fmt: (n: number) => fmtMoney(n, code), whole: (n: number) => fmtMoney(n, code, { whole: true }) }), [code]);
+  return useMemo(() => ({ code, decimals: currencyDecimals(code), fmt: (n: number) => fmtMoney(n, code), tick: (n: number) => fmtMoney(n, code, { whole: true }) }), [code]);
 }
 /**
  * A price an import or lookup found, as it's told under the form: converted (what the source said, the rate and its day), or left
@@ -1427,6 +1429,10 @@ export function ElevationInput({ id, low, high, onChange }: { id: string; low: n
   );
 }
 
+/** A price: the currency inside the box, always with the decimals that currency is written with (2; yen 0). */
+export function PriceInput({ currency, ...p }: Omit<Parameters<typeof NumInput>[0], "decimals" | "fixed"> & { currency: string }) {
+  return <UnitInput {...p} unit={currency} decimals={currencyDecimals(currency)} fixed />;
+}
 /** A number with its unit inside the box, at the right edge, so boxes under each other line up whatever they count. */
 export function UnitInput({ unit, ...p }: Parameters<typeof NumInput>[0] & { unit: string }) {
   return <span className="with-suffix unit-box"><NumInput {...p} aria-describedby={[p["aria-describedby"], p.id && `${p.id}-unit`].filter(Boolean).join(" ") || undefined} /><span className="suffix" id={p.id && `${p.id}-unit`}>{unit}</span></span>;

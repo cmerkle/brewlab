@@ -185,3 +185,10 @@ test("a unit is inside its box: never beside it, never in the label", () => {
   }
   assert.deepEqual(bad, [], "use UnitInput");
 });
+
+test("a price is typed in PriceInput, which always shows its cents", () => {
+  const bad = [];
+  for (const f of readdirSync(root, { recursive: true }).map(String).filter((x) => x.endsWith(".tsx")))
+    for (const m of readFileSync(new URL(f, root), "utf8").matchAll(/<(?:NumInput|UnitInput)\b[^\n]*?(?:id="[^"]*price"|money\.code|priceCurrency)[^\n]*/gi)) bad.push(`${f}: ${m[0].slice(0, 80)}`);
+  assert.deepEqual(bad, [], "use PriceInput");
+});

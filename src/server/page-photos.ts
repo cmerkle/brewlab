@@ -85,7 +85,8 @@ export function rememberPagePhotos(page: string, images: string[]) {
   tidy(pages);
 }
 
-export class PagePhotoError extends Error {}
+/** `busy`: the site is limiting requests for now, so the same page may work later. */
+export class PagePhotoError extends Error { constructor(message: string, readonly busy = false) { super(message); } }
 const siteOf = (u: URL) => u.hostname.replace(/^www\./, "");
 
 /** The pictures on a page, or the one picture when the link is to an image. */
@@ -101,7 +102,8 @@ async function readPage(url: string): Promise<string[]> {
     if (e?.code === "EPRIVATE") throw new PagePhotoError("That link points to a private or local network address, which Brewlab doesn't fetch.");
     throw new PagePhotoError(`Couldn't open ${siteOf(u)}. Check the link and try again.`);
   }
-  if ([401, 403, 429, 503].includes(page.res.status)) throw new PagePhotoError(`${siteOf(u)} doesn't let apps read its pages. Save the photo from the page yourself, then choose it here.`);
+  if ([429, 503].includes(page.res.status)) throw new PagePhotoError(`${siteOf(u)} is limiting requests right now. Try again in a few minutes.`, true);
+  if ([401, 403].includes(page.res.status)) throw new PagePhotoError(`${siteOf(u)} blocks automatic requests. Try another shop's page.`);
   if (!page.res.ok) throw new PagePhotoError(`${siteOf(u)} has no page at that link.`);
   let images: string[];
   if (/^image\//i.test(page.res.headers.get("content-type") ?? "")) images = [page.url.href];

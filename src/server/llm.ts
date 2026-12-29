@@ -352,7 +352,7 @@ const BrewDraftOut = z.object({
     .describe("How it brewed / Flavour scale answers the person gave: scale id and stop 1-5 (3 = the middle); empty when they gave none"),
 });
 /** Where a photo for a draft of gear, a bag or a filter comes from: its product page (Brewlab reads the page itself). */
-const photoFields = { photoPage: z.string().max(2000).nullable().default(null).describe("the https product page whose photo to use for this item; else null") };
+const photoFields = { photoPages: z.array(z.string().max(2000)).max(5).default([]).describe("https product pages for this exact item, each on a different site, whose photo could be used, best first; else empty") };
 const NUM = z.number().min(-1000).max(1000);
 /** A Fellow Aiden profile on a recipe draft; loose here, checked against the Aiden's limits by checkAidenProfile. */
 const AidenDraftOut = z.object({

@@ -140,7 +140,7 @@ export function Gear({ arg }: { arg: string }) {
 
 type RangeForm = Partial<Record<Method, { low: number | null; high: number | null }>>;
 
-export type AssistantGearDraft = { photo?: string | null; photoPage?: string | null; kind?: string | null; url?: string | null; acquiredDate?: string | null; price?: number | null; retiredDate?: string | null; name: string | null; type: GearT["type"] | null; brand: string | null; details: string | null; units: string | null; burrs: string | null; variants?: string[] | null; defaultMethod: Method | null; automatic?: boolean | null; /** A blade grinder (no dial). */ blade?: boolean | null };
+export type AssistantGearDraft = { photo?: string | null; photoPages?: string[]; kind?: string | null; url?: string | null; acquiredDate?: string | null; price?: number | null; retiredDate?: string | null; name: string | null; type: GearT["type"] | null; brand: string | null; details: string | null; units: string | null; burrs: string | null; variants?: string[] | null; defaultMethod: Method | null; automatic?: boolean | null; /** A blade grinder (no dial). */ blade?: boolean | null };
 /**
  * `template`: a library entry (with `draft`: only its date, price and no longer used) (GET /api/catalog/gear/:id) to start from: its specs, cited ranges and their source are
  * filled in, and Save installs it from the library (linked, so library updates still apply), then saves any changes.

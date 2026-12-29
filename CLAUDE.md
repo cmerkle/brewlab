@@ -609,7 +609,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   pictures all go through `guardedFollow` (the importer's private-address guard on each hop); pictures are size-capped and judged by their bytes
   (`imageKind`). The browser only gets tokens (per person, an hour), never the shop's address, and a page is kept an hour so it isn't asked twice.
   Nothing is saved: the client resizes the picked one (`toJpeg`) and uploads it like any photo. Used by `ImagePicker link` ("From a link") and the
-  assistant's cards (`PagePhotoChoices`). An assistant draft for gear, a bag or a filter carries only a `photoPage`, kept when the search found it, the
+  assistant's cards (`PagePhotoChoices`). An assistant draft for gear, a bag or a filter carries only `photoPages` (up to five, one per site, read in turn until one has photos, since many makers' sites refuse automatic requests; a refusal is never worked around), each kept when the search found it, the
   person gave it or it's the item's own link (`photoOf`), never an image address; the card reads it for replies under an hour old, two pages at a time,
   else on a tap. `tests/page-photos.test.mjs`, `tests/e2e/page-photos.mjs`.
 - Nightly backups to /data/backups (03:00). How many are kept: `settings.backupKeep` (Settings → Data → Backups;
@@ -708,7 +708,8 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   grinder (someone else's time isn't yours). A grinder with saved settings can't be turned into one. Tests: `tests/blade.test.mjs`, e2e `blade-grinder.mjs`.
 - **Currency** (`src/shared/money.ts`, `src/server/rates.ts`; owner's choices 2026-12-25): one household setting, `settings.currency` (ISO 4217, default
   USD, the admin's; `CurrencyField` in `PrefsForm`). `inventory_items.price` is an amount in it with no currency of its own: changing the setting
-  relabels, never converts (it asks first). Show money only with `useMoney()` / `fmtMoney` (the currency's own decimals), never a `$`. A price from
+  relabels, never converts (it asks first). Show money only with `useMoney()` / `fmtMoney`, always with the currency's own decimals ($18.00, never $18; owner, 2026-12-29; only a chart's scale
+  uses `tick`), never a `$`, and type it in `PriceInput`. A price from
   elsewhere carries `priceCurrency`: `settlePrice`/`convertPrice` convert it with the European Central Bank's daily file (fetched only when needed, kept
   6 h, `RATES_URL` for tests; the request says nothing about the household) and set `priceFrom` {amount, currency, rate, date}, shown by `foundPriceNote`.
   No currency stated or no rate = the price is left out and said, never guessed; the AI states a price as found and never converts. Discover's
@@ -863,7 +864,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
      another test can open is measured there with `checkSpacing`).
 - **Shared pieces** (owner, 2026-12-29: "structured to maximize reuse of visual elements"): pages are put together from components, and `tests/style.test.mjs` fails on a hand-built copy.
   `parts.tsx`: `Seg` (segmented control), `RemoveButton` (×), `ItemHead` (an item being edited, with its ×), `Fold` (a folded part of a form). `ui.tsx`: `FullScreen`, `CardHead`,
-  `Field`, `Info`/`useInfo`, `Switch`, `Menu`, `NumInput`, `UnitInput`, `TimeInput`, `TempInput`, `DateInput` (`always`: no ×), `ListFields`, `TagInput`, `SearchInput`, `Stars`, `Glyph`.
+  `Field`, `Info`/`useInfo`, `Switch`, `Menu`, `NumInput`, `UnitInput`, `PriceInput`, `TimeInput`, `TempInput`, `DateInput` (`always`: no ×), `ListFields`, `TagInput`, `SearchInput`, `Stars`, `Glyph`.
   `cards.tsx`: `MetricCards`, `StepList`, `FreshnessBar`. `brew/`: `FoldCard`, `LargePhoto`, `RemovablePhoto`. Need something they don't do? Add an option to the component. Markup or
   styling needed in a second place becomes a component then, not at the third. A class is styled in one rule: a second rule with the same selector and property fails the test.
 - **Styling rules** (owner, 2026-12-26: no drift; `tests/style.test.mjs` fails on most of these, and the fix is to use the token or component, not to widen the test):

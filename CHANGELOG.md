@@ -6,6 +6,7 @@
   found on the page: pick one and tap Apply, or Apply all. An item that already has a photo shows it beside the new ones, and nothing is saved until you say so.
 - **From a link.** The photo field for gear, accessories, filters and coffees can also take a photo from a product page, without AI.
 - Brewlab reads the page itself and keeps its own copy of the photo, so it stays if the shop removes it. Shops that block automatic requests say so.
+- Prices always show their cents ($285.80, not $285.8), in the fields and everywhere they're listed.
 
 ## 0.27.0
 

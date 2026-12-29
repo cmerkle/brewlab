@@ -24,6 +24,7 @@ const shop = http.createServer((req, res) => {
   if (req.url === "/moved") return res.writeHead(302, { location: "/plain" }).end();
   if (req.url === "/inside") return res.writeHead(302, { location: "http://10.0.0.8/" }).end();
   if (req.url === "/blocked") return res.writeHead(429).end();
+  if (req.url === "/refused") return res.writeHead(403).end();
   if (req.url === "/img/sneaky.png") return res.writeHead(302, { location: "http://10.0.0.8/x.png" }).end();
   if (req.url === "/img/fake.png") return res.writeHead(200, { "content-type": "image/png" }).end("<script>alert(1)</script>");
   if (req.url === "/img/huge.png") return res.writeHead(200, { "content-type": "image/png" }).end(Buffer.concat([PNG, Buffer.alloc(12_500_000)]));
@@ -81,7 +82,9 @@ test("private addresses, other schemes, fakes and oversized files are refused", 
 
 test("says why when there's nothing", async () => {
   assert.match((await find(`${site}/none`)).body.error, /No product photo/);
-  assert.match((await find(`${site}/blocked`)).body.error, /doesn't let apps read/);
+  assert.match((await find(`${site}/blocked`)).body.error, /limiting requests/);
+  assert.equal((await find(`${site}/blocked`)).body.busy, true);
+  const refused = (await find(`${site}/refused`)).body; assert.match(refused.error, /blocks automatic requests/); assert.equal(refused.busy, false);
   assert.match((await find(`${site}/gone`)).body.error, /no page at that link/);
   assert.equal((await find("")).status, 400);
 });

@@ -2198,6 +2198,8 @@ ul.plain.recipe-chips { flex-direction: row; flex-wrap: wrap; gap: 4px; }
 .recipe-chips svg { flex: none; width: 12px; height: 12px; }
 .recipe-chip-value { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .insight-kpis .num-tile:not(.featured) .num { font-size: var(--fs-title-2); }
+/* A long amount ("$1,234.50") stays on one line in a third of a phone's width. */
+@container (width < 700px) { .num-tile:not(.featured) .num.long { font-size: var(--fs-card-title); white-space: nowrap; } .num-tile:not(.featured) .num.longer { font-size: var(--fs-control); } }
 /* Sparkline under a featured number: the period's trend, no axes. */
 .num-tile .sparkline { display: block; width: 100%; height: 24px; margin-top: 2px; overflow: visible; }
 :is(.bag, .coffee-hero) .status:is(.open, .frozen) { background: var(--fill); color: var(--text); }

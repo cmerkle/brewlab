@@ -95,7 +95,7 @@ function CoffeeView({ bag: b }: { bag: Bag }) {
   if (b.preGround) chips.push(preGroundWords(b)!);
   const facts: [string, React.ReactNode, string?][] = [
     ["Roasted", b.roastDate ? <>{fmtDate(b.roastDate)}<span className="muted"> · {dayLabel(daysSince(b.roastDate) ?? 0).toLowerCase()} ago</span></> : "—", "coffee-roasted"],
-    ["Bought", b.purchaseDate || b.price != null ? [b.purchaseDate && fmtDate(b.purchaseDate), b.price != null && money.whole(b.price), b.amountG != null && `${b.amountG} g`].filter(Boolean).join(" · ") : "—"],
+    ["Bought", b.purchaseDate || b.price != null ? [b.purchaseDate && fmtDate(b.purchaseDate), b.price != null && money.fmt(b.price), b.amountG != null && `${b.amountG} g`].filter(Boolean).join(" · ") : "—"],
     ["Opened", b.openedDate ? <>{fmtDate(b.openedDate)}{now.open != null && !b.finishedDate && <span className="muted"> · open {days(now.open)}</span>}</> : "Not yet", b.openedDate ? "bag-opened" : undefined],
     ...(b.frozenPeriods.length ? [["Frozen", activeFreeze ? `Since ${fmtDate(activeFreeze.from)} · ${durationLabel((at.getTime() - Date.parse(activeFreeze.from)) / 86400000)}` : `${plural(b.frozenPeriods.length, "time")} · ${durationLabel(age.frozenDays)} in all`] as [string, React.ReactNode]] : []),
     ...(b.finishedDate ? [["Finished", fmtDate(b.finishedDate)] as [string, React.ReactNode]] : []),

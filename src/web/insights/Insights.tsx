@@ -104,10 +104,10 @@ const BEST_BY: { field: BestBy; label: string }[] = [
 type Bought = { bag: InsightBag; gear?: never } | { gear: Gear; bag?: never };
 
 /** Running totals use a day's contributions. Columns use the whole day, week or month. */
-function EventChart<T>({ title, testId, events, range, unit, format, sub, onDay, children, pick }: {
+function EventChart<T>({ title, testId, events, range, unit, format, tickFormat, sub, onDay, children, pick }: {
   /** Another choice before how it's shown. */ pick?: React.ReactNode;
   title: string; testId: string; events: InsightEvent<T>[]; range: { from: Date; to: Date }; unit: Unit;
-  format: (n: number) => string; sub?: string; onDay: (title: string, label: string, items: T[]) => void; children?: React.ReactNode;
+  format: (n: number) => string; tickFormat?: (n: number) => string; sub?: string; onDay: (title: string, label: string, items: T[]) => void; children?: React.ReactNode;
 }) {
   const [running, setRunning] = useState(true);
   const points = useMemo(() => cumulative(events, range), [events, range]);
@@ -119,8 +119,8 @@ function EventChart<T>({ title, testId, events, range, unit, format, sub, onDay,
     controls={<>{pick}<Seg label={`${title} display`} value={running} onChange={setRunning} options={[[true, "Running total"], [false, `Per ${unit}`]]} /></>}
     table={running ? { head: ["Day", "That day", "Total"], rows: points.filter((b) => b.items.length).map((b) => [b.label, format(b.day), format(b.total)]) }
       : { head: [unit, label], rows: columns.filter((b) => b.items.length).map((b) => [b.label, format(b.value)]) }}>
-    {running ? <LineChart data={points.map((b) => ({ label: b.label, day: b.day, value: b.total, open: open(b) }))} format={format} ariaLabel={`${title}, running total`} />
-      : <ColumnChart data={columns.map((b) => ({ label: b.label, value: b.value, open: open(b) }))} format={format} unit={["", ""]} ariaLabel={label} />}
+    {running ? <LineChart data={points.map((b) => ({ label: b.label, day: b.day, value: b.total, open: open(b) }))} format={format} tickFormat={tickFormat} ariaLabel={`${title}, running total`} />
+      : <ColumnChart data={columns.map((b) => ({ label: b.label, value: b.value, open: open(b) }))} format={format} tickFormat={tickFormat} unit={["", ""]} ariaLabel={label} />}
     {children}
   </ChartCard>;
 }
@@ -131,8 +131,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
   useEffect(() => { if (tabArg === "gear") history.replaceState(history.state, "", "#/brew/insights/setup"); }, [tabArg]);
   const { brews: myBrews, loaded, settings, setup, gear } = useData();
   const bags = useBandedBags(); // elevation bands in the person's unit (Your coffee, What you rate highest)
-  const { fmt: cents, whole: money } = useMoney(); // cents: always with the currency's decimals (a cup's cost)
-  const big = (n: number) => money(n >= 1000 ? Math.round(n) : n); // a tile's number: from 1,000 the cents only make it wrap
+  const { fmt: money, tick } = useMoney();
   const { me } = useMe();
   // Whose brews: yours, or (when the household shares Insights) everyone's or one person's.
   const others = me.signin && settings.sharing.insights ? (me.household ?? []).filter((u) => u.id !== me.user?.id) : [];
@@ -401,9 +400,9 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
         { key: "ratio", label: "Average ratio", value: d.k.avgRatio != null ? `1:${d.k.avgRatio}` : "—" },
         { key: "dose", label: "Coffees", value: String(d.k.coffees), testId: "kpi-coffees" },
         { key: "bag", label: "Bags finished", value: String(d.k.bagsFinished) },
-        { key: "cost", label: stashSpend, value: d.k.spent != null ? big(d.k.spent) : "—" },
-        { key: "cost", label: who === "household" ? "Cost per brew" : "Cost per cup", value: d.cost.avg != null ? cents(d.cost.avg) : "—", testId: "kpi-cup-cost", sub: delta(d.cost.avg, d.costPrev?.avg ?? null, p, cents, 0.01) },
-        ...(cost.total > 0 ? [{ key: "cost" as const, label: "Gear cost", value: big(cost.total), sub: "gear you still use, any period", testId: "kpi-gear-cost" }] : []),
+        { key: "cost", label: stashSpend, value: d.k.spent != null ? money(d.k.spent) : "—" },
+        { key: "cost", label: who === "household" ? "Cost per brew" : "Cost per cup", value: d.cost.avg != null ? money(d.cost.avg) : "—", testId: "kpi-cup-cost", sub: delta(d.cost.avg, d.costPrev?.avg ?? null, p, money, 0.01) },
+        ...(cost.total > 0 ? [{ key: "cost" as const, label: "Gear cost", value: money(cost.total), sub: "gear you still use, any period", testId: "kpi-gear-cost" }] : []),
         { key: "time", label: "Brewing streak", value: String(brewStreak), unit: brewStreak === 1 ? "day" : "days" },
       ]} />
       </div>
@@ -433,18 +432,18 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
         <EventChart testId="chart-cum-spend" title={spendOf === "gear" ? "Spent on gear" : spendOf === "both" ? "Spent on coffee and gear" : sharedStash ? "Household spend on bags" : "Spent on bags"} events={spent}
           pick={gearPriced && <select className="pill-select" aria-label="Spending on" data-testid="spend-of" value={spendOf} onChange={(e) => setSpendOf(e.target.value as typeof spendOf)}>
             <option value="coffee">Coffee</option><option value="gear">Gear</option><option value="both">Both</option></select>}
-          range={spendRange} unit={unit} format={money} sub={me.signin && spendOf === "coffee" ? `Purchases in ${stashSubject}` : "By purchase date"}
+          range={spendRange} unit={unit} format={money} tickFormat={tick} sub={me.signin && spendOf === "coffee" ? `Purchases in ${stashSubject}` : "By purchase date"}
           onDay={(title, value, items) => openDrill(title, value, { bags: items.flatMap((x) => x.bag ? [x.bag] : []), gear: items.flatMap((x) => x.gear ? [x.gear] : []) })}>
           {spendOf !== "coffee" && !gearSpend.events.length ? <p className="muted small insight-foot" data-testid="spend-undated">Add a date acquired to your gear to see it here.</p>
             : spendSkipped && <p className="muted small insight-foot">Not included: {spendSkipped} without a price or date.</p>}
         </EventChart>
 
         <ChartCard testId="chart-cost" title={who === "me" ? `Cost of your coffee per ${unit}` : `Coffee cost per ${unit}`}
-          sub={`${cents(costTl.total)} · priced coffee from ${drankWords} and Use coffee taps`}
-          table={{ head: [unit, "Cost", "Coffee (g)", "No price (g)"], rows: costTl.buckets.filter((b) => b.grams || b.unpricedG).map((b) => [b.label, cents(b.cost), b.grams, b.unpricedG || "—"]) }}>
+          sub={`${money(costTl.total)} · priced coffee from ${drankWords} and Use coffee taps`}
+          table={{ head: [unit, "Cost", "Coffee (g)", "No price (g)"], rows: costTl.buckets.filter((b) => b.grams || b.unpricedG).map((b) => [b.label, money(b.cost), b.grams, b.unpricedG || "—"]) }}>
           <ColumnChart data={costTl.buckets.map((b) => ({ label: b.label, value: b.cost, detail: b.grams ? `${b.grams} g${b.unpricedG ? `, ${b.unpricedG} g without a price` : ""}` : b.unpricedG ? `${b.unpricedG} g without a price` : undefined,
             open: b.items.length ? () => openCoffee(`Cost of your coffee per ${unit}`, b.label, b.items) : undefined }))}
-            unit={["", ""]} format={cents} tickFormat={money} ariaLabel={`Cost of your coffee per ${unit}`} height={190} />
+            unit={["", ""]} format={money} tickFormat={tick} ariaLabel={`Cost of your coffee per ${unit}`} height={190} />
           <CostFoot priced={d.cost.priced} unpricedCups={d.cost.unpriced} unpricedG={costTl.unpricedG} household={who === "household"} />
         </ChartCard>
 
@@ -508,10 +507,10 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
         <h2 className="insight-section">Your gear</h2>
         <div className="insights-grid">
           <ChartCard wide testId="chart-gear-cost" title="What your gear cost" sub={`${money(cost.total)} · gear you still use, any period`}
-            table={{ head: ["Type", "Cost", "Share", "Pieces"], rows: cost.rows.map((x) => [x.label, cents(x.value), pct(x.share), x.count]) }}>
+            table={{ head: ["Type", "Cost", "Share", "Pieces"], rows: cost.rows.map((x) => [x.label, money(x.value), pct(x.share), x.count]) }}>
             <RankChart whole={cost.total} kind={setupChart} total={money(cost.total)} ariaLabel="What your gear cost, by type"
-              rows={cost.rows.map((x) => ({ other: false, label: x.label, value: x.value, figure: cents(x.value), sub: `${pct(x.share)} · ${x.count} ${x.count === 1 ? "piece" : "pieces"}`,
-                open: () => setDrill({ title: x.label, testId: "insights-drill", sub: cents(x.value), gear: [...x.items].sort((a, b) => b.price! - a.price!) }) }))}
+              rows={cost.rows.map((x) => ({ other: false, label: x.label, value: x.value, figure: money(x.value), sub: `${pct(x.share)} · ${x.count} ${x.count === 1 ? "piece" : "pieces"}`,
+                open: () => setDrill({ title: x.label, testId: "insights-drill", sub: money(x.value), gear: [...x.items].sort((a, b) => b.price! - a.price!) }) }))}
               note={[cost.unpriced ? `${cost.unpriced} without a price` : null, cost.retired ? `${cost.retired} no longer used` : null].some(Boolean) ? `Not included: ${[cost.unpriced ? `${cost.unpriced} without a price` : null, cost.retired ? `${cost.retired} no longer used` : null].filter(Boolean).join(", ")}.` : undefined} />
           </ChartCard>
         </div>

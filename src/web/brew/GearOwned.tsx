@@ -1,7 +1,7 @@
 // When a grinder, brewer or accessory was bought, for how much, and whether it's still used: the same three fields in every editor,
 // the same lines on every card, and the folded list of what's no longer used (src/shared/gear.ts).
 import type { Gear } from "../api";
-import { Field, fmtDate, UnitInput, Switch, useData, useMoney, DateInput } from "../ui";
+import { Field, fmtDate, PriceInput, Switch, useData, useMoney, DateInput } from "../ui";
 import { inUse } from "../../shared/gear";
 import { dayKey } from "../../shared/insights";
 
@@ -20,7 +20,7 @@ export function OwnedFields({ value, onChange }: { value: Owned; onChange: (patc
   return (
     <div className="group" data-testid="gear-owned">
       <Field label="Date acquired" htmlFor="go-acquired"><DateInput id="go-acquired" label="date acquired" max={today} value={value.acquiredDate} onChange={(acquiredDate) => onChange({ acquiredDate })} /></Field>
-      <Field label="Price" htmlFor="go-price"><UnitInput unit={money.code} id="go-price" value={value.price} onChange={(price) => onChange({ price })} min={limits?.price.min} max={limits?.price.max} decimals={money.decimals} /></Field>
+      <Field label="Price" htmlFor="go-price"><PriceInput currency={money.code} id="go-price" value={value.price} onChange={(price) => onChange({ price })} min={limits?.price.min} max={limits?.price.max} /></Field>
       <Field label="No longer used" htmlFor="go-retired" info="Keeps it on your past recipes and brews, but it isn't offered for new ones and has no care reminders.">
         <Switch id="go-retired" checked={Boolean(value.retiredDate)} onChange={(on) => onChange({ retiredDate: on ? today : "" })} />
       </Field>

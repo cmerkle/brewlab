@@ -40,6 +40,23 @@ try {
   // Every place a price shows.
   await page.goto(`${base}/#/brew/insights/overview`); await page.reload();
   await page.getByText("£").first().waitFor(); assert.equal(await page.getByText("$", { exact: false }).count(), 0, "no dollar signs left");
+  // Always the currency's decimals: in the box, on the coffee page and in Insights' tiles.
+  await settings("USD");
+  const lot = await (await page.request.post(`${base}/api/inventory`, { data: { name: "Cents lot", roaster: "Example Roasters", price: 285.8, amountG: 250, purchaseDate: new Date().toISOString().slice(0, 10) } })).json();
+  await page.request.post(`${base}/api/gear`, { data: { name: "Example Machine", type: "other", kind: "Kettle", price: 12345.5, acquiredDate: "2026-11-02" } });
+  await page.goto(`${base}/#/brew/stash/bag-${lot.id}`); await page.reload(); await page.getByText("$285.80").first().waitFor();
+  await page.getByRole("button", { name: /^More actions/ }).first().click(); await page.getByRole("menuitem", { name: /Edit/ }).click();
+  await page.locator("#bf-price").waitFor(); assert.equal(await price(), "285.80");
+  await page.locator("#bf-price").fill("18"); assert.equal(await price(), "18", "as typed while typing"); await page.locator("#bf-price").blur(); assert.equal(await price(), "18.00");
+  page.once("dialog", (d) => d.accept()); await page.getByRole("button", { name: "Back", exact: true }).click(); await page.locator("#bf-price").waitFor({ state: "detached" });
+  for (const [w, h] of [[375, 667], [466, 678], [1280, 800]]) {
+    await page.setViewportSize({ width: w, height: h }); await page.goto(`${base}/#/brew/insights/overview`); await page.reload();
+    const tile = page.getByTestId("kpi-gear-cost"); await tile.getByText("$12,345.50").waitFor(); await tile.scrollIntoViewIfNeeded(); await page.waitForTimeout(300);
+    // The text itself, against the tile's inner edge: a box can fit while its text spills out.
+    const fit = await tile.locator(".num").evaluate((e) => { const r = document.createRange(); r.selectNodeContents(e); const t = r.getBoundingClientRect(), box = e.parentElement, b = box.getBoundingClientRect(); return { height: t.height, over: t.right - (b.right - parseFloat(getComputedStyle(box).paddingRight)) }; });
+    assert.ok(fit.height < 40 && fit.over <= 0.5, `${w}px: the amount stays on one line inside its tile (${JSON.stringify(fit)})`);
+    if (process.env.SHOTS) { await page.screenshot({ path: `${process.env.SHOTS}/money-${w}.png` }); await page.getByTestId("chart-cum-spend").scrollIntoViewIfNeeded(); await page.waitForTimeout(300); await page.screenshot({ path: `${process.env.SHOTS}/money-${w}-chart.png` }); }
+  }
   await settings("JPY"); await open(); await page.locator("#bf-price-unit").getByText("JPY").waitFor();
   console.log("Currency: the setting asks and relabels, imports convert or say why not, and Insights follows it.");
 } finally { await settings("USD").catch(() => {}); await browser.close(); }

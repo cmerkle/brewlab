@@ -17,7 +17,7 @@ const pictures = { front: await drawn("#8a5a3b"), side: await drawn("#3b6a8a"), 
 const asked = [];
 await page.route("**/api/import/page-photos", (route) => {
   const { url } = route.request().postDataJSON(); asked.push(url);
-  return url.includes("nothing") ? route.fulfill({ status: 422, json: { error: "No product photo was found on that page at shop.example." } }) : route.fulfill({ json: { site: "shop.example", photos: ["front", "side", "gone", "top"] } });
+  return url.includes("nothing") ? route.fulfill({ status: 422, json: { error: "No product photo was found on that page at shop.example.", busy: url.includes("busy") } }) : route.fulfill({ json: { site: "shop.example", photos: ["front", "side", "gone", "top"] } });
 });
 await page.route("**/api/import/page-photos/*", (route) => { const body = pictures[route.request().url().split("/").at(-1)]; return body ? route.fulfill({ contentType: "image/png", body }) : route.fulfill({ status: 404, json: { error: "gone" } }); });
 const save = async () => { await page.getByRole("button", { name: "Save", exact: true }).click(); await page.getByRole("dialog").waitFor({ state: "detached" }); };
@@ -40,7 +40,7 @@ try {
   const none = { name: null, type: null, kind: null, url: null, acquiredDate: null, price: null, retiredDate: null, brand: null, details: null, units: null, burrs: null, variants: null, defaultMethod: null, automatic: null, blade: null, warnings: [] };
   const bagNone = { name: null, roaster: null, origin: null, processMethod: null, roastLevel: null, roastDate: null, purchaseDate: null, tastingNotes: [], amountG: null, price: null, url: null, notes: null, warnings: [] };
   const reply = { answer: "Here are photos for your gear.", brews: [], recipes: [], waters: [], filters: [], actions: [], warnings: [], sources: [], lookups: ["your gear"],
-    gear: [{ ...none, editId: g.id, photoPage: "https://shop.example/a" }, { ...none, editId: g2.id, photoPage: "https://shop.example/b" }, { ...none, editId: brewer.id, photoPage: "https://shop.example/nothing" }], bags: [{ ...bagNone, editId: bag.id, photoPage: "https://shop.example/c" }] };
+    gear: [{ ...none, editId: g.id, photoPages: ["https://maker.example/nothing", "https://shop.example/a"] }, { ...none, editId: g2.id, photoPages: ["https://maker.example/nothing", "https://shop.example/b"] }, { ...none, editId: brewer.id, photoPages: ["https://maker.example/nothing", "https://busy.example/nothing"] }], bags: [{ ...bagNone, editId: bag.id, photoPages: ["https://maker.example/nothing", "https://shop.example/c"] }] };
   await page.route("**/api/ai", (r) => r.fulfill({ json: { enabled: true, researchSupported: true, provider: "test", model: "test", hasKey: true } }));
   await page.route("**/api/assistant", (r) => r.fulfill({ json: reply }));
   await page.reload(); await page.getByRole("button", { name: /assistant/i }).first().click();
@@ -50,6 +50,8 @@ try {
   ok(await page.getByTestId("assistant-apply-all").innerText() === "Apply all 3 changes", "the ones with a photo can be applied together");
   ok(await at(0).locator("figure img").getAttribute("src") === first, "an item with a photo shows the one it has beside the new ones");
   ok(await at(2).getByTestId("assistant-no-photo").isVisible() && await at(2).getByTestId("assistant-apply").count() === 0, "a page without a photo has nothing to apply");
+  assert.match(await at(2).getByTestId("assistant-no-photo").innerText(), /No photo could be read from maker\.example, busy\.example/);
+  ok(await at(2).getByRole("button", { name: "Try again" }).isVisible() && await at(2).getByText("Add photo").isVisible(), "it says which shops, offers another try when one was only busy, and Add photo"); await at(2).scrollIntoViewIfNeeded(); await shot("no-photo");
   await at(0).scrollIntoViewIfNeeded(); await shot("cards");
   ok((await get("/api/gear")).find((x) => x.id === g2.id).photo == null, "nothing is saved before Apply");
   await at(0).getByRole("button", { name: "Photo 3" }).click();
@@ -59,6 +61,10 @@ try {
   const now = (await get("/api/gear")).find((x) => x.id === g.id);
   ok(now.photo !== first && now.photo.startsWith("/uploads/gear-u1-"), "Apply replaces the photo");
   for (const k of Object.keys(was)) if (!["photo", "updatedAt"].includes(k)) assert.deepEqual(now[k], was[k], `${k} unchanged`);
+  // Opened and closed without a change: the card is as it was.
+  await cards.filter({ hasText: g2.name }).getByRole("button", { name: /Review/ }).click(); await page.getByTestId("ge-photo-row").waitFor(); await page.waitForTimeout(300);
+  await page.getByRole("button", { name: "Back", exact: true }).last().click(); await page.getByTestId("ge-photo-row").waitFor({ state: "detached" });
+  ok(await cards.filter({ hasText: g2.name }).getByTestId("assistant-photo").isVisible() && await cards.filter({ hasText: g2.name }).getByTestId("assistant-apply").isVisible(), "looking in the editor keeps the card's photo and Apply");
   // Review opens the editor with the picked photo in it; Save keeps it.
   await cards.filter({ hasText: g2.name }).getByRole("button", { name: /Review/ }).click(); await page.getByTestId("ge-photo-row").waitFor(); await shot("review");
   await page.getByRole("button", { name: "Save", exact: true }).click(); await page.waitForFunction(() => document.querySelectorAll(".assistant-saved").length === 2);
@@ -72,6 +78,11 @@ try {
   await page.reload(); await page.getByRole("button", { name: /assistant/i }).first().click();
   await page.getByTestId("assistant-find-photo").waitFor(); ok(asked.length === n, "an older card doesn't visit the shop by itself"); await shot("older");
   await page.getByTestId("assistant-find-photo").click(); await page.getByTestId("assistant-no-photo").waitFor();
+  // A new conversation's cards look up their own photos, never the last one's.
+  page.on("dialog", (d) => d.accept()); await page.getByTestId("assistant-new").click();
+  reply.gear = [{ ...none, editId: brewer.id, photoPages: ["https://shop.example/fresh"] }]; reply.bags = [];
+  await page.locator("#assistant-message").fill("And the brewer"); await page.getByRole("button", { name: "Send" }).click();
+  await page.getByTestId("assistant-photo").waitFor(); ok(asked.at(-1) === "https://shop.example/fresh", "a new conversation reads its own pages");
   assert.deepEqual(errors, []);
   console.log("page photos: all good");
 } catch (e) { await shot("failed"); throw e; } finally { await browser.close(); }

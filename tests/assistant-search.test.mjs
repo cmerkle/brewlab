@@ -116,15 +116,15 @@ test("a draft's photo page is kept only when it's a page the search found, the p
   const kept = reply.bags;
   searched = ["https://roaster.example/lot"];
   const own = (await call("POST", "/api/gear", { name: "Example Kettle", type: "other", url: "https://maker.example/kettle" })).body;
-  reply.bags = [{ ...kept[0], photoPage: "https://roaster.example/lot" }];
-  const g = (editId, photoPage) => ({ editId, name: null, type: null, kind: null, url: null, acquiredDate: null, price: null, priceSource: null, retiredDate: null, brand: null, details: null, units: null, burrs: null, variants: null, defaultMethod: null, automatic: null, blade: null, photoPage });
-  reply.gear = [g(own.id, "https://maker.example/kettle"), g(own.id, "https://elsewhere.example/made-up")];
+  reply.bags = [{ ...kept[0], photoPages: ["https://roaster.example/lot"] }];
+  const g = (editId, ...photoPages) => ({ editId, name: null, type: null, kind: null, url: null, acquiredDate: null, price: null, priceSource: null, retiredDate: null, brand: null, details: null, units: null, burrs: null, variants: null, defaultMethod: null, automatic: null, blade: null, photoPages });
+  reply.gear = [g(own.id, "https://maker.example/kettle", "https://maker.example/kettle?other", "https://roaster.example/lot", "https://elsewhere.example/x"), g(own.id, "https://elsewhere.example/made-up")];
   try {
     const r = await call("POST", "/api/assistant", message);
     assert.equal(r.status, 200, JSON.stringify(r.body));
-    assert.equal(r.body.bags[0].photoPage, "https://roaster.example/lot");
-    assert.equal(r.body.gear[0].photoPage, "https://maker.example/kettle", "the item's own link");
-    assert.equal(r.body.gear[1].photoPage, null, "a page from nowhere");
+    assert.deepEqual(r.body.bags[0].photoPages, ["https://roaster.example/lot"]);
+    assert.deepEqual(r.body.gear[0].photoPages, ["https://maker.example/kettle", "https://roaster.example/lot"], "the item's own link and a page found, one per site");
+    assert.deepEqual(r.body.gear[1].photoPages, [], "a page from nowhere");
     assert.match(r.body.gear[1].warnings.join(" "), /page for its photo/);
   } finally { reply.bags = kept; reply.gear = []; await call("DELETE", `/api/gear/${own.id}`); }
 });

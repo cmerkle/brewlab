@@ -293,8 +293,8 @@ export function StatTile({ label, value, delta, testId }: { label: string; value
  * A running total over time: a 2px line with a light area wash, the total labelled at the end,
  * and a crosshair that snaps to the nearest day (pointer, or ←/→ once focused).
  */
-export function LineChart({ data, format, ariaLabel, height: least = 190, dayWord = "that day" }: {
-  data: { label: string; value: number; day: number; open?: OpenMark }[]; format: (n: number) => string; ariaLabel: string; height?: number; dayWord?: string;
+export function LineChart({ data, format, tickFormat = format, ariaLabel, height: least = 190, dayWord = "that day" }: {
+  data: { label: string; value: number; day: number; open?: OpenMark }[]; format: (n: number) => string; /** The scale's numbers, when they're written another way (money). */ tickFormat?: (n: number) => string; ariaLabel: string; height?: number; dayWord?: string;
 }) {
   const [ref, W, height] = useChartSize(least);
   const [hover, setHover] = useState<number | null>(null);
@@ -336,7 +336,7 @@ export function LineChart({ data, format, ariaLabel, height: least = 190, dayWor
           {ticks.map((t) => (
             <g key={t}>
               <line x1={padL} x2={padL + plotW} y1={yOf(t)} y2={yOf(t)} className={t === 0 ? "axis" : "grid"} />
-              <text x={padL - 6} y={yOf(t)} className="tick" textAnchor="end" dominantBaseline="middle">{format(t)}</text>
+              <text x={padL - 6} y={yOf(t)} className="tick" textAnchor="end" dominantBaseline="middle">{tickFormat(t)}</text>
             </g>
           ))}
           <path d={area} className="area" />
