@@ -48,12 +48,19 @@ try {
   const settings = await (await page.request.get("/api/settings")).json();
   assert.ok((await page.request.put("/api/settings", { data: { gearCare: { ...settings.gearCare, enabled: true } } })).ok());
   await page.reload(); await card.getByRole("button", { name: "Edit" }).click(); await page.locator("#ge-care-add").scrollIntoViewIfNeeded();
-  await page.locator("#ge-care-add").selectOption("descale-kettle"); await page.locator("#ge-care-descale-kettle-days").waitFor();
-  ok(await page.locator("#ge-care-descale-kettle-days").inputValue() === "90" && await page.locator("#ge-care-descale-kettle-amount").count() === 0, "a kettle's descaling counts days only");
   // iOS opens a picker that gets the focus: after a removal, or a save without a type, on a touch screen it mustn't.
   const at = () => page.evaluate(() => ({ select: document.activeElement?.tagName === "SELECT", row: !!document.activeElement?.querySelector?.("#ge-care-add, #ae-kind") }));
   await page.locator("#ge-care-add").selectOption("own-"); await page.getByRole("button", { name: "Remove reminder: New reminder" }).click();
   assert.deepEqual(await at(), { select: false, row: true }, "removing a reminder leaves the picker closed");
+  await page.locator("#ge-care-add").selectOption("descale-kettle"); await page.locator("#ge-care-descale-kettle-days").waitFor();
+  ok(await page.locator("#ge-care-descale-kettle-days").inputValue() === "90" && await page.locator("#ge-care-descale-kettle-amount").count() === 0, "a kettle's descaling counts days only");
+  // A type with nothing to suggest gets a plain button.
+  await page.locator("#ae-kind").selectOption("Scale");
+  const plain = page.getByRole("button", { name: "+ Add a reminder" });
+  await plain.click(); await page.getByLabel("Reminder", { exact: true }).waitFor(); await shot("care-button");
+  await page.getByRole("button", { name: "Remove reminder: New reminder" }).click();
+  ok(await plain.evaluate((el) => el === document.activeElement), "with nothing to suggest, a reminder is added with a button");
+  await page.locator("#ae-kind").selectOption("Kettle");
   await shot("care"); await save();
   assert.deepEqual((await gear()).find((x) => x.id === k.id).care, { "descale-kettle": { amount: null, days: 90 } });
   await card.getByTestId("gear-toggle").click(); await card.getByText("Descale").first().waitFor(); await shot("care-card");

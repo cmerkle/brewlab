@@ -146,7 +146,7 @@ const PAGES = [
   { name: "dialog: Gear editor care", hash: "brew/gear/grinders", dialog: true, act: async (p) => {
     await p.getByTestId("gear-ode-gen2").getByRole("button", { name: "Edit" }).click();
     await p.locator("#ge-care-grinder").selectOption("own");
-    await p.locator("#ge-care-add").selectOption("own-");
+    await p.getByRole("button", { name: "+ Add a reminder" }).click(); // no suggestions for a grinder
     await p.locator("#ge-care-add").scrollIntoViewIfNeeded();
   } },
   { name: "What should I brew (all picks)", hash: "brew/stash", act: async (p) => p.getByTestId("brew-next").getByRole("button", { name: /^Show \d/ }).click() },

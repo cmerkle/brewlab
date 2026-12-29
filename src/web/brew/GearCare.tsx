@@ -187,7 +187,7 @@ export function CareFields({ type, category, kind, value, onChange }: Kind & { v
           <button type="button" className="link danger small care-remove" aria-label={`Remove reminder: ${t?.label ?? (v.label || "New reminder")}`} onClick={() => remove(id)}>Remove</button>
         </div>
       ))}
-      <div className="group">
+      {offer.length ? <div className="group">
         <Field label="Add a reminder" htmlFor="ge-care-add">
           <select id="ge-care-add" value="" onChange={(e) => e.target.value && add(e.target.value)}>
             <option value="">Choose…</option>
@@ -195,7 +195,7 @@ export function CareFields({ type, category, kind, value, onChange }: Kind & { v
             <option value={OWN_TASK}>Something else…</option>
           </select>
         </Field>
-      </div>
+      </div> : <button type="button" id="ge-care-add" onClick={() => add(OWN_TASK)}>+ Add a reminder</button>}
     </>
   );
 }
