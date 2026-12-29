@@ -1047,7 +1047,7 @@ code.cmd { display: block; margin: 4px 0 6px; max-width: 100%; font-size: var(--
 div.group { display: flex; flex-direction: column; background: var(--surface); border-radius: var(--card-radius); min-width: 0; }
 div.group:empty { display: none; }
 div.group > * { position: relative; padding-left: 16px; padding-right: 16px; margin: 0; }
-div.group > * + *::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; border-top: .5px solid var(--line); pointer-events: none; }
+div.group > * + *::before { content: ""; position: absolute; top: 0; left: 16px; right: 16px; border-top: .5px solid var(--line); pointer-events: none; }
 div.group > .field, div.group > .switcher {
   flex-direction: row; flex-wrap: wrap; align-items: center; column-gap: 12px; row-gap: 0; min-height: 52px; padding-top: 4px; padding-bottom: 4px;
   background: none; border-radius: 0;
@@ -1099,9 +1099,12 @@ div.group > .field > .label-info { justify-content: flex-start; gap: 6px; }
 /* Anything after the value (hints, an ⓘ's panel, the "your own" text box, warnings) takes a line of its own. */
 div.group > .field > :is(.hint, .info-panel, .note), div.group > .switcher > :not(label, select) { flex: 1 0 100%; max-width: none; }
 div.group > .field > .joined > * { text-align: right; }
-div.group > .field > .hint, div.group > .switcher > .grind-out { padding-bottom: 8px; }
-/* An open ⓘ panel takes its own line (rows wrap with no gap): keep it off the field under it. */
-div.group > .field > .info-panel, div.group > .switcher > .info-panel { margin: 2px 0 10px; }
+div.group > .field > .hint { padding-bottom: 8px; }
+/* As wide as the boxes, with the same gap above and below it (the row's own padding is the one below, where it has one). */
+div.group > .field > .info-panel, div.group > .switcher > .info-panel { margin: var(--box-inset) calc(var(--box-inset) - 16px); }
+div.group > :is(.field:has(> :is(input:not(.switch), select, textarea.one-line, .with-suffix, .date-clear, .list-entry, .elev-range, .grind-input, .joined)), .switcher) > .info-panel { margin-bottom: 0; }
+/* A line under a box (a hint, a warning, what a setting converts to) is as far from the box as from the row's end. */
+div.group > .field:has(> :is(input:not(.switch), select, textarea.one-line, .with-suffix, .date-clear, .list-entry, .elev-range, .grind-input, .joined)) > .hint, div.group > .switcher > :not(label, select, .label-info, .info-panel) { padding-block: var(--box-inset) 0; }
 /* The explanation opens under its row: the value stays beside its label. Stacked fields keep it under the label. */
 div.group > .field:not(:has(> textarea:not(.one-line)), .slider-fields) > .info-panel, div.group > .switcher > .info-panel { order: 1; }
 div.group > .field:not(:has(> textarea:not(.one-line)), .slider-fields) > .hint { order: 2; }
@@ -1183,8 +1186,13 @@ dl.rows > .rows-stack dd { text-align: left; margin-top: 10px; }
 @media (prefers-reduced-motion: reduce) { .stack-row, .stack-art { transition: none !important; } }
 div.group > .field.filter-more { padding-block: var(--box-inset); }
 div.group > .list-fields:has(> .small-btn:last-child) { padding-bottom: 12px; }
+div.group > .field.list-fields { padding-top: var(--box-inset); }
+div.group > .field.list-fields > :is(label, .label, .label-info, .label-row) { flex: none; min-height: 0; max-width: none; margin-bottom: -2px; line-height: 1.35; }
 div.group > .field:has(> textarea:not(.one-line)), div.group > .tag-field { flex-direction: column; align-items: stretch; padding-bottom: var(--box-inset); }
-div.group > .field:has(> textarea:not(.one-line)) > label, div.group > .tag-field > label { min-height: 40px; max-width: none; }
+/* A label over its box: close to it, and the two as far from the line above as from the one below. */
+div.group > .field:has(> textarea:not(.one-line)), div.group > .tag-field { padding-top: var(--box-inset); }
+div.group > :is(.field:has(> textarea:not(.one-line)), .tag-field):not(:last-child) { padding-bottom: 12px; }
+div.group > .field:has(> textarea:not(.one-line)) > :is(label, .label-info, .label-row), div.group > .tag-field > :is(label, .label-info, .label-row) { flex: none; min-height: 0; max-width: none; padding-bottom: 4px; line-height: 1.35; }
 div.group > .tag-field .tag-chips { margin-top: 2px; }
 div.group > .toggles { padding-top: 8px; padding-bottom: 10px; }
 div.group > .hint, div.group > .note { padding-top: 8px; padding-bottom: 10px; font-size: var(--fs-secondary); border-radius: 0; background: none; }
@@ -1219,7 +1227,7 @@ div.group > .step-head { display: flex; align-items: center; justify-content: sp
 /* Steps as brewed: the step's name with what was planned beside it (wraps under it on a narrow screen). */
 div.group > .step-record-head { flex-wrap: wrap; gap: 2px 12px; padding-top: 10px; padding-bottom: 10px; }
 div.group > input { width: 100%; max-width: none; min-height: 44px; border-radius: 0; padding-left: 16px; padding-right: 16px;
-  background: linear-gradient(var(--line), var(--line)) no-repeat 16px 0 / calc(100% - 16px) 1px; } /* inputs can't have ::before: the hairline is drawn as a background */
+  background: linear-gradient(var(--line), var(--line)) no-repeat 16px 0 / calc(100% - 32px) 1px; } /* inputs can't have ::before: the hairline is drawn as a background */
 div.group > input:focus-visible { box-shadow: none; border-color: transparent; background-color: var(--fill); }
 textarea.auto-grow { resize: none; overflow: hidden; line-height: 1.35; }
 /* A step's name and detail: boxes the width of the card, like a note's, growing with their text (AutoTextarea). */
@@ -1264,6 +1272,7 @@ div.group > .cols .label-info { display: flex; align-items: center; gap: 4px; }
 div.group > label.check { min-height: 48px; padding-top: 8px; padding-bottom: 8px; align-items: center; flex-direction: row-reverse; justify-content: space-between; gap: 12px; }
 div.group > .check-info { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 0 2px; min-height: 48px; }
 .check-info > .info-panel { grid-column: 1 / -1; margin-bottom: 10px; }
+div.group > .check-info > .info-panel { margin: 4px calc(var(--box-inset) - 16px) var(--box-inset); }
 /* An on/off setting is a switch (Switch in ui.tsx), at the right of its row; a checkbox is for picking from a list. */
 input[type="checkbox"].switch {
   width: 51px; min-width: 51px; height: 31px; border: 0; border-radius: var(--radius-pill); background: var(--switch-off); position: relative; transition: background-color .2s;
@@ -1285,7 +1294,7 @@ div.group > .field > .switch { flex: none; width: 51px; min-width: 51px; margin-
 @media (prefers-reduced-motion: reduce) { input[type="checkbox"].switch, input[type="checkbox"].switch::after { transition: none; } }
 div.group > button.link { padding-left: 16px; padding-right: 16px; }
 /* Already a full-height row: its ::before is the hairline, not the wider tap area text links get. */
-div.group > button.link::before { inset: 0 0 auto 16px; }
+div.group > button.link::before { inset: 0 16px auto; }
 /* Pickers in columns look like the number boxes beside them. */
 div.group > .cols select { -webkit-appearance: none; appearance: none; background: var(--fill) var(--chevron) no-repeat right 12px center / 11px 7px; padding-right: 30px; }
 /* Text (names, links) gets two thirds of a row; numbers keep their compact box. */
