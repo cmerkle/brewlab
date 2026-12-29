@@ -90,7 +90,7 @@ try {
   const spend = page.getByTestId("chart-cum-spend"); await spend.scrollIntoViewIfNeeded();
   await page.getByTestId("spend-of").selectOption("gear"); await spend.getByText("$465", { exact: false }).first().waitFor();
   ok(true, "spending on gear counts what's retired, from before the first brew too");
-  await page.getByTestId("spend-of").selectOption("both"); await spend.getByText("Spent on coffee and gear").first().waitFor(); await spend.scrollIntoViewIfNeeded(); await shot("spend");
+  await page.getByTestId("spend-of").selectOption("both"); await spend.getByText(/^Spent on coffee(, filters)? and gear$/).first().waitFor(); await spend.scrollIntoViewIfNeeded(); await shot("spend");
   await page.goto("/#/brew/insights/setup"); const cost = page.getByTestId("chart-gear-cost"); await cost.scrollIntoViewIfNeeded(); await cost.getByText("$165", { exact: false }).first().waitFor(); await shot("cost");
   await cost.getByRole("button", { name: /Kettles/ }).first().click(); await page.getByTestId("insights-drill").getByText("Example Gooseneck").waitFor(); await shot("drill");
   ok(true, "what gear cost opens its pieces");
@@ -100,10 +100,18 @@ try {
   await page.locator("#fe-name").fill("Example Papers"); await page.locator("#go-price").fill("9.5"); await page.locator("#go-acquired").fill("2026-03-04");
   ok(await page.locator("#go-retired").count() === 0, "a filter has no \"No longer used\""); await page.locator("#go-price").scrollIntoViewIfNeeded(); await shot("filter"); await save();
   const f = (await (await page.request.get("/api/filters")).json()).find((x) => x.name === "Example Papers"); assert.deepEqual([f.price, f.acquiredDate], [9.5, "2026-03-04"]);
-  await page.goto("/#/brew/insights/setup"); await cost.getByRole("button", { name: /Filters/ }).first().click();
-  await page.getByTestId("insights-drill").getByText("Example Papers").click(); await page.getByTestId("filter-form").waitFor();
-  ok(await page.locator("#go-price").inputValue() === "9.50", "Insights counts it and opens it"); await page.getByRole("dialog").getByRole("button", { name: "Back", exact: true }).click(); await page.getByRole("dialog").waitFor({ state: "detached" });
-  await page.waitForURL(/#\/brew\/gear\/filters$/); await page.getByTestId(`filter-${f.id}`).getByTestId("gear-toggle").click(); await page.getByTestId(`filter-${f.id}`).getByText("$9.50").waitFor(); await shot("filter-card");
+  await page.waitForTimeout(300); const card2 = page.getByTestId(`filter-${f.id}`);
+  await card2.getByTestId("gear-toggle").click(); await card2.getByText("$9.50").waitFor();
+  // Another pack is spending on its own day, whether or not the filter is counted.
+  await card2.getByRole("button", { name: /More actions/ }).click(); await page.getByTestId("filter-add-pack").click(); await page.locator("#fc-price").fill("10.25"); await page.locator("#fc-date").fill("2026-04-05"); await shot("pack");
+  await page.getByRole("dialog").getByRole("button", { name: "Add", exact: true }).click(); await page.getByRole("dialog").waitFor({ state: "detached" }); await card2.getByText("1 · $10.25").waitFor(); await shot("filter-card");
+  // Used up, so it's spending, never part of what the gear cost.
+  await page.goto("/#/brew/insights/setup"); await cost.waitFor(); ok(await cost.getByText("Filters").count() === 0 && await cost.getByText("$165", { exact: false }).count() > 0, "filters aren't in what the gear cost");
+  await page.goto("/#/brew/insights/overview"); await page.getByTestId("spend-of").selectOption("filters"); await spend.getByText("$19.75", { exact: false }).first().waitFor(); await spend.scrollIntoViewIfNeeded(); await shot("filter-spend");
+  ok(true, "every pack counts as spending on filters");
+  await page.goto(`/#/brew/gear/filter_${f.id}`); await page.getByTestId("filter-form").waitFor(); ok(await page.locator("#go-price").inputValue() === "9.50", "a filter opens by its link");
+  await page.getByTestId("fe-packs").scrollIntoViewIfNeeded(); await shot("packs"); await page.getByRole("button", { name: /^Remove the pack of/ }).click(); await save();
+  await page.waitForURL(/#\/brew\/gear\/filters$/); assert.deepEqual((await (await page.request.get("/api/filters")).json()).find((x) => x.id === f.id).packs, []);
   assert.deepEqual(errors, []);
   console.log("Accessories: all checks passed");
 } finally { await browser.close(); }

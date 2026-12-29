@@ -225,6 +225,7 @@ export const WaterSchema = z.object({
 const filterCount = (least: number) => z.number({ error: "Enter how many" }).int("Enter a whole number").min(least, `Enter at least ${least}`).max(100000, "Enter at most 100000");
 /** A grinder's, brewer's or filter's photo, uploaded with POST /api/gear-photos. Omit to keep it; null removes it. */
 const gearPhoto = z.string().regex(GEAR_PHOTO_PATH, "Invalid photo reference").nullable().optional();
+const boughtPack = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Dates must be YYYY-MM-DD"), price: num("price", "Price") });
 export const FilterSchema = z.object({
   /** How many there are now: starts or corrects the count; null stops it; left out keeps it as it is. */
   count: filterCount(0).nullable().optional(),
@@ -239,13 +240,15 @@ export const FilterSchema = z.object({
   notes: str(2000),
   source: linkUrl,
   photo: gearPhoto,
-  /** What a pack cost and when it was bought: omit to keep them. */
+  /** What the first pack cost and when it was bought, and the packs bought since: omit to keep them. */
   price: optNum("price", "Price"),
   acquiredDate: date,
+  packs: z.array(boughtPack).max(500).optional(),
 });
 
-/** A pack added to a counted filter (routes-filters.ts). */
-export const FilterPackSchema = z.object({ add: filterCount(1), left: z.number({ error: "Say how many were left" }).int() });
+/** Another pack (routes-filters.ts): added to a counted filter, and what it cost when `price` is given. A filter that isn't counted only takes the cost. */
+export const FilterPackSchema = z.object({ add: filterCount(1).optional(), left: z.number({ error: "Say how many were left" }).int().optional(), price: optNum("price", "Price"), date })
+  .refine((p) => p.add == null || p.left != null, "Say how many were left").refine((p) => p.add != null || p.price != null, "Enter how many, or what it cost");
 export const PastBrewsSchema = z.object({ ids: z.array(z.number().int()).min(1, "Choose some brews").max(20000), undo: z.boolean().default(false) });
 
 /** Elevation in metres (src/shared/elevation.ts). */

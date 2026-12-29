@@ -10,7 +10,11 @@
   shopping cart or order to add what's in it, prices included. A photo you sent can become an item's photo or go on a brew.
 - **Latte art advice.** Ask "How's my latte art?" and the assistant looks at the photos on your own latest milk drink; ask if you're getting better and it compares
   several. The photos it looked at are shown under its answer. It doesn't score them.
-- Filters have a price and a date acquired, counted with your gear in Insights.
+- Filters have a price and a date acquired, and *Add a pack* takes them for each new pack. Insights' spending chart shows filters on their own or with everything else;
+  they're used up, so they aren't part of what your gear cost.
+- **Duplicate** is in the ⋯ menu of every recipe, brew, coffee, water, filter, grinder, brewer and accessory. It opens a new entry filled in from that one, and nothing is saved
+  until you tap Save. (*Copy recipe* used to save straight away.)
+- Blind shaker is an accessory type, under Puck prep.
 - Settings pickers that don't fit beside their label fill the row below it.
 - Prices always show their cents ($285.80, not $285.8), in the fields and everywhere they're listed.
 

@@ -7,17 +7,21 @@ import { markEdited, mayUsePhoto, photoRefused, removeUpload } from "./routes-br
 import { type DB, nowIso } from "./db.js";
 import { FilterSchema, FilterPackSchema, firstError, PastBrewsSchema } from "./schemas.js";
 import { loadBrewVocab, loadFilterCatalog, filterFromCatalog } from "./catalog.js";
+import { localDay } from "../shared/filters.js";
 import { asksPlace, placeFor, colorOf, countable, readFilters, tidyFilters, type FilterPlace, type FiltersUsed } from "../shared/coffeefilter.js";
 
 const bad = (res: Response, msg: string, code = 400) => res.status(code).json({ error: msg });
 const fitsOf = (v: unknown): string[] => {
   try { const x = JSON.parse(String(v ?? "[]")); return Array.isArray(x) ? x : []; } catch { return []; }
 };
+/** Packs bought since the first, oldest first. */
+const packsOf = (v: unknown): { date: string; price: number }[] => { try { const x = JSON.parse(String(v ?? "[]")); return Array.isArray(x) ? x : []; } catch { return []; } };
+const packsJson = (l: { date: string; price: number }[]) => JSON.stringify([...l].sort((a, b) => a.date.localeCompare(b.date)));
 /** How many of a filter the brews made after `since` used (everyone's: the box is shared). */
 const usedSince = (db: DB, id: number, since: string) =>
   (db.prepare("SELECT COALESCE(SUM(json_extract(f.value, '$.n')), 0) n FROM brews b, json_each(b.filters) f WHERE b.filters IS NOT NULL AND b.brewedAt > ? AND json_extract(f.value, '$.id') = ?").get(since, id) as { n: number }).n;
 /** `left` is worked out from the brews, never counted down, so editing or deleting a brew keeps it right; null = not counted. */
-export const filterRow = (db: DB, r: any) => ({ ...r, fits: fitsOf(r.fits), left: r.stockCount == null || !r.stockFrom || !countable(r) ? null : r.stockCount - usedSince(db, r.id, r.stockFrom) });
+export const filterRow = (db: DB, r: any) => ({ ...r, fits: fitsOf(r.fits), packs: packsOf(r.packs), left: r.stockCount == null || !r.stockFrom || !countable(r) ? null : r.stockCount - usedSince(db, r.id, r.stockFrom) });
 /** Before a person's brews go with them: what those used stays used. */
 export function keepFilterUse(db: DB, uid: number) {
   for (const f of db.prepare("SELECT id, stockFrom FROM coffee_filters WHERE stockCount IS NOT NULL AND stockFrom IS NOT NULL").all() as { id: number; stockFrom: string }[])
@@ -77,7 +81,7 @@ export function filterRouter(db: DB) {
     return { row: {
       name: d.name, brand: d.brand?.trim() || null, material: d.material, color: colorOf(d), size: d.size?.trim() || null, fits: JSON.stringify([...new Set(d.fits)]),
       packSize: d.packSize ?? null, notes: d.notes?.trim() || null, source: d.source?.trim() || null,
-    }, kept: { ...(d.photo === undefined ? {} : { photo: d.photo }), ...(d.price === undefined ? {} : { price: d.price }), ...(d.acquiredDate === undefined ? {} : { acquiredDate: d.acquiredDate || null }) } as { photo?: string | null; price?: number | null; acquiredDate?: string | null }, stock: !countable(d) ? { stockCount: null, stockFrom: null } : d.count === undefined ? {} : { stockCount: d.count, stockFrom: d.count == null ? null : nowIso() } };
+    }, kept: { ...(d.photo === undefined ? {} : { photo: d.photo }), ...(d.price === undefined ? {} : { price: d.price }), ...(d.acquiredDate === undefined ? {} : { acquiredDate: d.acquiredDate || null }), ...(d.packs === undefined ? {} : { packs: packsJson(d.packs) }) } as { photo?: string | null; price?: number | null; acquiredDate?: string | null; packs?: string }, stock: !countable(d) ? { stockCount: null, stockFrom: null } : d.count === undefined ? {} : { stockCount: d.count, stockFrom: d.count == null ? null : nowIso() } };
   };
   const insert = (row: Record<string, unknown>, uid: number) => {
     const all = { catalogId: null, catalogSize: null, catalogVersion: null, ...row, ownerId: uid, createdAt: nowIso(), updatedAt: nowIso() };
@@ -119,16 +123,17 @@ export function filterRouter(db: DB) {
     res.json(get(was.id));
   });
 
-  /** Add a pack to a counted filter. `left` is what the person was shown: when it moved since (a second tap, someone else's pack) nothing is added. */
+  /** Another pack: what it cost is kept with its day (Insights' spending), and a counted filter gets that many more. `left` is what the person was shown: when it moved since (a second tap, someone else's pack) nothing is added. */
   r.put("/filters/:id/stock", (req, res) => {
     const was = mine(req);
     if (!was) return bad(res, "Filter not found", 404);
     const p = FilterPackSchema.safeParse(req.body);
     if (!p.success) return bad(res, firstError(p.error));
-    const now = filterRow(db, was).left as number | null;
-    if (now == null) return bad(res, "This filter isn't being counted.", 409);
-    if (now !== p.data.left) return bad(res, `The count has changed: it's ${now} now. Check it and try again.`, 409);
-    db.prepare("UPDATE coffee_filters SET stockCount=stockCount+?, updatedAt=? WHERE id=?").run(p.data.add, nowIso(), was.id);
+    const now = filterRow(db, was).left as number | null, { add, price } = p.data;
+    if (add != null && now == null) return bad(res, "This filter isn't being counted.", 409);
+    if (add != null && now !== p.data.left) return bad(res, `The count has changed: it's ${now} now. Check it and try again.`, 409);
+    const packs = price == null ? packsOf(was.packs) : [...packsOf(was.packs), { date: p.data.date || localDay(nowIso()), price }];
+    db.prepare("UPDATE coffee_filters SET stockCount=stockCount+?, packs=?, updatedAt=? WHERE id=?").run(add ?? 0, packsJson(packs), nowIso(), was.id);
     res.json(get(was.id));
   });
 

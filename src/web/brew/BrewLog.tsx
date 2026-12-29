@@ -198,6 +198,7 @@ export function useBrewDialogs(viewing?: { whose: string | null; selfId?: number
   const [brewing, setBrewing] = useState<BrewPlan | null>(null);
   const [editing, setEditing] = useState<Brew | "new" | null>(null);
   const [newFor, setNewFor] = useState<number | null>(null);
+  const [copying, setCopying] = useState<Brew | null>(null);
   const [details, setDetails] = useState<Brew | null>(null);
   // A dialog open on this page when it reloaded (iOS Safari reloads when an iPhone Duo folds or unfolds) comes back as it was.
   const { brews, loaded } = useData();
@@ -212,7 +213,7 @@ export function useBrewDialogs(viewing?: { whose: string | null; selfId?: number
     if (r.id != null && !b) return;
     setReopened(r);
     if (r.kind === "brew-details" && b) setDetails(b);
-    else if (r.kind === "brew-form") { setNewFor(r.state.bagId ?? null); setEditing(b ?? "new"); }
+    else if (r.kind === "brew-form") { setNewFor(r.state.bagId ?? null); setCopying(brews.find((x) => x.id === r.state.copyId) ?? null); setEditing(b ?? "new"); }
   }, [loaded, brews, viewing]);
   const kept = (kind: string, id: number | null) => reopened && reopened.kind === kind && reopened.id === id ? reopened.state : undefined;
   const rebrew = (b: Brew) => {
@@ -230,8 +231,8 @@ export function useBrewDialogs(viewing?: { whose: string | null; selfId?: number
   const dialogs = (
     <>
       {brewing && <ScaleDialog plan={brewing} onClose={() => setBrewing(null)} />}
-      {editing && <BrewForm brew={editing === "new" ? null : editing} bagId={editing === "new" ? newFor : null} keep resume={kept("brew-form", editing === "new" ? null : editing.id)}
-        onClose={() => { setEditing(null); setNewFor(null); setReopened(null); }} />}
+      {editing && <BrewForm brew={editing === "new" ? null : editing} copyOf={editing === "new" ? copying ?? undefined : undefined} bagId={editing === "new" ? newFor : null} keep resume={kept("brew-form", editing === "new" ? null : editing.id)}
+        onClose={() => { setEditing(null); setNewFor(null); setCopying(null); setReopened(null); }} />}
       {details && <BrewDetails brew={details} whose={viewing?.whose ?? null} readOnly={readOnly} kept={kept("brew-details", details.id)}
         selfId={viewing ? viewing.selfId : me.user?.id}
         onSaved={setDetails}
@@ -242,6 +243,8 @@ export function useBrewDialogs(viewing?: { whose: string | null; selfId?: number
   return {
     /** Details & rating (the dialog). */
     view: setDetails, rebrew, edit: (b: Brew) => setEditing(b),
+    /** Log a new brew starting from this one. */
+    duplicate: (b: Brew) => { setCopying(b); setEditing("new"); },
     /** A brew's page; someone else's log (read-only) keeps the dialog. */
     open: (b: Brew) => { if (viewing) setDetails(b); else location.hash = `#/brew/log/brew-${b.id}`; },
     /** Log a brew (optionally with this bag already picked). */
@@ -292,6 +295,7 @@ export function BrewEntry({ b, bag, meId, actions, readOnly = false, coffee = tr
         </button>
         {!readOnly && b.mine !== false && <Menu label="More actions for this entry" items={[
           { label: "Edit", onClick: () => actions.edit(b), testId: "edit-brew" },
+          { label: "Duplicate", onClick: () => actions.duplicate(b), testId: "duplicate" },
         ]} />}
         </div>
         {(b.rating != null || recipeChip || b.waterName || drink) && (
@@ -504,7 +508,7 @@ const recipeBeans = (x: { preGround: boolean; grindSize: string | null; inventor
 };
 
 export type AssistantBrewDraft = { photo?: string | null; photoId?: string | null; coffee: string | null; inventoryId: number | null; recipeId: number | null; brewedOn: string | null; brewerId: string | null; grinderId: string | null; doseG: number | null; waterG: number | null; tempC: number | null; grindSetting: number | null; grindTimeSec?: number | null; preGround?: boolean | null; grindSize?: string | null; rating: number | null; tasteTags: string[]; processTags: string[]; notes: string | null; totalTimeSec: number | null; scales?: { id: string; stop: number }[]; drink?: string | null; milkG?: number | null; milkType?: string | null; drankMl?: number | null; filters?: FiltersUsed };
-export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnings, aiEdit, changes, onDiscard, bagId = null, keep = false }: { brew: Brew | null; onClose: () => void; draft?: AssistantBrewDraft; onSaved?: () => void; /** A new log with this bag picked (a coffee's page). */ bagId?: number | null;
+export function BrewForm({ brew, copyOf, onClose, draft, onSaved, resume, onEdit, warnings, aiEdit, changes, onDiscard, bagId = null, keep = false }: { brew: Brew | null; /** A new log starting from how this one was made; how it tasted, its photos and notes start empty. */ copyOf?: Brew; onClose: () => void; draft?: AssistantBrewDraft; onSaved?: () => void; /** A new log with this bag picked (a coffee's page). */ bagId?: number | null;
   /** Keep what's typed for a page reload (`useKeepForReload`; `resume` then carries it back, with `base` = the form as first opened). */ keep?: boolean } & DraftProps) {
   const { limits, gear, bags, recipes, reload, toast, act, settings, filters: myFilters } = useData();
   const grinders = gear.filter((g) => g.type === "grinder");
@@ -514,48 +518,50 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
   // A new log is dated today unless you pick another day; an edit keeps its time unless you change the day.
   const savedDay = brew ? localDay(brew.brewedAt) : null;
   const [brewedOn, setBrewedOn] = useState(() => resume?.brewedOn ?? savedDay ?? (draft?.brewedOn && draft.brewedOn <= today ? draft.brewedOn : today));
+  const src: Brew | null = brew ?? (copyOf ? { ...copyOf, rating: null, notes: null, photos: [], tasteTags: [], processTags: [], roasterNoteScores: [], sliders: {}, drankMl: null,
+    drinkers: copyOf.drinkers?.map((d) => ({ ...d, drankMl: null })) } : null);
   const [f, setF] = useState({
-    recipeId: brew?.recipeId ?? draftRecipe?.id ?? null as number | null,
-    recipeName: brew?.recipeName ?? draftRecipe?.name ?? "",
-    brewerId: brew?.brewerId ?? draft?.brewerId ?? draftRecipe?.brewerId ?? null as string | null,
-    brewerName: brew?.brewerName ?? null as string | null,
-    coffee: brew?.coffee ?? draft?.coffee ?? "",
-    doseG: brew?.doseG ?? draft?.doseG ?? null as number | null,
-    waterG: brew?.waterG ?? draft?.waterG ?? null as number | null,
-    tempC: brew?.tempC ?? draft?.tempC ?? null as number | null,
-    grinderId: brew?.grinderId ?? draft?.grinderId ?? null as string | null,
-    grinderName: brew?.grinderName ?? null as string | null,
-    grindSetting: brew?.grindSetting ?? draft?.grindSetting ?? null as number | null,
-    grindSecondary: brew?.grindSecondary ?? "",
+    recipeId: src?.recipeId ?? draftRecipe?.id ?? null as number | null,
+    recipeName: src?.recipeName ?? draftRecipe?.name ?? "",
+    brewerId: src?.brewerId ?? draft?.brewerId ?? draftRecipe?.brewerId ?? null as string | null,
+    brewerName: src?.brewerName ?? null as string | null,
+    coffee: src?.coffee ?? draft?.coffee ?? "",
+    doseG: src?.doseG ?? draft?.doseG ?? null as number | null,
+    waterG: src?.waterG ?? draft?.waterG ?? null as number | null,
+    tempC: src?.tempC ?? draft?.tempC ?? null as number | null,
+    grinderId: src?.grinderId ?? draft?.grinderId ?? null as string | null,
+    grinderName: src?.grinderName ?? null as string | null,
+    grindSetting: src?.grindSetting ?? draft?.grindSetting ?? null as number | null,
+    grindSecondary: src?.grindSecondary ?? "",
     // Bought ground (then no grinder): the brew's own, else as the picked bag is.
-    grindTimeSec: brew?.grindTimeSec ?? draft?.grindTimeSec ?? null as number | null,
-    ...groundValue(brew ?? (draft?.preGround != null ? draft : bags.find((b) => b.id === (draft?.inventoryId ?? bagId)))),
+    grindTimeSec: src?.grindTimeSec ?? draft?.grindTimeSec ?? null as number | null,
+    ...groundValue(src ?? (draft?.preGround != null ? draft : bags.find((b) => b.id === (draft?.inventoryId ?? bagId)))),
     // …or a blade grinder's size, which a draft gives without saying it's pre-ground.
-    ...(!brew && draft?.grindSize && !draft.preGround && isBlade(grinders.find((g) => g.id === draft.grinderId)) ? { grindSize: draft.grindSize } : {}),
-    inventoryId: brew?.inventoryId ?? draft?.inventoryId ?? bagId ?? null as number | null,
-    rating: brew?.rating ?? draft?.rating ?? null as number | null,
-    notes: brew?.notes ?? draft?.notes ?? "",
-    photos: brew?.photos ?? (draft?.photo ? [draft.photo] : []),
-    totalTimeSec: brew?.totalTimeSec ?? draft?.totalTimeSec ?? null as number | null,
-    waterId: brew?.waterId ?? null as number | null,
-    waterName: brew?.waterName ?? null as string | null,
+    ...(!src && draft?.grindSize && !draft.preGround && isBlade(grinders.find((g) => g.id === draft.grinderId)) ? { grindSize: draft.grindSize } : {}),
+    inventoryId: src?.inventoryId ?? draft?.inventoryId ?? bagId ?? null as number | null,
+    rating: src?.rating ?? draft?.rating ?? null as number | null,
+    notes: src?.notes ?? draft?.notes ?? "",
+    photos: src?.photos ?? (draft?.photo ? [draft.photo] : []),
+    totalTimeSec: src?.totalTimeSec ?? draft?.totalTimeSec ?? null as number | null,
+    waterId: src?.waterId ?? null as number | null,
+    waterName: src?.waterName ?? null as string | null,
     // undefined (a new log, untouched) = its recipe's, or what you used last on that brewer (`filterStart`).
-    filters: (brew ? brew.filters ?? null : draft?.filters ?? undefined) as FiltersUsed | undefined,
+    filters: (src ? src.filters ?? null : draft?.filters ?? undefined) as FiltersUsed | undefined,
     // The other people it was for ("Who drank this?").
     // The Aiden basket picked here (none: the brew's own, or its recipe's).
-    aidenBasket: null as AidenBasket | null,
+    aidenBasket: (copyOf?.aidenProgram ? basketOf(copyOf.waterG, copyOf.method) : null) as AidenBasket | null,
     // …and the profile it ran, once something in it is set here.
-    aidenProgram: null as AidenProfile | null,
-    drinkers: (brew?.drinkers ?? []).slice(1).map((d) => d.id) as number[],
+    aidenProgram: (copyOf?.aidenProgram ?? null) as AidenProfile | null,
+    drinkers: (src?.drinkers ?? []).slice(1).map((d) => d.id) as number[],
     // false: made for the people in `drinkers`, not drunk by you (no rating, scales or tasting notes of yours).
-    brewerDrank: brew?.brewerDrank !== false,
-    drinkerMl: Object.fromEntries((brew?.drinkers ?? []).slice(1).map((d) => [d.id, d.drankMl ?? null])) as Record<number, number | null>,
-    drankMl: brew?.drankMl ?? draft?.drankMl ?? null as number | null,
-    tasteTags: brew?.tasteTags ?? draft?.tasteTags ?? [] as string[],
-    processTags: brew?.processTags ?? draft?.processTags ?? [] as string[],
-    roasterNoteScores: brew?.roasterNoteScores ?? [] as RoasterNoteScore[],
-    sliders: brew?.sliders ?? Object.fromEntries((draft?.scales ?? []).map((x) => [x.id, x.stop])) as Record<string, number>,
-    ...drinkValue(brew ?? (draft?.drink || draft?.milkG != null || draft?.milkType ? draft : draftRecipe)),
+    brewerDrank: src?.brewerDrank !== false,
+    drinkerMl: Object.fromEntries((src?.drinkers ?? []).slice(1).map((d) => [d.id, d.drankMl ?? null])) as Record<number, number | null>,
+    drankMl: src?.drankMl ?? draft?.drankMl ?? null as number | null,
+    tasteTags: src?.tasteTags ?? draft?.tasteTags ?? [] as string[],
+    processTags: src?.processTags ?? draft?.processTags ?? [] as string[],
+    roasterNoteScores: src?.roasterNoteScores ?? [] as RoasterNoteScore[],
+    sliders: src?.sliders ?? Object.fromEntries((draft?.scales ?? []).map((x) => [x.id, x.stop])) as Record<string, number>,
+    ...drinkValue(src ?? (draft?.drink || draft?.milkG != null || draft?.milkType ? draft : draftRecipe)),
     ...((resume?.f ?? {}) as {}),
   });
   const held = useHeldRatio(f.doseG, f.waterG, settings.defaultRatio);
@@ -565,7 +571,9 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
   // and no recipe left) keeps a recorded drink showing rather than dropping it.
   const pickedRecipe = recipes.find((r) => r.id === f.recipeId) ?? null;
   const knownBrewer = gear.find((g) => g.id === f.brewerId);
-  const logMethod = brew?.method ?? pickedRecipe?.method ?? (knownBrewer ? methodOf({ method: null, brewerId: f.brewerId }, gear) : null);
+  // Still the duplicated brew's recipe and brewer: its method, steps and target time go with it.
+  const likeCopy = copyOf && f.recipeId === copyOf.recipeId && f.brewerId === copyOf.brewerId ? copyOf : null;
+  const logMethod = brew?.method ?? likeCopy?.method ?? pickedRecipe?.method ?? (knownBrewer ? methodOf({ method: null, brewerId: f.brewerId }, gear) : null);
   const [savedBrew, setSavedBrew] = useState<Brew | null>(brew);
   // An Aiden brew is set like the machine (owner's choice 2026-12-27): a basket, an amount on its dial, a ratio, and the profile it ran in place of the pours.
   const onAiden = knownBrewer?.profiles === AIDEN_PROFILES, aidenIsCold = onAiden && logMethod === "coldbrew", aidenHot = onAiden && !aidenIsCold;
@@ -607,11 +615,12 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
     ? { tl: brew.timeline ?? plannedTimeline(brew.steps)!, base: baseWater(brew.timeline, brew.waterG), steps: brew.steps, edited: false } : null));
   const autoRec = useMemo((): Rec | null => {
     // A machine that brews by itself has no pours to correct.
-    if (brew || !recipeOf?.steps.length || held.water == null || gear.some((g) => g.id === (f.brewerId ?? recipeOf.brewerId) && g.type === "brewer" && (g.automatic || g.profiles))) return null;
-    const steps = scaleSteps(recipeOf.steps, recipeOf.waterG, held.water);
+    const from = likeCopy?.steps?.length ? { steps: likeCopy.steps, waterG: likeCopy.waterG, brewerId: likeCopy.brewerId } : recipeOf;
+    if (brew || !from?.steps.length || held.water == null || gear.some((g) => g.id === (f.brewerId ?? from.brewerId) && g.type === "brewer" && (g.automatic || g.profiles))) return null;
+    const steps = scaleSteps(from.steps, from.waterG, held.water);
     const tl = plannedTimeline(steps);
     return tl ? { tl, base: held.water, steps, edited: false } : null;
-  }, [brew, recipeOf, held.water]);
+  }, [brew, likeCopy, recipeOf, held.water]);
   const record = brew || rec?.edited ? rec : autoRec;
   // The Aiden's pours are its profile's.
   const shownTl = record && !ran ? withWater(record.tl, held.water, record.base) : null;
@@ -627,7 +636,7 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
   const op = useRef<{ id: string; at?: string }>(resume?.op ?? { id: newOpId() });
   useReportEdits(onEdit, { f: form, brewedOn, rec, op: op.current });
   const [savedForm, setSavedForm] = useState<string>(() => resume?.base ?? JSON.stringify(form));
-  useKeepForReload(keep ? "brew-form" : null, brew?.id ?? null, { f: form, brewedOn, bagId, base: savedForm, rec, op: op.current });
+  useKeepForReload(keep ? "brew-form" : null, brew?.id ?? null, { f: form, brewedOn, bagId, copyId: copyOf?.id, base: savedForm, rec, op: op.current });
   const [saving, setSaving] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const changed = JSON.stringify(form) !== savedForm || brewedOn !== (savedBrew ? localDay(savedBrew.brewedAt) : today);
@@ -657,9 +666,9 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
       // The drink only where it's asked (a recipe's latte doesn't follow it onto a V60 brew).
       ...(vocab && !drinkShown ? { drink: null, milkG: null, milkType: null } : drinkPayload(drinkValue(f))),
       // A new log from a recipe records the recipe's method, so the server judges the drink as the form did.
-      ...(itsMethod && (movedAmounts || f.aidenProgram) ? { method: itsMethod } : !brew && pickedRecipe?.method ? { method: pickedRecipe.method } : {}),
+      ...(itsMethod && (movedAmounts || f.aidenProgram) ? { method: itsMethod } : !brew && (likeCopy?.method ?? pickedRecipe?.method) ? { method: likeCopy?.method ?? pickedRecipe!.method } : {}),
       // A new brew keeps its recipe's target time; an edit keeps the brew's own (the server merges it).
-      ...(!brew && recipeOf?.targetSec != null ? { targetSec: recipeOf.targetSec } : {}),
+      ...(!brew && (likeCopy ?? recipeOf)?.targetSec != null ? { targetSec: (likeCopy ?? recipeOf)!.targetSec } : {}),
       ...(moved ? { brewedAt: (brewedOn === today ? new Date() : new Date(y, m - 1, d, 12)).toISOString() } : {}) };
     try {
       let saved: Brew;
@@ -753,7 +762,7 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
           {onAiden ? <AidenAmountFields recipe={{ waterG: itsWater, doseG: held.dose, ratio: itsRatio, basket: itsBasket }} cold={aidenIsCold} weighed past idPrefix="bl" onChange={setAidenAmounts} />
             : <RatioFields held={held} idPrefix="bl" method={filterMethod} waterLabel={waterLabel} />}
         {!ran && <Field label="Water temperature" htmlFor="bl-temp"><TempInput id="bl-temp" value={f.tempC} onChange={(n) => set("tempC", n)} /></Field>}
-        <Field label="Total time" htmlFor="bl-time"><TimeInput id="bl-time" value={f.totalTimeSec} onChange={(n) => set("totalTimeSec", n)} min={0} max={limits?.totalTimeSec.max} />{(() => { const t = brew ? brew.targetSec : recipeOf?.targetSec; return t != null && f.totalTimeSec != null ? <span className="muted small hint" data-testid="bl-target">{targetWords(f.totalTimeSec, t, settings.targetMarginPct)}</span> : null; })()}</Field>
+        <Field label="Total time" htmlFor="bl-time"><TimeInput id="bl-time" value={f.totalTimeSec} onChange={(n) => set("totalTimeSec", n)} min={0} max={limits?.totalTimeSec.max} />{(() => { const t = brew ? brew.targetSec : (likeCopy ?? recipeOf)?.targetSec; return t != null && f.totalTimeSec != null ? <span className="muted small hint" data-testid="bl-target">{targetWords(f.totalTimeSec, t, settings.targetMarginPct)}</span> : null; })()}</Field>
         </div>
         {ran ? <AidenProgramFields key={`${f.brewerId}-${brew ? "" : f.recipeId}-${itsBasket}`} logged p={ran} onChange={(p) => setProgram(p)} waterG={itsWater} basket={itsBasket} idPrefix="bl" />
           : aidenHot && <div className="group"><div className="field"><span className="label">Aiden profile</span>

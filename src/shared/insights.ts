@@ -446,6 +446,12 @@ export function gearSpendEvents<T extends OwnedGear>(gear: T[]) {
   const ok = gear.filter((g) => g.price != null && g.acquiredDate);
   return { events: ok.map((g) => ({ date: brewDate(g.acquiredDate!), value: g.price!, item: g })), skipped: gear.length - ok.length };
 }
+type BoughtFilter = { price?: number | null; acquiredDate?: string | null; packs?: { date: string; price: number }[] | null };
+/** Filters are used up, so they're spending over time (every pack on its day), never part of what the gear cost. */
+export function filterSpendEvents<T extends BoughtFilter>(filters: T[]) {
+  const events = filters.flatMap((f) => [...(f.price != null && f.acquiredDate ? [{ date: f.acquiredDate, price: f.price }] : []), ...(f.packs ?? [])].map((p) => ({ date: brewDate(p.date), value: p.price, item: f })));
+  return { events, skipped: filters.filter((f) => !(f.price != null && f.acquiredDate) && !f.packs?.length).length };
+}
 export const spentIn = (events: InsightEvent<unknown>[], r: { from: Date; to: Date }) =>
   Math.round(events.filter((e) => e.date >= r.from && e.date < r.to).reduce((a, e) => a + e.value, 0) * 100) / 100;
 /** What the gear still in use cost, by group, dearest first; gear without a price is left out, and counted. */

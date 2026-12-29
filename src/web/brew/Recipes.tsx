@@ -1,3 +1,4 @@
+import { copyName } from "../../shared/copy";
 import { groundWith, preGroundWords, recipeGround, sizeLabel, type GrindSize } from "../../shared/grindsize";
 import { bladeWords, byBlade, isBlade } from "../../shared/blade";
 import { BladeFields, GroundFields, bladeValue, beansChange, groundValue, usualSize, type GroundValue } from "./GrindFields";
@@ -61,13 +62,14 @@ export function Recipes({ onEditGrinder, bagId = null }: { onEditGrinder: (id: s
   const [editing, setEditing] = useState<Recipe | "new" | null>(null);
   // An editor that was open when the page reloaded (a phone folding) comes back with what was typed.
   const [reopened, setReopened] = useState<Reopen | null>(null);
+  const [copying, setCopying] = useState<Recipe | null>(null);
   const looked = useRef(false);
   useEffect(() => {
     if (looked.current || !loaded) return;
     looked.current = true;
     const r = reopenFor(["recipe-form"]), was = r?.id == null ? null : recipes.find((x) => x.id === r.id && x.mine !== false);
     if (!r || (r.id != null && !was)) return;
-    setReopened(r); setEditing(was ?? "new");
+    setReopened(r); setEditing(was ?? "new"); setCopying(recipes.find((x) => x.id === r.state.copyId) ?? null);
   }, [loaded, recipes]);
   useAction("new-recipe", () => setEditing("new"));
   // CoffeeJSON: open what someone sent (its recipes open as unsaved drafts in the editor; its coffees can go to the Stash).
@@ -114,7 +116,7 @@ export function Recipes({ onEditGrinder, bagId = null }: { onEditGrinder: (id: s
     }
     return groups;
   }, [brews]);
-  const card = (r: Recipe) => <RecipeCard key={r.id} r={r} brews={brewsByRecipe.get(r.id)} onBrew={setBrewing} onEdit={theirs(r) ? undefined : () => setEditing(r)} onEditGrinder={onEditGrinder} />;
+  const card = (r: Recipe) => <RecipeCard key={r.id} r={r} brews={brewsByRecipe.get(r.id)} onBrew={setBrewing} onEdit={theirs(r) ? undefined : () => setEditing(r)} onDuplicate={() => { setCopying(r); setEditing("new"); }} onEditGrinder={onEditGrinder} />;
   return (
     <div className="stack">
       {(!loaded || recipes.length > 0) && <div className="toolbar">
@@ -149,7 +151,7 @@ export function Recipes({ onEditGrinder, bagId = null }: { onEditGrinder: (id: s
         </section>
       ))}
       {brewing && <ScaleDialog plan={brewing} onClose={() => setBrewing(null)} onEditGrinder={(id) => { setBrewing(null); onEditGrinder(id); }} />}
-      {editing && <RecipeEditor recipe={editing === "new" ? null : editing} keep resume={reopened?.state} onClose={() => { setEditing(null); setReopened(null); }} />}
+      {editing && <RecipeEditor recipe={editing === "new" ? null : editing} copyOf={editing === "new" ? copying ?? undefined : undefined} keep resume={reopened?.state} onClose={() => { setEditing(null); setCopying(null); setReopened(null); }} />}
       {brewLink && <ImportBrewLink onClose={() => setBrewLink(false)} />}
       {importing && <CoffeeJsonFlow onClose={() => setImporting(false)} onEditGrinder={(id) => { setImporting(false); onEditGrinder(id); }} />}
       {library && <LibraryRecipes onClose={() => setLibrary(false)} />}
@@ -184,7 +186,7 @@ function NoRecipes({ onNew, onImport }: { onNew: () => void; onImport: () => voi
 }
 
 /** Compact row that expands on tap; Brew is always one tap away. */
-export function RecipeCard({ r, brews = [], onBrew, onEdit, onEditGrinder }: { r: Recipe; brews?: Brew[]; onBrew: (p: BrewPlan) => void; onEdit?: () => void; onEditGrinder?: (id: string) => void }) {
+export function RecipeCard({ r, brews = [], onBrew, onEdit, onDuplicate, onEditGrinder }: { r: Recipe; brews?: Brew[]; onBrew: (p: BrewPlan) => void; onEdit?: () => void; onDuplicate?: () => void; onEditGrinder?: (id: string) => void }) {
   const canAsk = useAssistantAvailable();
   const { reload, toast, bags, gear, act, settings } = useData();
   const { me } = useMe();
@@ -312,7 +314,7 @@ export function RecipeCard({ r, brews = [], onBrew, onEdit, onEditGrinder }: { r
             {theirs && <button onClick={copy}>Copy to my recipes</button>}
             {(() => {
               const more = [
-                ...(!theirs ? [{ label: "Copy recipe", onClick: copy }] : []),
+                ...(!theirs && onDuplicate ? [{ label: "Duplicate", onClick: onDuplicate, testId: "duplicate" }] : []),
                 ...(canAiden ? [{ label: aidenThere ? "Aiden and brew.link…" : r.aidenProfile?.deviceProfileId ? "Update on Aiden" : "Send to Aiden", onClick: () => setAiden(aidenThere ? "open" : "send"), testId: "recipe-aiden" }] : []),
                 ...(canShare ? [{ label: r.shared ? "Stop sharing" : "Share with household", onClick: share, testId: "recipe-share" }] : []),
                 { label: "Share as CoffeeJSON…", onClick: () => setSharingCj(true), testId: "recipe-coffeejson" },
@@ -333,9 +335,9 @@ export function RecipeCard({ r, brews = [], onBrew, onEdit, onEditGrinder }: { r
 
 /* ------------------------------ Editor ------------------------------ */
 
-export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved, sourceNote, carried, aidenDraft, aidenLink, resume, onEdit, warnings, aiEdit, changes, onDiscard, savedId: savedAs, keep = false }: { /** Comes back after a reload (its page reopens it with `resume`). */ keep?: boolean;  recipe: Recipe | null; onClose: () => void; draft?: BrewPlan; /** Brew it (the timer) or, with "log", log it without the timer. */ onBrew?: (plan: BrewPlan, mode?: "timer" | "log") => void; initial?: Partial<Recipe>; onSaved?: (id: number) => void; /** Where an unsaved `initial` came from (instead of the AI note), e.g. a CoffeeJSON file. */ sourceNote?: string;
+export function RecipeEditor({ recipe, copyOf, onClose, draft, onBrew, initial, onSaved, sourceNote, carried, aidenDraft, aidenLink, resume, onEdit, warnings, aiEdit, changes, onDiscard, savedId: savedAs, keep = false }: { /** Comes back after a reload (its page reopens it with `resume`). */ keep?: boolean;  recipe: Recipe | null; /** A new one starting from this one. */ copyOf?: Recipe; onClose: () => void; draft?: BrewPlan; /** Brew it (the timer) or, with "log", log it without the timer. */ onBrew?: (plan: BrewPlan, mode?: "timer" | "log") => void; initial?: Partial<Recipe>; onSaved?: (id: number) => void; /** Where an unsaved `initial` came from (instead of the AI note), e.g. a CoffeeJSON file. */ sourceNote?: string;
   /** The CoffeeJSON element an opened recipe came from: saved with it, so sharing it sends what came in. */ carried?: unknown; /** Its settings for the Aiden (the assistant's, a brew.link's). */ aidenDraft?: AidenProfile | null; /** The brew.link they came from. */ aidenLink?: string | null } & DraftProps) {
-  const source = draft ?? recipe ?? initial;
+  const source = draft ?? recipe ?? initial ?? copyOf;
   const { gear, bags, filters, limits, reload, toast, settings, recipes: allRecipes } = useData();
   const vocab = useVocab();
   const aidenBrewers = useAidenBrewers();
@@ -347,15 +349,15 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
   const brewers = gear.filter((g) => g.type === "brewer");
   const grinders = gear.filter((g) => g.type === "grinder");
   const [f, setF] = useState(() => ({
-    name: source?.name ?? "",
-    brewerId: (initial ? initial.brewerId ?? null : source?.brewerId ?? brewers.find(inUse)?.id ?? null) as string | null,
+    name: copyOf ? copyName(copyOf.name, allRecipes.filter((r) => r.mine !== false).map((r) => r.name)) : source?.name ?? "",
+    brewerId: (initial ? initial.brewerId ?? null : copyOf ? copyOf.brewerId : source?.brewerId ?? brewers.find(inUse)?.id ?? null) as string | null,
     brewerName: source?.brewerName ?? null,
     method: (source?.method ?? null) as Method | null,
     coffee: source?.coffee || (source?.inventoryId != null ? bags.find((b) => b.id === source.inventoryId)?.name ?? "" : ""),
     doseG: (initial ? initial.doseG ?? null : source?.doseG ?? 20) as number | null,
     waterG: (initial ? initial.waterG ?? null : source?.waterG ?? 320) as number | null,
-    tempC: (initial ? initial.tempC ?? null : source?.tempC ?? 93) as number | null,
-    grinderId: (initial ? initial.grinderId ?? null : source?.grinderId ?? grinders.find(inUse)?.id ?? null) as string | null,
+    tempC: (initial ? initial.tempC ?? null : copyOf ? copyOf.tempC : source?.tempC ?? 93) as number | null,
+    grinderId: (initial ? initial.grinderId ?? null : copyOf ? copyOf.grinderId : source?.grinderId ?? grinders.find(inUse)?.id ?? null) as string | null,
     grinderName: source?.grinderName ?? null,
     grindSetting: source?.grindSetting ?? null as number | null,
     grindSecondary: source?.grindSecondary ?? "",
@@ -425,7 +427,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
   const [prog, setProg] = useState<AidenProfile | null>(() => (resume && "aiden" in resume ? resume.aiden ?? null : null));
   const aidenBase = useMemo(() => {
     if (!isAiden) return null;
-    const saved = recipe ? allRecipes.find((x) => x.id === recipe.id) ?? recipe : null;
+    const saved = recipe ? allRecipes.find((x) => x.id === recipe.id) ?? recipe : copyOf ?? null; // a duplicate starts from its settings, never its brew.link or its place on the Aiden
     const given = aidenDraft ?? (aiEdit && resume?.aiden) ?? null;
     const blank = !source && f.steps.length === 1 && f.steps[0].label === "Pour to 320g";
     const fit = asAidenRecipe({ ...f, method: cold ? "coldbrew" : f.method }, given ? { profile: given } : blank ? { profile: AIDEN_START } : saved?.aidenProfile, settings.aidenWater, (c) => temp.fmt(c));
@@ -464,7 +466,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
   const itsGrinder = grinders.find((g) => g.id === f.grinderId), blade = byBlade(itsGrinder, f);
   const brewVocab = useBrewVocab();
   useReportEdits(onEdit, { f, base: base.current, aiden: prog });
-  useKeepForReload(keep ? "recipe-form" : null, recipe?.id ?? null, { f, base: base.current, aiden: prog, initial: initialForm.current });
+  useKeepForReload(keep ? "recipe-form" : null, recipe?.id ?? null, { f, base: base.current, aiden: prog, initial: initialForm.current, copyId: copyOf?.id });
   // The other basket has its own grind range (and the grind category says which basket it is): the setting moves to the same place there (and back again).
   /** Another brewer: a filter that's known not to go in it gives way to the only one of yours that does, else to none. */
   const pickBrewer = (id: string | null) => {

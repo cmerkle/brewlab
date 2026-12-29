@@ -351,7 +351,7 @@ export function useBagActions(b: Bag, { canRecommend, onEdit, onDuplicate, page 
     ].map((x) => ({ ...x, part: 1 })),
     ...[
       { label: "Edit", onClick: onEdit, testId: page ? "coffee-edit" : undefined },
-      { label: "Duplicate", onClick: onDuplicate },
+      { label: "Duplicate", onClick: onDuplicate, testId: "duplicate" },
       ...((!page || (b.status === "unopened" && !(b.remainingG != null && b.remainingG <= 0))) && b.status !== "finished" ? [{ label: "Mark finished", onClick: () => setFinishing(true) }] : []),
       ...(b.status === "open" ? [{ label: "Mark unopened", onClick: markUnopened }] : []),
       ...(b.status !== "finished" && !age.frozen ? [{ label: "Freeze…", onClick: () => setStorage("freeze") }] : []),
@@ -988,11 +988,6 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
       footer={<div className="row"><button onClick={close}>Cancel</button><button className="primary grow" onClick={save}>Save bag</button></div>}>
       <div className="stack form grouped" data-testid="bag-form">
         {(draft || aiEdit) && <AiDraftNote onDiscard={onDiscard} text={aiEdit ? AI_EDIT_NOTE : sourceNote ?? "AI-generated draft. Check the details before saving."} warnings={warnings} changes={aiEdit ? changes : undefined} />}
-        {copyOf && (
-          <p className="note small" data-testid="bag-copy-note">
-            A copy of <strong>{copyOf.name}</strong>{copyOf.roaster ? ` (${copyOf.roaster})` : ""} as a new, unopened bag — opened and finished dates and the rating start empty. Change anything that's different, like the roast date, then save.
-          </p>
-        )}
         {!bag && !copyOf && demo && !carried && (
           <p className="note small" data-testid="demo-no-import">On your own install you can fill this form from a photo of the bag or the roaster's product link. The online demo leaves those out — type the details instead.</p>
         )}

@@ -38,7 +38,7 @@ import { freshnessAge } from "../shared/stash.js";
 import { fold } from "../shared/filters.js";
 import { METHODS, METHOD_LABELS, contactDial, convertSetting, fmtGrind, type Method } from "../shared/grind.js";
 import { ROASTER_NOTE_INTENSITY } from "../shared/roaster-notes.js";
-import { PERIODS, periodRange, inRange, gearSpendEvents, spentIn, kpis, rankBy, bestRated, brewBag, brewDate, dayKey, gramsOf, brewsMade, cupsDrank, byValue, usesInRange, type InsightUse, type Period } from "../shared/insights.js";
+import { PERIODS, periodRange, inRange, gearSpendEvents, filterSpendEvents, spentIn, kpis, rankBy, bestRated, brewBag, brewDate, dayKey, gramsOf, brewsMade, cupsDrank, byValue, usesInRange, type InsightUse, type Period } from "../shared/insights.js";
 import { caffeineShareMg } from "../shared/caffeine.js";
 import { decafWords } from "../shared/decaffeination.js";
 import { timelineDiffs, timelineLines } from "../shared/timeline.js";
@@ -370,20 +370,20 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
     },
     {
       name: "brew_stats",
-      description: "Insights over a period: brews made, coffee drunk (the person’s share), Use coffee taps, average rating for cups drunk, average ratio for brews made, bags finished and what was spent on bags (spent) and on gear and coffee filters (gearSpent: by the day acquired; gear without a price or date is left out). Coffee groups give counts of brews made, grams drunk or taken with Use coffee, and ratings of cups drunk. Gear, recipe and filter groups use brews made and their full doses. Best-rated groups use cups drunk.",
+      description: "Insights over a period: brews made, coffee drunk (the person’s share), Use coffee taps, average rating for cups drunk, average ratio for brews made, bags finished and what was spent on bags (spent) and on gear (gearSpent) and coffee filters, every pack (filtersSpent), by the day acquired ( gear without a price or date is left out). Coffee groups give counts of brews made, grams drunk or taken with Use coffee, and ratings of cups drunk. Gear, recipe and filter groups use brews made and their full doses. Best-rated groups use cups drunk.",
       input: z.object({ period: z.enum(Object.keys(PERIODS) as [Period, ...Period[]]).default("30d"), from: day.optional().describe("overrides period"), to: day.optional().describe("inclusive; alone: the period ending that day"),
         groupBy: z.enum(["coffee", "roaster", "origin", "processMethod", "roastLevel", "brewer", "grinder", "recipe", "method", "filter"]).default("coffee").describe("filter = coffee filter: a brew with two counts under each, and brews that don't say theirs are left out") }),
       run: (a) => {
         const brews = allBrews(), all = bags(), byId = new Map(all.map((b: any) => [b.id, b]));
         const uses = db.prepare("SELECT inventoryId, grams, usedAt FROM coffee_uses WHERE userId=?").all(uid) as InsightUse[];
-        const gearSpend = gearSpendEvents([...gearRows, ...filters()] as any[]).events;
+        const gearSpend = gearSpendEvents(gearRows as any[]).events, filterSpend = filterSpendEvents(filters()).events;
         const first = [...brews.map((b) => brewDate(b.brewedAt)), ...uses.map((u) => new Date(u.usedAt))]
           .reduce<Date | null>((min, date) => min == null || date < min ? date : min, null);
         // from (+ to, else through today); to alone: the period ending that day; neither: the period ending today.
         const r = a.from ? { from: new Date(`${a.from}T00:00:00`), to: a.to ? nextLocalMidnight(a.to) : periodRange("7d", new Date()).to }
           : periodRange(a.period, a.to ? new Date(`${a.to}T12:00:00`) : new Date(), first);
         // All time starts at the first brew, but gear is often older than that (as in Insights).
-        const gearFrom = !a.from && a.period === "all" ? gearSpend.reduce((min, e) => (e.date < min ? e.date : min), r.from) : r.from;
+        const gearFrom = !a.from && a.period === "all" ? [...gearSpend, ...filterSpend].reduce((min, e) => (e.date < min ? e.date : min), r.from) : r.from;
         const made = brewsMade(brews, uid), drank = cupsDrank(brews, uid);
         const drankSet = new Set(drank);
         const by = a.groupBy;
@@ -407,7 +407,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
         const rated = inRange(drank, r).filter((b) => b.rating != null).map((b) => ({ bag: brewBag(b, byId as any), key: keyOf(b) as string | null, filters: filterNames(b.filters), rating: b.rating as number }));
         const ratedItems: any[] = by === "filter" ? perFilter(rated) : gearGroup || by === "coffee" ? rated.map((x) => ({ ...x, value: x.key })) : byValue(rated, by);
         const day = (d: Date) => localDayOf(d.toISOString());
-        return { label: "brew stats", result: { from: day(r.from), toExclusive: day(r.to), totals: { ...kpis(made, all as any, r, uses, drank), gearSpent: spentIn(gearSpend, { ...r, from: gearFrom }) },
+        return { label: "brew stats", result: { from: day(r.from), toExclusive: day(r.to), totals: { ...kpis(made, all as any, r, uses, drank), gearSpent: spentIn(gearSpend, { ...r, from: gearFrom }), filtersSpent: spentIn(filterSpend, { ...r, from: gearFrom }) },
           groupedBy: by, groups: rankBy(items, (x) => x.value, (x) => x.rating, 15, (x) => x.grams, (x) => x.count, (x) => x.src)
             .rows.map(({ label, count, value, avgRating, rated, other }) => ({ label, count, grams: Math.round(value * 10) / 10, avgRating, rated, other })),
           bestRated: bestRated(ratedItems, (x) => x.value, (x) => x.rating, 2, 5).map((x) => ({ label: x.label, avgRating: x.avgRating, rated: x.rated })) } };
@@ -492,7 +492,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
         const cat = loadFilterCatalog();
         const items = filters().filter((f) => matches(a.query, f.name, f.brand)).slice(0, 60).map((f) => {
           const rated = drank.filter((b) => has(b, f.id)), uses = made.filter((b: any) => has(b, f.id));
-          return { ...filterBrief(f), packSize: f.packSize, ...(f.price != null ? { pricePaid: f.price } : {}), ...(f.acquiredDate ? { acquiredOn: f.acquiredDate } : {}), notes: clip(f.notes, 500), brews: uses.length, ...(uses.length ? { lastUsedOn: localDayOf(uses[0].brewedAt) } : {}),
+          return { ...filterBrief(f), packSize: f.packSize, ...(f.price != null ? { pricePaid: f.price } : {}), ...(f.acquiredDate ? { acquiredOn: f.acquiredDate } : {}), ...(f.packs?.length ? { packsSince: f.packs } : {}), notes: clip(f.notes, 500), brews: uses.length, ...(uses.length ? { lastUsedOn: localDayOf(uses[0].brewedAt) } : {}),
             ratedCups: rated.length, avgRating: rated.length ? Math.round((rated.reduce((t, b) => t + b.rating!, 0) / rated.length) * 10) / 10 : null };
         });
         const clock = (v: number) => `${Math.floor(v / 60)}:${String(Math.round(v % 60)).padStart(2, "0")}`;

@@ -18,7 +18,7 @@ import { useMe } from "../Auth";
 import { METHOD_LABELS, type Method } from "../../shared/grind";
 import {
   PERIODS, periodRange, previousRange, inRange, autoUnit, timeline, rankBy, bestRated, weekHours, WEEKDAYS, HOURS,
-  ratingCounts, ratioCounts, gramsOf, brewsMade, cupsDrank, eventTimeline, RATIO_BINS, cumulative, gramsEvents, spendEvents, gearSpendEvents, gearCost, streak, kpis, costPerCup, costTimeline, COFFEE_FIELDS, brewBag, brewDate, byValue, coffeeValues,
+  ratingCounts, ratioCounts, gramsOf, brewsMade, cupsDrank, eventTimeline, RATIO_BINS, cumulative, gramsEvents, spendEvents, gearSpendEvents, filterSpendEvents, gearCost, streak, kpis, costPerCup, costTimeline, COFFEE_FIELDS, brewBag, brewDate, byValue, coffeeValues,
   pct, usesInRange, dailyCaffeine, householdCaffeine, dayKey, calendarDateForZone, type InsightUse, type Period, type Unit, type InsightBag, type CoffeeField, type Ranked, type CoffeeUse, type InsightEvent,
 } from "../../shared/insights";
 import { StashTable } from "./StashTable";
@@ -228,20 +228,23 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
   const used = useMemo(() => gramsEvents(d.drankInP, d.taps), [d]);
   const spend = useMemo(() => spendEvents(bags), [bags]);
   // Spending on coffee, gear or both: offered once some gear has a price (one without a date says so).
-  const owned = useMemo((): Owned[] => [...gear, ...filters.map((f) => ({ id: filterEditArg(f.id), type: "filter" as const, name: f.name, kind: null, price: f.price ?? null, acquiredDate: f.acquiredDate ?? null, retiredDate: null }))], [gear, filters]);
-  const gearSpend = useMemo(() => gearSpendEvents(owned), [owned]);
-  const [spendPick, setSpendOf] = usePref<"coffee" | "gear" | "both">("insights.spend", "coffee");
-  const gearPriced = owned.some((g) => g.price != null);
-  const spendOf = gearPriced ? spendPick : "coffee";
-  const spent = useMemo((): InsightEvent<Bought>[] => [
-    ...(spendOf === "gear" ? [] : spend.events.map((e) => ({ ...e, item: { bag: e.item } }))),
-    ...(spendOf === "coffee" ? [] : gearSpend.events.map((e) => ({ ...e, item: { gear: e.item } }))),
-  ], [spend, gearSpend, spendOf]);
+  const gearSpend = useMemo(() => gearSpendEvents(gear), [gear]);
+  const filterSpend = useMemo(() => filterSpendEvents(filters), [filters]);
+  const [spendPick, setSpendOf] = usePref<"coffee" | "filters" | "gear" | "both">("insights.spend", "coffee"); // "both" = everything
+  const gearPriced = gear.some((g) => g.price != null), filtersPriced = filters.some((f) => f.price != null || f.packs?.length);
+  const spendOf = spendPick === "filters" ? (filtersPriced ? "filters" : "coffee") : spendPick === "gear" ? (gearPriced ? "gear" : "coffee") : gearPriced || filtersPriced ? spendPick : "coffee";
+  const has = (x: "coffee" | "filters" | "gear") => spendOf === x || (spendOf === "both" && (x === "coffee" || (x === "gear" ? gearPriced : filtersPriced)));
+  const spent: InsightEvent<Bought>[] = useMemo(() => [
+    ...(has("coffee") ? spend.events.map((e) => ({ ...e, item: { bag: e.item } })) : []),
+    ...(has("filters") ? filterSpend.events.map((e) => ({ ...e, item: { gear: { id: filterEditArg(e.item.id), type: "filter" as const, name: e.item.name, kind: null, price: e.value, acquiredDate: dayKey(e.date), retiredDate: null } } })) : []),
+    ...(has("gear") ? gearSpend.events.map((e) => ({ ...e, item: { gear: e.item } })) : []),
+  ], [spend, gearSpend, filterSpend, spendOf, gearPriced, filtersPriced]);
   // All time starts at the first brew, but gear is often older than that.
   const spendRange = useMemo(() => p !== "all" || spendOf === "coffee" ? d.range : { ...d.range, from: spent.reduce((a, e) => (e.date < a ? e.date : a), d.range.from) }, [p, spendOf, spent, d]);
-  const spendSkipped = [spendOf !== "gear" && spend.skipped ? `${spend.skipped} bag${spend.skipped === 1 ? "" : "s"}` : null, spendOf !== "coffee" && gearSpend.skipped ? `${gearSpend.skipped} of your gear` : null].filter(Boolean).join(" and ");
+  const andWords = (l: (string | null)[]) => { const w = l.filter(Boolean) as string[]; return w.length > 1 ? `${w.slice(0, -1).join(", ")} and ${w.at(-1)}` : w[0] ?? ""; };
+  const spendSkipped = andWords([has("coffee") && spend.skipped ? `${spend.skipped} bag${spend.skipped === 1 ? "" : "s"}` : null, has("filters") && filterSpend.skipped ? `${filterSpend.skipped} filter${filterSpend.skipped === 1 ? "" : "s"}` : null, has("gear") && gearSpend.skipped ? `${gearSpend.skipped} of your gear` : null]);
   const accessories = brewVocab?.accessories;
-  const cost = useMemo(() => gearCost(owned, (g) => g.type === "filter" ? "Filters" : g.type === "grinder" ? "Grinders" : g.type === "brewer" ? "Brewers" : accessoryGroups([g], accessories ?? [])[0].title), [owned, accessories]);
+  const cost = useMemo(() => gearCost(gear, (g) => g.type === "grinder" ? "Grinders" : g.type === "brewer" ? "Brewers" : accessoryGroups([g], accessories ?? [])[0].title), [gear, accessories]);
   const usedTl = useMemo(() => eventTimeline(used, d.range, unit), [used, d, unit]);
   const caffeineRange = useMemo(() => {
     const today = brewDate(caffeineDay);
@@ -355,7 +358,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
 
   // Nothing brewed or used yet: one place to start instead of a page of empty cards. The Coffee tab still has your bags.
   if (!others.length && loaded && usesFor?.who === who && !brews.length && !uses.length && !(tab === "coffee" && bags.length)
-    && !(tab === "overview" && gearPriced) && !(tab === "setup" && cost.total > 0)) return (
+    && !(tab === "overview" && (gearPriced || filtersPriced)) && !(tab === "setup" && cost.total > 0)) return (
     <div className="stack insights" data-testid="insights">
       <section className="card stack" data-testid="insights-empty">
         <h2>Nothing to show yet</h2>
@@ -431,12 +434,12 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
           {d.taps.length > 0 && <p className="muted small insight-foot" data-testid="cum-grams-uses">Includes {grams(wholeGrams(d.taps.reduce((sum, u) => sum + u.grams, 0)))} taken with Use coffee.</p>}
         </EventChart>
 
-        <EventChart testId="chart-cum-spend" title={spendOf === "gear" ? "Spent on gear" : spendOf === "both" ? "Spent on coffee and gear" : sharedStash ? "Household spend on bags" : "Spent on bags"} events={spent}
-          pick={gearPriced && <select className="pill-select" aria-label="Spending on" data-testid="spend-of" value={spendOf} onChange={(e) => setSpendOf(e.target.value as typeof spendOf)}>
-            <option value="coffee">Coffee</option><option value="gear">Gear</option><option value="both">Both</option></select>}
+        <EventChart testId="chart-cum-spend" title={spendOf !== "coffee" ? `Spent on ${andWords([has("coffee") ? "coffee" : null, has("filters") ? "filters" : null, has("gear") ? "gear" : null])}` : sharedStash ? "Household spend on bags" : "Spent on bags"} events={spent}
+          pick={(gearPriced || filtersPriced) && <select className="pill-select" aria-label="Spending on" data-testid="spend-of" value={spendOf} onChange={(e) => setSpendOf(e.target.value as typeof spendOf)}>
+            <option value="coffee">Coffee</option>{filtersPriced && <option value="filters">Filters</option>}{gearPriced && <option value="gear">Gear</option>}<option value="both">All</option></select>}
           range={spendRange} unit={unit} format={money} tickFormat={tick} sub={me.signin && spendOf === "coffee" ? `Purchases in ${stashSubject}` : "By purchase date"}
           onDay={(title, value, items) => openDrill(title, value, { bags: items.flatMap((x) => x.bag ? [x.bag] : []), gear: items.flatMap((x) => x.gear ? [x.gear] : []) })}>
-          {spendOf !== "coffee" && !gearSpend.events.length ? <p className="muted small insight-foot" data-testid="spend-undated">Add a date acquired to your gear to see it here.</p>
+          {(spendOf === "gear" || spendOf === "filters") && !spent.length ? <p className="muted small insight-foot" data-testid="spend-undated">Add a date acquired to your {spendOf} to see {spendOf === "gear" ? "it" : "them"} here.</p>
             : spendSkipped && <p className="muted small insight-foot">Not included: {spendSkipped} without a price or date.</p>}
         </EventChart>
 

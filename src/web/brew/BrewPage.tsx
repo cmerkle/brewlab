@@ -59,7 +59,7 @@ function BrewView({ b }: { b: Brew }) {
 
   const ask = () => askAssistant({ kind: "brew", id: b.id, label: b.brewedBy ? `the brew ${b.brewedBy} made you on ${fmtDate(b.brewedAt)}` : `your brew of ${fmtDate(b.brewedAt)}` });
   const menu = [
-    ...(own ? [{ label: "Edit brew…", onClick: () => dialogs.edit(b), testId: "edit-brew" }] : []),
+    ...(own ? [{ label: "Edit brew…", onClick: () => dialogs.edit(b), testId: "edit-brew" }, { label: "Duplicate", onClick: () => dialogs.duplicate(b), testId: "duplicate" }] : []),
     own
       ? { label: "Delete…", danger: true, onClick: async () => {
         if (!confirm((b.drinkers?.length ?? 0) > 1 ? `Delete this brew? It's also gone from ${b.drinkers!.slice(1).map((d) => d.name).join(" and ")}'s log.` : "Delete this brew?")) return;

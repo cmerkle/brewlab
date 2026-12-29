@@ -497,7 +497,7 @@ function SharingCard() {
       {onOff("water", "Water", "water recipes")}
       <div className="stack tight">
         <CardHead title="Recipes" level={3} plain info={<>{sh.recipes === "off" ? "Everyone's recipes are their own." : sh.recipes === "all" ? "Everyone sees everyone's recipes." : "Each person chooses which of their recipes to share (Share with household on the recipe)."} Others can brew from or copy a shared recipe; only its owner edits it.</>}>
-          <Seg label="Share recipes" value={sh.recipes} onChange={(recipes) => set({ recipes })} options={[["off", "Private"], ["per-recipe", "Recipe by recipe"], ["all", "All"]]} />
+          <Seg className="wide" label="Share recipes" value={sh.recipes} onChange={(recipes) => set({ recipes })} options={[["off", "Private"], ["per-recipe", "Recipe by recipe"], ["all", "All"]]} />
         </CardHead>
       </div>
       <div className="stack tight">

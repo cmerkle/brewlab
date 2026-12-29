@@ -53,6 +53,8 @@ export interface CoffeeFilter {
   left?: number | null;
   /** What a pack cost, and when it was bought. */
   price?: number | null; acquiredDate?: string | null;
+  /** Packs bought since. */
+  packs?: { date: string; price: number }[];
   /** /uploads/gear-u<uid>-… */
   photo?: string | null;
 }

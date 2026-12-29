@@ -1129,6 +1129,7 @@ div.group > .field.static-row { justify-content: space-between; }
 div.group > .field.list-fields { flex-direction: column; align-items: stretch; gap: 8px; padding-bottom: 10px; }
 .list-fields .label { font-size: var(--fs-body); font-weight: 400; color: var(--text); }
 .list-line { display: flex; gap: 8px; align-items: center; }
+.grouped .list-line > .grow:first-child { padding-left: calc(16px - var(--box-inset)); } /* words start where the label does; boxes start further out */
 .list-line > input { flex: 1; min-width: 0; width: auto; text-align: left; }
 /* A shape, then what it's for under it; the × beside both. */
 .list-line.fit-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
@@ -1195,6 +1196,7 @@ dl.rows > .rows-stack dd { text-align: left; margin-top: 10px; }
 @media (prefers-reduced-motion: reduce) { .stack-row, .stack-art { transition: none !important; } }
 div.group > .field.filter-more { padding-block: var(--box-inset); }
 div.group > .list-fields:has(> .small-btn:last-child) { padding-bottom: 12px; }
+div.group > .list-fields:has(> .list-line:last-child > span) { padding-bottom: 1px; } /* its last line is as tall as its × */
 div.group > .field.list-fields { padding-top: var(--box-inset); }
 div.group > .field.list-fields > :is(label, .label, .label-info, .label-row) { flex: none; min-height: 0; max-width: none; margin-bottom: -2px; line-height: 1.35; }
 div.group > .field:has(> textarea:not(.one-line)), div.group > .tag-field { flex-direction: column; align-items: stretch; padding-bottom: var(--box-inset); }

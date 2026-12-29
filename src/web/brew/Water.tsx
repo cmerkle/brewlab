@@ -1,3 +1,4 @@
+import { copyName } from "../../shared/copy";
 import { httpUrl } from "../../shared/url";
 // More → Water: water recipes (a base water, a volume and additives), from the library or your own.
 // Recipes name a default water and brews record theirs, so the Brew Log can compare waters.
@@ -56,6 +57,7 @@ export function WaterSelect({ id, value, onChange, keptName, label = "Water reci
 export function Water() {
   const { water, loaded } = useData();
   const [editing, setEditing] = useState<WaterRecipe | "new" | null>(null);
+  const [copying, setCopying] = useState<WaterRecipe | null>(null);
   const [adding, setAdding] = useState(false);
   useAction("add-water", () => setAdding(true));
   useAction("add-own-water", () => setEditing("new"));
@@ -78,7 +80,7 @@ export function Water() {
           <header>
             <h3>{w.name}</h3>
             {w.concentrate ? <span className="tag">concentrate</span> : w.catalogId && <span className="tag">library</span>}
-            <Menu label={`More actions for ${w.name}`} items={[{ label: "Export Brewlab JSON…", onClick: () => exportItem("waters", w.id), testId: "export-json" }]} />
+            <Menu label={`More actions for ${w.name}`} items={[{ label: "Duplicate", onClick: () => setCopying(w), testId: "duplicate" }, { label: "Export Brewlab JSON…", onClick: () => exportItem("waters", w.id), testId: "export-json" }]} />
           </header>
           <dl className="rows">
             <div><dt>Base</dt><dd>{fmtVolume(w.volume, w.volumeUnit)} {w.baseName ?? "water"}</dd></div>
@@ -100,6 +102,7 @@ export function Water() {
       ))}
       </div>
       {adding && <AddWater onClose={() => setAdding(false)} onCustom={() => { setAdding(false); setEditing("new"); }} />}
+      {copying && <WaterEditor water={null} copyOf={copying} onClose={() => setCopying(null)} />}
       {editing && <WaterEditor water={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
     </div>
   );
@@ -147,30 +150,31 @@ let nextKey = 1;
 
 /** A water recipe the assistant drafted (new, or the changes for an existing one). */
 export type AssistantWaterDraft = { name: string | null; baseId: string | null; volume: number | null; volumeUnit: VolumeUnit | null; additives: { additiveId: string | null; concentrateId?: number | null; name: string; amount: number; unit: AmountUnit }[]; notes: string | null };
-export function WaterEditor({ water, onClose, draft, onSaved, resume, onEdit, warnings, aiEdit, changes, onDiscard }: { water: WaterRecipe | null; onClose: () => void; draft?: AssistantWaterDraft; onSaved?: () => void } & DraftProps) {
+export function WaterEditor({ water, copyOf, onClose, draft, onSaved, resume, onEdit, warnings, aiEdit, changes, onDiscard }: { water: WaterRecipe | null; /** A new one starting from this one. */ copyOf?: WaterRecipe; onClose: () => void; draft?: AssistantWaterDraft; onSaved?: () => void } & DraftProps) {
   const { reload, toast, act, water: waters } = useData();
   const cat = useWaterCatalog();
+  const src = water ?? copyOf;
   const [f, setF] = useState(() => ({
-    name: water?.name ?? draft?.name ?? "",
-    baseId: water?.baseId ?? draft?.baseId ?? null,
-    baseName: water?.baseName ?? "",
-    baseGh: water?.baseGh ?? null as number | null,
-    baseKh: water?.baseKh ?? null as number | null,
-    volume: water?.volume ?? draft?.volume ?? (1 as number | null),
-    volumeUnit: water?.volumeUnit ?? draft?.volumeUnit ?? ("L" as VolumeUnit),
-    notes: water?.notes ?? draft?.notes ?? "",
-    source: water?.source ?? "",
-    concentrate: water?.concentrate ?? false,
+    name: copyOf ? copyName(copyOf.name, waters.map((w) => w.name)) : src?.name ?? draft?.name ?? "",
+    baseId: src?.baseId ?? draft?.baseId ?? null,
+    baseName: src?.baseName ?? "",
+    baseGh: src?.baseGh ?? null as number | null,
+    baseKh: src?.baseKh ?? null as number | null,
+    volume: src?.volume ?? draft?.volume ?? (1 as number | null),
+    volumeUnit: src?.volumeUnit ?? draft?.volumeUnit ?? ("L" as VolumeUnit),
+    notes: src?.notes ?? draft?.notes ?? "",
+    source: src?.source ?? "",
+    concentrate: src?.concentrate ?? false,
     ...((resume?.f ?? {}) as {}),
   }));
-  const [lines, setLines] = useState<Line[]>(() => ((resume?.lines as WaterLine[] | undefined) ?? water?.additives ?? draft?.additives.map((l) => ({ ...l, concentrateId: l.concentrateId ?? null })) ?? []).map((l) => ({ ...l, key: nextKey++ })));
+  const [lines, setLines] = useState<Line[]>(() => ((resume?.lines as WaterLine[] | undefined) ?? src?.additives ?? draft?.additives.map((l) => ({ ...l, concentrateId: l.concentrateId ?? null })) ?? []).map((l) => ({ ...l, key: nextKey++ })));
   useReportEdits(onEdit, { f, lines: lines.map(({ key: _k, ...l }) => l) });
   const close = useDiscardGuard({ f, lines: lines.map(({ key: _k, ...l }) => l) }, onClose, onEdit != null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
   // A new water starts from the library's first base (distilled) once the library has loaded.
-  const baseTouched = useRef(Boolean(water || draft?.baseId || resume?.f?.baseId));
+  const baseTouched = useRef(Boolean(src || draft?.baseId || resume?.f?.baseId));
   useEffect(() => {
     if (!baseTouched.current && cat?.bases[0]) setF((x) => ({ ...x, baseId: cat.bases[0].id }));
   }, [cat]);

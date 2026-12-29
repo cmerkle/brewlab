@@ -84,7 +84,7 @@ export function DrillSheet({ d, onClose, onOpen }: { d: Drill; onClose: () => vo
     <FullScreen title={d.title} onClose={onClose}>
       <div className="stack" data-testid={d.testId ?? "taste-drill"}>
         {d.sub && <p className="muted small">{d.sub}</p>}
-        <p className={d.caffeine ? "row muted small" : "muted small"}>{[d.period, bought ? [d.bags?.length ? plural(d.bags.length, "bag") : null, d.gear?.length ? plural(d.gear.length, "piece") + " of gear" : null].filter(Boolean).join(" and ") : plural(list.length, d.noun ?? "cup"),
+        <p className={d.caffeine ? "row muted small" : "muted small"}>{[d.period, bought ? [d.bags?.length ? plural(d.bags.length, "bag") : null, ...["gear", "filter"].map((t) => { const n = d.gear?.filter((g) => (g.type === "filter") === (t === "filter")).length; return n ? (t === "gear" ? `${plural(n, "piece")} of gear` : plural(n, "filter pack")) : null; })].filter(Boolean).join(" and ") : plural(list.length, d.noun ?? "cup"),
           !d.period && !bought ? plural(T.coffeesIn(list), "coffee") : null].filter(Boolean).join(" · ")}{d.caffeine && <CaffeineInfo />}</p>
         {d.scales?.length ? (
           <p className="small" data-testid="drill-scale-avg">
@@ -110,7 +110,7 @@ export function DrillSheet({ d, onClose, onOpen }: { d: Drill; onClose: () => vo
           </li>)}
         </ul>}
         {d.gear && d.gear.length > 0 && <ul className="taste-cups">
-          {d.gear.map((g) => <li key={g.id}>
+          {d.gear.map((g, i) => <li key={`${g.id}-${i}`}>
             <a className="taste-cup" {...link(`#/brew/gear/${g.type === "filter" ? g.id : gearEditArg(g.id)}`)}>
               <span>{g.name}<span className="muted small">{[g.kind, g.acquiredDate && fmtDate(g.acquiredDate)].filter(Boolean).join(" · ")}</span></span>
               <span className="taste-cup-rating muted small">{g.price != null ? money.fmt(g.price) : ""}</span>

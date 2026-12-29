@@ -58,7 +58,7 @@ There is no temperature to set for it; if you measure one, type it in the log.
 **Another brewer:** change the recipe's brewer and it's an ordinary recipe again. What's on your Aiden stays there, and its brew.link keeps working.
 Change it back and Brewlab updates the same one.
 
-**Copy recipe** (in the recipe's ⋯ menu) copies the settings with it; the copy gets its own brew.link when you send it.
+**Duplicate** (in the recipe's ⋯ menu) copies the settings with it; the copy gets its own brew.link when you send it.
 
 **Copy settings as text** (in *Send to Aiden*) copies every setting, for typing into Fellow's app by hand. It works without a Fellow account.
 

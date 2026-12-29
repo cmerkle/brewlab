@@ -1,4 +1,5 @@
 // Gear → Accessories: kettles, scales, puck prep tools and whatever else you own. A record only: brews and recipes don't use them.
+import { copyName } from "../../shared/copy";
 import { useState } from "react";
 import { api, type Gear } from "../api";
 import { AutoTextarea, asSuggestions, ChoiceField, ErrorBox, Field, focusField, FullScreen, ListTextInput, Menu, useData, useDiscardGuard, useUsedValues } from "../ui";
@@ -14,7 +15,7 @@ import { OwnedFields, ownedBody, ownedForm, useOwnedRows, UsedThenRetired } from
 
 const useKinds = (): AccessoryKind[] => useBrewVocab()?.accessories ?? [];
 
-export function AccessoriesTab({ onEdit, onAdd }: { onEdit: (g: Gear) => void; onAdd: () => void }) {
+export function AccessoriesTab({ onEdit, onDuplicate, onAdd }: { onEdit: (g: Gear) => void; onDuplicate: (g: Gear) => void; onAdd: () => void }) {
   const { gear, loaded } = useData();
   const kinds = useKinds();
   const items = gear.filter((g) => g.type === "other"), photos = items.some((g) => g.photo);
@@ -27,14 +28,14 @@ export function AccessoriesTab({ onEdit, onAdd }: { onEdit: (g: Gear) => void; o
       <UsedThenRetired items={items}>{(list) => accessoryGroups(list, kinds).map((g) => (
         <section key={g.title} className="gear-group">
           <h3 className="group-head">{g.title}</h3>
-          <div className="cards gear-cards">{g.items.map((x) => <AccessoryCard key={x.id} gear={x} kinds={kinds} photos={photos} onEdit={() => onEdit(x)} />)}</div>
+          <div className="cards gear-cards">{g.items.map((x) => <AccessoryCard key={x.id} gear={x} kinds={kinds} photos={photos} onEdit={() => onEdit(x)} onDuplicate={() => onDuplicate(x)} />)}</div>
         </section>
       ))}</UsedThenRetired>
     </section>
   );
 }
 
-function AccessoryCard({ gear: g, kinds, photos, onEdit }: { gear: Gear; kinds: AccessoryKind[]; photos: boolean; onEdit: () => void }) {
+function AccessoryCard({ gear: g, kinds, photos, onEdit, onDuplicate }: { gear: Gear; kinds: AccessoryKind[]; photos: boolean; onEdit: () => void; onDuplicate: () => void }) {
   const owned = useOwnedRows();
   const link = httpUrl(g.url), rows: [string, string][] = [...(g.kind ? [["Type", g.kind] as [string, string]] : []), ...(g.brand ? [["Brand", g.brand] as [string, string]] : []), ...owned(g)];
   return (
@@ -42,7 +43,7 @@ function AccessoryCard({ gear: g, kinds, photos, onEdit }: { gear: Gear; kinds: 
       // The type says more than its heading when several share one (Puck prep).
       summary={[kinds.find((k) => k.label === g.kind)?.group ? g.kind : null, g.brand && !g.name.toLowerCase().includes(g.brand.toLowerCase()) ? g.brand : null].filter(Boolean).join(" · ")}
       always={(open) => <GearCareLines gear={g} dueOnly={!open} />}
-      menu={<Menu label={`More actions for ${g.name}`} items={[{ label: "Export Brewlab JSON…", onClick: () => exportItem("gear", g.id), testId: "export-json" }]} />}>
+      menu={<Menu label={`More actions for ${g.name}`} items={[{ label: "Duplicate", onClick: onDuplicate, testId: "duplicate" }, { label: "Export Brewlab JSON…", onClick: () => exportItem("gear", g.id), testId: "export-json" }]} />}>
       {g.details && <p className="small muted accessory-notes">{g.details}</p>}
       {rows.length > 0 && <dl className="rows">{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>}
       {link && <a className="link small accessory-link" href={link} target="_blank" rel="noreferrer">Product page</a>}
@@ -53,15 +54,16 @@ function AccessoryCard({ gear: g, kinds, photos, onEdit }: { gear: Gear; kinds: 
 /** An accessory suggested by the assistant (the fields of its gear draft that an accessory has). */
 export type AccessoryDraft = { photo?: string | null; name: string | null; kind?: string | null; brand: string | null; details: string | null; url?: string | null; acquiredDate?: string | null; price?: number | null; retiredDate?: string | null };
 
-export function AccessoryEditor({ item, onClose, onCreated, onConvert, draft, onSaved, resume, onEdit, warnings, aiEdit, changes, onDiscard }: {
-  item: Gear | null; onClose: () => void; onCreated?: (g: Gear) => void; draft?: AccessoryDraft; onSaved?: () => void;
+export function AccessoryEditor({ item, copyOf, onClose, onCreated, onConvert, draft, onSaved, resume, onEdit, warnings, aiEdit, changes, onDiscard }: {
+  item: Gear | null; /** A new one starting from this one. */ copyOf?: Gear; onClose: () => void; onCreated?: (g: Gear) => void; draft?: AccessoryDraft; onSaved?: () => void;
   /** For an item from before accessories, which can be a grinder or brewer nobody sorted: opens it as gear. */ onConvert?: () => void;
 } & DraftProps) {
   const { gear, care, reload, toast, act } = useData();
   const kinds = useKinds(), used = useUsedValues();
+  const src = item ?? copyOf;
   const [f, setF] = useState({
-    name: item?.name ?? draft?.name ?? "", kind: item?.kind ?? draft?.kind ?? "", brand: item?.brand ?? draft?.brand ?? "", details: item?.details ?? draft?.details ?? "", url: item?.url ?? draft?.url ?? "",
-    photo: item?.photo ?? draft?.photo ?? null as string | null, care: careForm(item?.care), ...ownedForm(item ?? draft),
+    name: copyOf ? copyName(copyOf.name, gear.map((g) => g.name)) : item?.name ?? draft?.name ?? "", kind: src?.kind ?? draft?.kind ?? "", brand: src?.brand ?? draft?.brand ?? "", details: src?.details ?? draft?.details ?? "", url: src?.url ?? draft?.url ?? "",
+    photo: src?.photo ?? draft?.photo ?? null as string | null, care: careForm(src?.care), ...ownedForm(item ?? draft ?? (copyOf && { price: copyOf.price })),
     ...((resume?.f ?? {}) as {}),
   });
   useReportEdits(onEdit, { f });
@@ -79,7 +81,7 @@ export function AccessoryEditor({ item, onClose, onCreated, onConvert, draft, on
     if (own && "error" in own) return setError(own.error);
     setSaving(true);
     try {
-      const body = { type: "other", name: f.name, kind: f.kind, brand: f.brand || null, details: f.details || null, url: f.url.trim() || null, category: item?.category ?? null,
+      const body = { type: "other", name: f.name, kind: f.kind, brand: f.brand || null, details: f.details || null, url: f.url.trim() || null, category: src?.category ?? null,
         ...ownedBody(f, item), ...(own ? { care: own.care } : {}), ...(f.photo !== (item?.photo ?? null) ? { photo: f.photo } : {}) };
       const saved = item ? await api.put<Gear>(`/api/gear/${item.id}`, body) : await api.post<Gear>("/api/gear", body);
       await reload(["gear"]);

@@ -1,3 +1,4 @@
+import { copyName } from "../../shared/copy";
 import { BLADE_GRINDER, isBlade } from "../../shared/blade";
 import { AiDraftNote, AI_EDIT_NOTE, useReportEdits, type DraftProps } from "./AiDraft";
 import { PROFILE_FORMATS } from "../../shared/aiden";
@@ -77,6 +78,7 @@ export function Gear({ arg }: { arg: string }) {
   // Someone else's brew, or a day gone by, may have made something due since the app opened.
   useEffect(() => { if (settings.gearCare.enabled) refreshCare().catch(() => {}); }, [settings.gearCare.enabled, refreshCare]);
   const [editing, setEditing] = useState<GearT | "new" | null>(null);
+  const [copying, setCopying] = useState<GearT | null>(null);
   const [picking, setPicking] = useState(false);
   const kind: GearTab = tab === "brewer" ? "brewer" : "grinder";
   const [blank, setBlank] = useState<GearTab>(kind);
@@ -89,7 +91,7 @@ export function Gear({ arg }: { arg: string }) {
     if (g.type === "brewer") setOffer(await brewerOffer(g, filters));
   };
   // Changing the address while a dialog is open would rewrite the dialog's own history entry (Back then goes wrong), so wait for it to go.
-  const busy = Boolean(picking || editing || offer);
+  const busy = Boolean(picking || editing || copying || offer);
   useEffect(() => {
     if (!land || busy) return;
     let timer = 0;
@@ -117,7 +119,7 @@ export function Gear({ arg }: { arg: string }) {
   return (
     <div className="stack">
       {tab === "filter" && <FiltersTab openId={filterId} onLeft={() => setLand("filter")} />}
-      {tab === "other" && <AccessoriesTab onEdit={setEditing} onAdd={() => setEditing("new")} />}
+      {tab === "other" && <AccessoriesTab onEdit={setEditing} onDuplicate={setCopying} onAdd={() => setEditing("new")} />}
       {TYPES.filter((t) => t.id === tab && t.id !== "filter" && t.id !== "other").map((t) => {
         const items = gear.filter((g) => g.type === t.id);
         return (
@@ -126,7 +128,7 @@ export function Gear({ arg }: { arg: string }) {
             {loaded && items.length === 0 && <div className="card"><h2>No {t.label.toLowerCase()} yet</h2>
               <div className="row wrap"><button className="primary" onClick={() => setPicking(true)}>Add from the library</button></div></div>}
             <UsedThenRetired items={items}>{(list) => <div className="cards gear-cards">
-              {list.map((g) => <GearCard key={g.id} gear={g} photos={items.some((x) => x.photo)} onEdit={() => setEditing(g)} />)}
+              {list.map((g) => <GearCard key={g.id} gear={g} photos={items.some((x) => x.photo)} onEdit={() => setEditing(g)} onDuplicate={() => setCopying(g)} />)}
             </div>}</UsedThenRetired>
           </section>
         );
@@ -135,6 +137,8 @@ export function Gear({ arg }: { arg: string }) {
       {editing && !convert && (editing === "new" ? tab === "other" : editing.type === "other")
         ? <AccessoryEditor item={editing === "new" ? null : editing} onClose={close} onCreated={(g) => void added(g)} onConvert={() => setConvert(true)} />
         : editing && <GearEditor item={editing === "new" ? null : editing} startType={blank} onClose={close} onCreated={(g) => void added(g)} />}
+      {copying && (copying.type === "other" ? <AccessoryEditor item={null} copyOf={copying} onClose={() => setCopying(null)} />
+        : <GearEditor item={null} copyOf={copying} onClose={() => setCopying(null)} />)}
       {offer && <LibraryRecipes brewer={offer} onClose={() => setOffer(null)} onDone={() => { setOffer(null); setPicking(false); }} />}
     </div>
   );
@@ -147,17 +151,21 @@ export type AssistantGearDraft = { photo?: string | null; photoPages?: string[];
  * `template`: a library entry (with `draft`: only its date, price and no longer used) (GET /api/catalog/gear/:id) to start from: its specs, cited ranges and their source are
  * filled in, and Save installs it from the library (linked, so library updates still apply), then saves any changes.
  */
-export function GearEditor({ item, startType = "grinder", template, onClose, draft, onSaved, onCreated, resume, onEdit, warnings, aiEdit, changes, onDiscard }: { item: GearT | null; /** A blank one's type (the tab it was added from). */ startType?: "grinder" | "brewer"; template?: GearT; onClose: () => void; draft?: AssistantGearDraft; onSaved?: () => void; /** A new item, once saved. */ onCreated?: (g: GearT) => void } & DraftProps) {
+export function GearEditor({ item, copyOf, startType = "grinder", template, onClose, draft, onSaved, onCreated, resume, onEdit, warnings, aiEdit, changes, onDiscard }: { item: GearT | null; /** A new one starting from this one. */ copyOf?: GearT; /** A blank one's type (the tab it was added from). */ startType?: "grinder" | "brewer"; template?: GearT; onClose: () => void; draft?: AssistantGearDraft; onSaved?: () => void; /** A new item, once saved. */ onCreated?: (g: GearT) => void } & DraftProps) {
   const rangeHelp = useInfo("grind ranges", item?.library?.hasRanges && !item.library.rangesDiffer && !item.library.unitsDiffer
     ? <p data-testid="library-same">Same as the gear library's entry.</p> : null);
-  const { reload, toast, recipes, act, care } = useData();
+  const { reload, toast, recipes, act, care, gear } = useData();
   const [unitFactor, setUnitFactor] = useState<number | null>(null);
   // Editing pre-fills the saved ranges (copied from the library when the gear was added).
-  const src = item ?? template ?? null;
+  const src = item ?? template ?? copyOf ?? null;
+  // What the saved item already has, so only what differs is sent (a duplicate sends everything it starts with).
+  const has = item ?? template ?? null;
+  // A duplicate of library gear is installed from the library too, so it keeps following it.
+  const libraryId = template?.id ?? (copyOf?.library ? copyOf.catalogId : null);
   const base: GrindRanges | null = src?.grindRanges ?? null;
   const used = useUsedValues();
   const [f, setF] = useState({
-    name: src?.name ?? draft?.name ?? "",
+    name: copyOf ? copyName(copyOf.name, gear.map((g) => g.name)) : src?.name ?? draft?.name ?? "",
     type: (src?.type ?? (draft ? draft.type ?? "other" : startType)) as GearT["type"],
     brand: src?.brand ?? draft?.brand ?? "",
     details: src?.details ?? draft?.details ?? "",
@@ -184,7 +192,7 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
     direction: base?.direction ?? "coarser-up" as "coarser-up" | "finer-up",
     care: careForm(src?.care),
     photo: src?.photo ?? draft?.photo ?? null as string | null,
-    ...ownedForm(item ?? draft),
+    ...ownedForm(item ?? draft ?? (copyOf && { price: copyOf.price })),
     ...((resume?.f ?? {}) as {}),
     // Edits kept by a version before 0.26 have them as one text with commas.
     ...(typeof resume?.f?.variants === "string" ? { variants: resume.f.variants.split(",").map((s: string) => s.trim()).filter(Boolean) as string[] } : {}),
@@ -306,7 +314,7 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
         : null;
     }
     // Its own care intervals: sent only when changed (always left alone while reminders are off, when the fields aren't shown).
-    const ownCare = JSON.stringify(f.care) === JSON.stringify(careForm(src?.care)) ? null : careFromForm(f.care, f, care.tasks);
+    const ownCare = JSON.stringify(f.care) === JSON.stringify(careForm(has?.care)) ? null : careFromForm(f.care, f, care.tasks);
     if (ownCare && "error" in ownCare) return setError(ownCare.error);
     const body = {
       ...(ownCare ? { care: ownCare.care } : {}),
@@ -317,10 +325,10 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
       defaultMethod: f.type === "brewer" ? f.defaultMethod : null, automatic: f.type === "brewer" ? f.automatic : null, profiles: f.type === "brewer" ? f.profiles : null, grindRanges,
       category: f.category || null,
       ...ownedBody(f, item),
-      ...(f.photo !== (src?.photo ?? null) ? { photo: f.photo } : {}),
+      ...(f.photo !== (has?.photo ?? null) ? { photo: f.photo } : {}),
       // Unchanged: left as it is (library gear keeps following the library's id until you set one).
-      ...(f.type === "brewer" && JSON.stringify(f.filterFits) !== JSON.stringify(src?.filterFits ?? []) ? { filterFits: f.filterFits.filter((x: FilterFit) => x.fit) } : {}),
-      ...(f.coffeejsonId.trim() !== (src?.coffeejsonId ?? "") ? { coffeejsonId: f.coffeejsonId.trim().toLowerCase() } : {}),
+      ...(f.type === "brewer" && (copyOf?.library || JSON.stringify(f.filterFits) !== JSON.stringify(has?.filterFits ?? [])) ? { filterFits: f.filterFits.filter((x: FilterFit) => x.fit) } : {}),
+      ...(f.coffeejsonId.trim() !== ((copyOf?.library ? copyOf : has)?.coffeejsonId ?? "") ? { coffeejsonId: f.coffeejsonId.trim().toLowerCase() } : {}),
       ...(dial
         ? { rangeInfo: {
             confidence: info.confidence ?? null,
@@ -333,12 +341,12 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
     try {
       let created: GearT | undefined;
       if (item) await api.put(`/api/gear/${item.id}`, body);
-      else if (template) {
-        const copy = installed.current ??= await api.post<GearT>("/api/gear/from-catalog", { catalogId: template.id });
+      else if (libraryId) {
+        const copy = installed.current ??= await api.post<GearT>("/api/gear/from-catalog", { catalogId: libraryId });
         created = copy;
         // A draft's price and dates aren't the library's, so they're sent even when nothing was edited here.
-        if (draft || JSON.stringify({ f, spans, cannot, notes, ranges, info }) !== opened)
-          await api.put(`/api/gear/${copy.id}`, { ...body, name: f.name === template.name ? copy.name : f.name });
+        if (draft || copyOf || JSON.stringify({ f, spans, cannot, notes, ranges, info }) !== opened)
+          await api.put(`/api/gear/${copy.id}`, { ...body, name: f.name === template?.name ? copy.name : f.name });
       }
       else created = await api.post<GearT>("/api/gear", body);
       await reload(item?.type === "brewer" ? ["gear", "recipes", "brews"] : ["gear", "recipes"]);
