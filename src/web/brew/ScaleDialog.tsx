@@ -19,7 +19,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api, type Brew, type Recipe } from "../api";
 import { SCREEN_CHANGED, Switch, FullScreen, Glyph, NumInput, AutoTextarea, WaterInput, TempInput, useData, Field, Info, Stars, fmtRating, ErrorBox, fmtTime, fmtDate, getPref, setPref, usePref, useTemp, useVocab, TimeInput, ContactAssumedNote } from "../ui";
 import { againstTarget, fmtTarget, scaleTarget, targetWords } from "../../shared/target";
-import { fmtRatio, ratioOf, scaleSteps, scaleStepTimes, timeFactor, RATIO_TOGGLES, fmtG, stepTimes, timerState, nextStepNow, adjustPour, pouredWater, pourWeights, type Pours, type Step, type StepShift, hasUnscaledQuantities, hasTimeText, incompleteWaterTarget } from "../../shared/brew";
+import { fmtRatio, ratioOf, scaleSteps, scaleStepTimes, timeFactor, fmtG, stepTimes, timerState, nextStepNow, adjustPour, pouredWater, pourWeights, type Pours, type Step, type StepShift, hasUnscaledQuantities, hasTimeText, incompleteWaterTarget } from "../../shared/brew";
 import { DrankAmounts, pickKeys } from "./Drank";
 import { GrinderSwitcher, grindFor, grindLabel, useGrinders, methodOf } from "../grindui";
 import { doseGrindMove, roastGrindMove, moveGrind, fmtGrindMove, effectiveRanges, fmtGrind, toGrindNumber, settingForMethod, METHOD_LABELS, rangeFor, dialToValue, activeGrindInCurrentUnits, fromThirds, inThirds } from "../../shared/grind";
@@ -978,7 +978,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
             {aiden && water ? <>
               {aidenMoved && <p className="note" role="status" data-testid="aiden-water-note">Your Aiden can't be set to {fmtG(plan.doseG)} g of coffee with {fmtG(plan.waterG)} g of water, so this brew starts from the closest it can.</p>}
               <AidenAmountFields recipe={{ waterG: aidenWater, doseG: dose, ratio: aidenSet, basket: aidenBasket }} cold={cold} weighed idPrefix="sd" onChange={setAidenAmounts} />
-            </> : <RatioFields held={held} idPrefix="sd" waterLabel={waterLabel}>
+            </> : <RatioFields held={held} idPrefix="sd" method={planMethod} waterLabel={waterLabel}>
               <button type="button" className="link" onClick={() => setCalc(true)}>Ratio calculator</button>
             </RatioFields>}
           {!(aiden && cold) && (!automatic || plan.tempC != null || tempC != null) && <Field label="Water temperature" htmlFor="sd-temp" hint={program && askedTemp != null && !onIt ? "Sent to the Aiden for this brew: see the Fellow Aiden card." : undefined}><TempInput id="sd-temp" value={shownTemp} onChange={(c) => { setTempC(c); setTempSet(true); }} /></Field>}

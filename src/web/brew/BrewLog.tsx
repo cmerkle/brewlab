@@ -24,7 +24,7 @@ import { BREW_DATES, BREW_FACETS, brewMatchesQuery, filterBrews, withBags, type 
 import { NO_FILTERS, type Filters } from "../../shared/filters";
 import { ActiveFilters, BagFilterChip, FilterButton, FilterSheet } from "../filters";
 import { ScaleDialog, planFromBrew, type BrewPlan } from "./ScaleDialog";
-import { fmtRatio, ratioOf, scaleSteps, RATIO_TOGGLES, type Step } from "../../shared/brew";
+import { fmtRatio, ratioOf, scaleSteps, type Step } from "../../shared/brew";
 import { fmtTarget, targetWords } from "../../shared/target";
 import { RatioFields, useHeldRatio } from "./RatioCalculator";
 import { DrankAmounts, DrankField, pickKeys } from "./Drank";
@@ -599,7 +599,7 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
   const filterStart = useFilterStart(pickedRecipe?.filters, f.brewerId, filterMethod, pickedRecipe?.method as Method | undefined);
   const filtersNow = f.filters === undefined ? filterStart.filters : f.filters;
   const drinkShown = logMethod ? Boolean(vocab && asksDrink(logMethod, vocab)) : Boolean(f.drink || f.milkG != null || f.milkType);
-  const waterLabel = gear.find((g) => g.id === f.brewerId)?.defaultMethod === "espresso" ? "yield" : "water";
+  const waterLabel = filterMethod === "espresso" ? "Yield" : "Water";
   // "Steps as brewed": an edit keeps the brew's record (or offers its steps to correct); a new log takes its recipe's steps, scaled
   // to the water, until one is changed. The last pour follows the water (`withWater`).
   type Rec = { tl: Timeline; base: number | null; steps: Step[]; edited: boolean };
@@ -752,7 +752,7 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
         </div>}
         <div className="group">
           {onAiden ? <AidenAmountFields recipe={{ waterG: itsWater, doseG: held.dose, ratio: itsRatio, basket: itsBasket }} cold={aidenIsCold} weighed past idPrefix="bl" onChange={setAidenAmounts} />
-            : <RatioFields held={held} idPrefix="bl" waterLabel={waterLabel === "yield" ? "Yield" : "Water"} />}
+            : <RatioFields held={held} idPrefix="bl" method={filterMethod} waterLabel={waterLabel} />}
         {!ran && <Field label="Water temperature" htmlFor="bl-temp"><TempInput id="bl-temp" value={f.tempC} onChange={(n) => set("tempC", n)} /></Field>}
         <Field label="Total time" htmlFor="bl-time"><TimeInput id="bl-time" value={f.totalTimeSec} onChange={(n) => set("totalTimeSec", n)} min={0} max={limits?.totalTimeSec.max} />{(() => { const t = brew ? brew.targetSec : recipeOf?.targetSec; return t != null && f.totalTimeSec != null ? <span className="muted small hint" data-testid="bl-target">{targetWords(f.totalTimeSec, t, settings.targetMarginPct)}</span> : null; })()}</Field>
         </div>

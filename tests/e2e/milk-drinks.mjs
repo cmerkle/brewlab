@@ -24,6 +24,11 @@ try {
   await p.locator(`[data-testid="recipe-${rec.id}"] [data-testid="recipe-toggle"]`).click();
   await p.locator(`[data-testid="recipe-${rec.id}"]`).getByRole("button", { name: "Edit", exact: true }).click();
   await p.locator("#re-drink").waitFor();
+  const quick = async () => (await p.getByRole("group", { name: "Ratio quick toggles" }).last().getByRole("button").allInnerTexts()).join(" ");
+  check(await quick() === "1:1.5 1:2 1:2.5 1:3", `an espresso recipe has espresso ratios (${await quick()})`);
+  await p.getByRole("button", { name: "1:2.5", exact: true }).click();
+  check(await p.locator("#re-water").inputValue() === "45", "1:2.5 keeps the 18 g and makes 45 g");
+  await p.getByRole("button", { name: "1:2", exact: true }).click();
   check(await p.locator("#re-milk").count() === 0, "no milk fields before a milk drink is picked");
   await p.locator("#re-drink").selectOption("Espresso");
   check(await p.locator("#re-milk").count() === 0, "an espresso has no milk");

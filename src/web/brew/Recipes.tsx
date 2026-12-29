@@ -27,7 +27,7 @@ import { useData, useDemo, useOneOpen, NumInput, WaterInput, Field, FullScreen, 
 import { inUse, offered } from "../../shared/gear";
 import { GrinderSwitcher, grindFor, grindLabel, methodOf, useGrinders } from "../grindui";
 import { ScaleDialog, planFromRecipe, type BrewPlan } from "./ScaleDialog";
-import { fmtG, fmtRatio, ratioOf, RATIO_TOGGLES, scaleSteps, scaleStepTimes, timeFactor, hasTimeText, hasUnscaledQuantities, incompleteWaterTarget, noWaterTargets, validateBrewPlan, type Step } from "../../shared/brew";
+import { fmtG, fmtRatio, ratioOf, scaleSteps, scaleStepTimes, timeFactor, hasTimeText, hasUnscaledQuantities, incompleteWaterTarget, noWaterTargets, validateBrewPlan, type Step } from "../../shared/brew";
 import { RatioFields, useHeldRatio } from "./RatioCalculator";
 import { METHODS, METHOD_LABELS, settingForMethod, type Method } from "../../shared/grind";
 import { WaterSelect } from "./Water";
@@ -641,7 +641,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
         </div>}
         <div className="group">
           {fitted ? <AidenAmountFields recipe={fitted} cold={cold} onChange={setAidenAmounts} idPrefix="re" />
-            : <RatioFields held={held} idPrefix="re" waterLabel={effMethod === "espresso" ? "Yield" : "Water"} note={<>The steps' water targets follow the {effMethod === "espresso" ? "yield" : "water"}.</>} />}
+            : <RatioFields held={held} idPrefix="re" method={effMethod} waterLabel={effMethod === "espresso" ? "Yield" : "Water"} note={<>The steps' water targets follow the {effMethod === "espresso" ? "yield" : "water"}.</>} />}
         {draft && !isAiden && f.doseG !== draft.doseG && f.steps.some((s) => (s.atSec ?? 0) > 0) && <>
           <Field label="Timing per 2× dose (%)" htmlFor="re-timing" info="Adjust step times for the change from the recommended dose. Empty or 0 keeps the original times."><NumInput id="re-timing" value={timePct} onChange={setTimePct} min={0} max={100} decimals={1} /></Field>
           {timingFactor !== 1 && <div className="hint" role="status">Step times will be {Math.round(Math.abs(timingFactor - 1) * 100)}% {timingFactor > 1 ? "longer" : "shorter"} when saved or brewed. {hasTimeText(f.steps) && "Times written in instructions do not change; review them before brewing."}</div>}

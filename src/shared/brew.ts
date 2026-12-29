@@ -56,7 +56,9 @@ export function hasTimeText(steps: Step[]): boolean {
 }
 
 export const G_PER_OZ = 28.349523125;
-export const RATIO_TOGGLES = [13, 14, 15, 16, 16.7, 17, 2] as const;
+/** The ratio card's buttons for filter coffee; where the method isn't known (the calculator) there's also an espresso's 1:2. */
+export const FILTER_RATIOS = [13, 14, 15, 16, 16.7, 17] as const;
+export const CALCULATOR_RATIOS = [...FILTER_RATIOS, 2] as const;
 
 export const gToOz = (g: number) => g / G_PER_OZ;
 export const ozToG = (oz: number) => oz * G_PER_OZ;

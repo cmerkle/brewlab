@@ -35,6 +35,8 @@ export interface BrewVocab {
   limits: { tempMinC: number; tempMaxC: number; maxChanges: number; grindTrialMaxPct?: { espresso: number; other: number }; grindTrialMinPct?: number; espressoGrindFactor?: number; pairedFilterWaterPct?: number };
   /** Scales a cup is placed on, between two words (stored 1–5, 3 = the middle): sour ↔ bitter, weak ↔ strong … */
   sliders: SliderDef[];
+  /** The ratio card's buttons for methods with their own; the rest use FILTER_RATIOS (brew.ts). */
+  quickRatios?: Partial<Record<Method, number[]>>;
   /** Milk drinks (src/shared/drinks.ts). */
   drinkMethods?: Method[];
   /** Types of accessory in Gear. */

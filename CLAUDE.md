@@ -108,7 +108,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   card, `RatioFields`) one of coffee, water and ratio is always **locked** (a lock inside each box, `RatioLockButton`, `ratioEdit`; owner's choices
   2026-12-15): the **ratio** to start with (not remembered); tapping another lock moves it, tapping the lit one does nothing. The locked field is
   read-only and editing one of the other two moves the third. Ratio locked: typing coffee moves the water and the other way round; the quick
-  ratios (1:13–1:17 plus 1:2) still change it, holding whichever of coffee/water was edited last (coffee by default). Coffee or water locked: the
+  ratios (by method, owner's choice 2026-12-29: `quickRatios` in brew-vocab.json, espresso 1:1.5–1:3; the rest 1:13–1:17; no method known, like the calculator: those plus 1:2) still change it, holding whichever of coffee/water was edited last (coffee by default). Coffee or water locked: the
   quick ratios move the unlocked amount.
 - **Target time** (`src/shared/target.ts`; owner's choice 2026-12-16: one number, not a range, with a margin): recipes and brews have
   `targetSec` (when the whole brew should finish; a recipe PUT without it keeps the recipe's). Within `settings.targetMarginPct` % of the target

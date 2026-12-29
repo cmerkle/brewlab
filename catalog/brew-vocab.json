@@ -117,6 +117,8 @@
   "filterPlaceMethods": ["espresso", "rapid", "aeropress"],
   "filterNoMethods": ["turkish"],
   "filterBuiltInMethods": ["espresso", "moka", "immersion", "coldbrew"],
+  "quickRatiosAbout": "The ratio buttons under Coffee, Water and Ratio, as water to coffee (16 = 1:16), by grind category; one left out uses the usual filter ratios. Up to six fit a phone's row.",
+  "quickRatios": { "espresso": [1.5, 2, 2.5, 3] },
   "drinksAbout": "What an espresso or moka brew was made into (asked for the drinkMethods only). A milk drink's milkG is a typical amount in grams, shown as a hint and never filled in for you. Aliases are matched when a drink is saved; anything else is kept as typed.",
   "drinkMethods": ["espresso", "moka"],
   "methodDrinksAbout": "What Insights' Drinks card calls a brew with no drink or milk recorded, by grind category; one left out counts as not recorded. Never saved on the brew.",

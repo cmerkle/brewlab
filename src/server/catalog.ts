@@ -735,6 +735,8 @@ const BrewVocabSchema = z.object({
   filterPlaceMethods: z.array(z.enum(METHODS)).optional(),
   filterNoMethods: z.array(z.enum(METHODS)).optional(),
   filterBuiltInMethods: z.array(z.enum(METHODS)).optional(),
+  quickRatiosAbout: z.string().optional(),
+  quickRatios: z.partialRecord(z.enum(METHODS), z.array(z.number().min(1).max(30)).min(1).max(6)).optional(),
   drinksAbout: z.string().optional(),
   drinkMethods: z.array(z.enum(METHODS)).optional(),
   methodDrinksAbout: z.string().optional(),

@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { FullScreen, NumInput, WaterInput, Field, useData } from "../ui";
-import { ratioOf, ratioEdit, RATIO_TOGGLES, fmtRatio, type LastEdited, type RatioLock, type RatioState } from "../../shared/brew";
+import { useBrewVocab } from "./Advice";
+import type { Method } from "../../shared/grind";
+import { ratioOf, ratioEdit, CALCULATOR_RATIOS, FILTER_RATIOS, type LastEdited, type RatioLock, type RatioState } from "../../shared/brew";
 
 
 /**
@@ -55,8 +57,9 @@ const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
  * The ratio card's three fields and quick toggles, one look everywhere. `idPrefix` names the inputs (`<p>-dose`, `-water`,
  * `-ratio`); `waterLabel` is "Water" or "Yield"; `note` adds to the ratio's info; `children` go after the toggles.
  */
-export function RatioFields({ held, idPrefix, waterLabel = "Water", note, quick = RATIO_TOGGLES, children }: { held: HeldRatio; idPrefix: string; waterLabel?: string; note?: React.ReactNode; /** The quick ratios, when the brewer only takes some. */ quick?: readonly number[]; children?: React.ReactNode }) {
-  const { limits } = useData();
+export function RatioFields({ held, idPrefix, waterLabel = "Water", note, method, children }: { held: HeldRatio; idPrefix: string; waterLabel?: string; note?: React.ReactNode; /** Picks the quick ratios (an espresso has its own); none in the calculator, or for a brew with no brewer. */ method?: Method | null; children?: React.ReactNode }) {
+  const { limits } = useData(), own = useBrewVocab()?.quickRatios;
+  const quick: readonly number[] = method == null ? CALCULATOR_RATIOS : own?.[method] ?? FILTER_RATIOS;
   const w = waterLabel.toLowerCase();
   const info = (
     <>One of coffee, {w} and the ratio is always locked (the ratio to start with): tap another lock to keep that one fixed instead. Changing one of
