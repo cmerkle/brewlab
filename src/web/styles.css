@@ -161,8 +161,7 @@ input.num[readonly] { background: transparent; box-shadow: inset 0 0 0 1px var(-
 /* ---------- top bar & tabs ---------- */
 .top {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  padding: 10px 16px; background: var(--bar); color: var(--text); border-bottom: .5px solid var(--line);
-  -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px);
+  padding: 10px 16px; color: var(--text); border-bottom: .5px solid var(--line);
   position: sticky; top: 0; z-index: 5;
   /* Installed on iPhone the page runs under the status bar / notch (black-translucent). */
   padding-top: max(10px, env(safe-area-inset-top));
@@ -186,10 +185,13 @@ input.num[readonly] { background: transparent; box-shadow: inset 0 0 0 1px var(-
 .pagebar { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; }
 .pagebar h1 { font-size: var(--fs-page-title); font-weight: 700; letter-spacing: -.02em; line-height: 1.1; transition: font-size .2s ease; }
 .head-actions { display: flex; gap: 2px; align-items: center; }
+/* The bar's glass is a layer behind its content: on the bar itself it would stop a menu inside it from blurring the page. */
+.top::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: var(--bar); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px); }
+html.tabbar .top:not(.scrolled)::before { display: none; }
 .desk-pagebar { max-width: 1100px; margin: 0 auto; padding: 18px 16px 0; }
 html.tabbar .top { background: var(--bg); border-bottom: .5px solid transparent; padding-bottom: 6px; padding-top: max(12px, env(safe-area-inset-top)); transition: background-color .2s ease, border-color .2s ease; }
 /* Scrolled: the large title shrinks into a translucent bar (App.tsx sets .scrolled from <main>'s scroll). */
-html.tabbar .top.scrolled { background: var(--bar); border-bottom-color: var(--line); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px); }
+html.tabbar .top.scrolled { background: none; transition: none; border-bottom-color: var(--line); }
 html.tabbar .top.scrolled .pagebar h1 { font-size: var(--fs-section); font-weight: 600; letter-spacing: -.01em; }
 /* Toolbar buttons are plain tinted glyphs, as on iOS (the tap target stays 44 px). */
 .icon-action {
@@ -213,7 +215,6 @@ button.icon-action.primary { background: none; border-color: transparent; color:
   button.icon-action:hover, .assistant-button:hover, button.info-btn:hover, .sort-row .sort-dir:hover { background: var(--fill); }
   button.link:not(:disabled):hover, a.link:hover { text-decoration: underline; }
   .row-main:hover .row-title { text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 3px; }
-  .menu-pop button:hover { background: var(--fill); }
 }
 .nav .ico { display: inline-grid; place-items: center; }
 .nav svg { width: 18px; height: 18px; }
@@ -605,15 +606,21 @@ div.group > .field > .grind-input > input { width: auto; max-width: none; }
 .icon-btn { padding: 6px 12px; min-height: 40px; line-height: 1; display: inline-grid; place-items: center; }
 .menu { position: relative; }
 .menu .icon-btn { border: 0; background: none; }
-/* ⋯ menus look like iOS context menus: an opaque panel, lighter than the cards, regular-weight rows split by hairlines. */
-.menu-pop { position: absolute; right: 0; top: 100%; z-index: 30; min-width: 240px; max-width: calc(100vw - 32px); background: var(--pop); /* opaque: a blur nested in the title bar's own let the page show through */ border: 1px solid var(--pop-line); border-radius: var(--radius); box-shadow: 0 12px 40px rgba(0,0,0,.28); display: flex; flex-direction: column; padding: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
-.menu-pop.up { top: auto; bottom: 100%; }
+/* ⋯ and + menus look like iOS's own (owner, 2026-12-29): a rounded glass panel, roomy rows, a line only between groups. */
+.menu-pop { position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; min-width: 240px; max-width: calc(100vw - 32px); background: color-mix(in srgb, var(--pop) 80%, transparent);
+  -webkit-backdrop-filter: saturate(180%) blur(24px); backdrop-filter: saturate(180%) blur(24px); border: .5px solid var(--pop-line); border-radius: var(--card-radius); box-shadow: 0 12px 40px rgba(0,0,0,.28);
+  display: flex; flex-direction: column; padding: 8px; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; transform-origin: top right; }
+@media (prefers-reduced-transparency: reduce) { .menu-pop { background: var(--pop); -webkit-backdrop-filter: none; backdrop-filter: none; } }
+.menu-pop.up { top: auto; bottom: calc(100% + 4px); transform-origin: bottom right; }
+@media (prefers-reduced-motion: no-preference) { .menu-pop { animation: menu-in .16s cubic-bezier(.2, .9, .25, 1); } }
+@keyframes menu-in { from { opacity: 0; scale: .9; } }
 .menu-pop > button { flex-shrink: 0; }
-.menu-pop button { border: 0; border-radius: 0; text-align: left; background: none; color: var(--text); font-weight: 400; font-size: var(--fs-body); padding: 11px 16px; min-height: 44px; }
-.menu-pop button + button { border-top: .5px solid var(--pop-line); }
-.menu-pop button.starts-part { border-top: 6px solid var(--bg); }
+.menu-pop button { border: 0; border-radius: var(--radius); text-align: left; background: none; color: var(--text); font-weight: 400; font-size: var(--fs-body); padding: 11px 14px; min-height: 44px; }
+.menu-pop button.starts-part { position: relative; margin-top: 13px; }
+.menu-pop button.starts-part::before { content: ""; position: absolute; left: 14px; right: 14px; top: -7px; border-top: .5px solid var(--pop-line); pointer-events: none; }
 .menu-pop button.danger { color: color-mix(in srgb, var(--danger) 88%, var(--text)); } /* 4.5:1 on --pop in every theme */
-.menu-pop button:hover, .menu-pop button:focus-visible { background: var(--fill); outline: none; }
+.menu-pop button:focus-visible { background: var(--fill); outline: none; }
+@media (hover: hover) and (pointer: fine) { .menu-pop button:hover { background: var(--fill); } }
 a.button { display: inline-flex; align-items: center; min-height: 40px; padding: 8px 16px; border: 1px solid transparent; border-radius: var(--radius-pill); background: var(--fill); color: var(--tint); text-decoration: none; font-weight: 600; font-size: var(--fs-control); }
 ul.link-list { list-style: none; margin: 0; padding: 0; }
 ul.link-list li a, ul.link-list .link-row { display: flex; justify-content: space-between; width: 100%; padding: 10px 0; border: 0; border-top: .5px solid var(--line); border-radius: 0; background: none; color: var(--text); text-decoration: none; font-weight: 400; font-size: var(--fs-card-title); text-align: left; }
@@ -1277,7 +1284,7 @@ img.avatar { background: var(--line); }
 .avatar-btn:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 .account-menu { display: inline-flex; align-items: center; }
 .account-pop { min-width: 230px; max-width: min(300px, calc(100vw - 32px)); }
-.account-who { display: flex; align-items: center; gap: 10px; padding: 8px 10px 10px; border-bottom: 1px solid var(--line); margin-bottom: 4px; min-width: 0; overflow-wrap: anywhere; }
+.account-who { display: flex; align-items: center; gap: 10px; padding: 6px 14px 12px; border-bottom: .5px solid var(--pop-line); margin-bottom: 6px; min-width: 0; overflow-wrap: anywhere; }
 .picture-row { gap: 14px; }
 /* The title-bar picture matches the other title-bar buttons (size and the plain look; the accent is for "+"). */
 .avatar-btn .avatar { box-sizing: border-box; border: 0; }
@@ -2038,7 +2045,8 @@ div.group[data-testid^="aiden-"] > button.link { min-height: 44px; text-align: l
   html, body, html.tabbar, html.tabbar body { height: auto !important; min-height: 0 !important; overflow: visible !important; background: #fff !important; }
   .shell, html.tabbar .shell { display: block !important; height: auto !important; background: none !important; }
   .shell > main, html.tabbar .shell > main { overflow: visible !important; height: auto !important; min-height: 0 !important; padding-bottom: 0 !important; }
-  .top, html.tabbar .top, .desk-pagebar { position: static !important; background: none !important; border: 0 !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+  .top, html.tabbar .top, .desk-pagebar { position: static !important; background: none !important; border: 0 !important; }
+  .top::before { display: none !important; }
   .show-all, .nav, .tabs, .update-bar, .offline, .head-actions, .back-btn, .brand, .insight-actions, .chart .tip, .filter-btn, .log-more, .brew-next, [data-dialog-exempt] { display: none !important; }
   .card, .insight-card, .taste-panel, .taste-dist, figure, tr { break-inside: avoid; page-break-inside: avoid; }
   .insights-grid { display: block !important; }

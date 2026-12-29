@@ -1231,11 +1231,10 @@ export function Menu({ items, label = "More actions", icon, primary }: { items: 
     if (!open) { setPlace(null); return; }
     const pop = ref.current?.querySelector<HTMLElement>(".menu-pop");
     if (!pop || !btn.current || !ref.current) return;
-    pop.scrollIntoView({ block: "nearest" }); // the page moves up when it can, so the whole menu shows
     const b = btn.current.getBoundingClientRect(), at = ref.current.getBoundingClientRect();
     const box = btn.current.closest("main")?.getBoundingClientRect() ?? { top: 0, bottom: window.innerHeight };
     const top = Math.max(box.top, 0) + 8, bottom = Math.min(box.bottom, window.innerHeight) - 8;
-    const below = bottom - b.bottom, above = b.top - top, need = pop.scrollHeight;
+    const below = bottom - b.bottom - 4, above = b.top - top - 4, need = pop.offsetHeight; // 4: the gap to its button
     if (need <= below) setPlace({ up: false, max: below });
     else if (need <= above) setPlace({ up: true, max: above });
     else {
@@ -1258,7 +1257,9 @@ export function Menu({ items, label = "More actions", icon, primary }: { items: 
     const pop = ref.current?.querySelector<HTMLElement>(".menu-pop");
     if (!open || !pop || !place) return;
     pop.style.transform = "";
+    pop.style.animation = "none"; // measured at its full size, not while it grows
     const r = pop.getBoundingClientRect();
+    pop.style.animation = "";
     const margin = 8, vw = document.documentElement.clientWidth;
     let dx = 0;
     if (r.left < margin) dx = margin - r.left;
