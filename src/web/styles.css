@@ -50,7 +50,7 @@
   /* numbers on the answer-spread shades, stops 1–5 (palette() distInk) */
   --dist-ink-1: #241a13; --dist-ink-2: #241a13; --dist-ink-3: #241a13; --dist-ink-4: #241a13; --dist-ink-5: #ffffff;
   /* What opens over a page (⋯ and + menus, suggestions, pickers): lighter than any card, with an outline (tests/theme.test.mjs). */
-  --menu-glass: blur(12px) saturate(180%); --pop: #ffffff; --pop-line: color-mix(in srgb, var(--text) 18%, var(--surface));
+  --menu-glass: blur(12px) saturate(180%); --menu-tint: color-mix(in srgb, var(--pop) 55%, transparent); --menu-shadow: none; --pop: #ffffff; --pop-line: color-mix(in srgb, var(--text) 18%, var(--surface));
   --control-line: color-mix(in srgb, var(--muted) 80%, var(--surface)); /* the outline of something to tap that isn't picked: 3:1 on cards */
   --chart-track: #efe7de;
   color-scheme: light;
@@ -90,7 +90,7 @@
   --corr-neg: #35a0d9;
   --dist-ink-1: #f3ece5; --dist-ink-2: #f3ece5; --dist-ink-3: #f3ece5; --dist-ink-4: #ffffff; --dist-ink-5: #1d1916;
   --chart-track: #2a241e;
-  --menu-glass: blur(12px) saturate(180%) brightness(.8); /* dimmed: white text stays readable over a photo */ --pop: color-mix(in srgb, var(--text) 11%, var(--surface)); --pop-line: color-mix(in srgb, var(--text) 28%, var(--surface));
+  --menu-glass: blur(12px) saturate(220%) brightness(.68); --menu-tint: color-mix(in srgb, color-mix(in srgb, var(--text) 20%, var(--surface)) 42%, transparent); --menu-shadow: 0 1px 3px rgb(0 0 0 / .5); /* dimmed, with a shadow: white text stays readable over a photo */ --pop: color-mix(in srgb, var(--text) 11%, var(--surface)); --pop-line: color-mix(in srgb, var(--text) 28%, var(--surface));
   color-scheme: dark;
 }
 
@@ -607,7 +607,7 @@ div.group > .field > .grind-input > input { width: auto; max-width: none; }
 .menu { position: relative; }
 .menu .icon-btn { border: 0; background: none; }
 /* ⋯ and + menus look like iOS's own (owner, 2026-12-29): a rounded glass panel, roomy rows, a line only between groups. */
-.menu-pop { position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; min-width: 240px; max-width: calc(100vw - 32px); background: color-mix(in srgb, var(--pop) 60%, transparent);
+.menu-pop { position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; min-width: 240px; max-width: calc(100vw - 32px); background: var(--menu-tint); text-shadow: var(--menu-shadow);
   -webkit-backdrop-filter: var(--menu-glass); backdrop-filter: var(--menu-glass); border: .5px solid var(--pop-line); border-radius: var(--card-radius); box-shadow: 0 12px 40px rgba(0,0,0,.28);
   display: flex; flex-direction: column; padding: 8px; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; transform-origin: top right; }
 @media (prefers-reduced-transparency: reduce) { .menu-pop { background: var(--pop); -webkit-backdrop-filter: none; backdrop-filter: none; } }
