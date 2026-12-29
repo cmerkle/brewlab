@@ -1,3 +1,4 @@
+import { Fragment, type ReactNode } from "react";
 import { basketWords } from "../../shared/basket";
 import { METHOD_LABELS } from "../../shared/grind";
 import { isBlade } from "../../shared/blade";
@@ -55,7 +56,7 @@ export function GearCard({ gear: g, photos, onEdit, onDuplicate }: { gear: Gear;
     grinder && !blade && !ranges ? "No conversion data yet" : null,
     usedWords,
   ].filter((x) => x && !g.name.toLowerCase().includes(x.toLowerCase())).join(" · "); // the name often says the brand already
-  const rows: [string, string][] = [
+  const rows: [string, ReactNode][] = [
     ...(grinder && blade ? [["Grind by", "Size and time (no dial)"] as [string, string]] : []),
     ...(grinder && !blade ? [
       ["Units", g.units || "Numbered settings"] as [string, string],
@@ -65,7 +66,7 @@ export function GearCard({ gear: g, photos, onEdit, onDuplicate }: { gear: Gear;
     ] : []),
     ...(!grinder && g.defaultMethod ? [["Brews as", METHOD_LABELS[g.defaultMethod]] as [string, string]] : []),
     ...(g.variants?.length ? [[grinder ? "Version" : "Variants", g.variants.join(", ")] as [string, string]] : []),
-    ...(g.baskets?.length ? [["Baskets", g.baskets.map((b) => basketWords(b)).join(", ")] as [string, string]] : []),
+    ...(g.baskets?.length ? [["Baskets", <>{g.baskets.map((b, i) => <Fragment key={b.id}>{i > 0 && " "}<span className="nowrap">{basketWords(b)}{i < g.baskets!.length - 1 && ","}</span></Fragment>)}</>] as [string, ReactNode]] : []),
     ...(usedWords ? [["Used by", usedWords] as [string, string]] : []),
     ...owned(g),
   ];

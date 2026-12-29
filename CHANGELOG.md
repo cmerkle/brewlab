@@ -17,8 +17,10 @@
 - **Baskets.** List an espresso machine's baskets in its editor, with how much coffee each is made for. Recipes and brews say which one they use, Brew setup starts with it, and a dose
   that's too big for it is pointed out. Dialing in treats another basket as another setup, and Insights compares them. The Aiden's single-serve and batch baskets are still part of
   its profile.
-- **Puck prep.** Espresso recipes and brews can say how the puck was prepared (spray, shake, WDT, distribute, tamp, or your own steps) and with which of your tools. Brew setup starts with the recipe's
-  steps, or the last ones used on that machine. Dialing in points out when they changed.
+- **Puck prep.** Espresso recipes and brews can list how the puck was prepared: each step (spray, shake, WDT, distribute, tamp, or your own) with the gear you used for it, in the order you drag them
+  into. Brew setup starts with the recipe's steps, or the last ones used on that machine, and the timer shows them before you start the shot. Dialing in points out when they changed.
+- A new espresso recipe starts at 18 g to 36 g with one step, or at your basket's size, and Log a brew starts at 1:2. The timer's words fit a shot too.
+- The assistant's cards for new gear, coffee and recipes say what each one is: type, brand, price or amounts.
 - **Caffeine from drinks you didn't brew.** *Add* on the caffeine chart in Insights records a drink from a café, with how much caffeine it had and when. It counts toward your day's caffeine and
   daily limit, not your brews, coffee used or ratings.
 - Blind shaker is an accessory type, under Puck prep.

@@ -420,6 +420,16 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
    * for a new grinder shows as converted). Long text is named, not quoted; a replaced step or mineral list says so.
    */
   const shapeName = (id: string | null | undefined) => (id ? filterCat?.shapes.find((s) => s.id === id)?.label ?? id : "—");
+  /** What a new item is, in a few words under its name: enough to check a cart's worth without opening each. */
+  const gist = (kind: Kind, d: any): string => {
+    const grams = (v: unknown) => (v == null ? null : `${v} g`), amounts = d.doseG != null && d.waterG != null ? `${d.doseG} → ${d.waterG} g` : grams(d.doseG);
+    const price = d.price != null ? money.fmt(Number(d.price)) : null;
+    const said: Record<Kind, unknown[]> = {
+      gear: [d.type === "other" ? d.kind : d.type, d.brand, price], filters: [d.brand, d.packSize ? `${d.packSize} in a pack` : null, price], bags: [d.roaster, grams(d.amountG), price],
+      recipes: [d.brewerName ?? gear.find((g) => g.id === d.brewerId)?.name, amounts], brews: [amounts, d.rating != null ? `${d.rating}★` : null], waters: [],
+    };
+    return said[kind].filter((x) => x && String(x).toLowerCase() !== NOUN[kind]).join(" · ");
+  };
   const summary = (kind: Kind, d: any, was: any): string[] => {
     if (!was) return [];
     const start = changes(kind, d, was), f = start.f as Record<string, any>;
@@ -677,7 +687,7 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
               return <li key={`${k}${j}`}>
                 <div className="assistant-offer">
                   <div className="assistant-offer-text"><strong>{title}</strong>
-                    {!was && title !== `New ${NOUN[k]}` && <span className="muted small">New {NOUN[k]}{match ? " · from the library" : ""}{k === "recipes" && d.aidenProfile ? <span data-testid="assistant-aiden"> · for the Fellow Aiden</span> : ""}</span>}
+                    {!was && title !== `New ${NOUN[k]}` && <span className="muted small">New {NOUN[k]}{gist(k, d) && ` · ${gist(k, d)}`}{match ? " · from the library" : ""}{k === "recipes" && d.aidenProfile ? <span data-testid="assistant-aiden"> · for the Fellow Aiden</span> : ""}</span>}
                     {lines.length > 0 && <ul className="assistant-changes small" data-testid="assistant-changes">{lines.map((l, n) => <li key={n}>{l}</li>)}</ul>}
                     {(d.photoPages?.length > 0 || d.photo || d.photoId) && !edits.current[editKey(key)] && <DraftPhoto name={title} old={was?.photo ?? null} photo={d.photo ?? (d.photoId && pictures[d.photoId] ? `data:image/jpeg;base64,${pictures[d.photoId]}` : null)} gone={Boolean(d.photoId && !d.photo && !pictures[d.photoId])} page={page} disabled={opening || !!running[`apply:${i}:${j}:${k}`]}
                       onFind={() => findPhotos(pageKey, d.photoPages, true)} onPick={(picked) => setFound((all) => ({ ...all, [pageKey]: { ...all[pageKey], picked } }))}

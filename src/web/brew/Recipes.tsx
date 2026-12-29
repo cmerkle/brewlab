@@ -1,5 +1,5 @@
-import { prepSteps, prepWords, type PuckPrep } from "../../shared/puckprep";
-import { PrepFields, prepPayload } from "./PuckPrep";
+import { prepSteps, type PuckPrep } from "../../shared/puckprep";
+import { PrepFields, PrepLines, prepPayload } from "./PuckPrep";
 import { basketOn, basketWords, usedBasket, type BasketUsed } from "../../shared/basket";
 import { BasketNote, BasketSelect } from "./BasketSelect";
 import { copyName } from "../../shared/copy";
@@ -297,7 +297,7 @@ export function RecipeCard({ r, brews = [], onBrew, onEdit, onDuplicate, onEditG
           {(r.brewerName || method || r.roastLevel || r.coffee || bag || r.waterName || r.filters) && <dl className="rows">
             {r.brewerName && <div><dt>Brewer</dt><dd>{r.brewerName}{!r.brewerId ? " (removed from gear)" : ""}</dd></div>}
             {r.basket && <div data-testid="recipe-basket"><dt>Basket</dt><dd>{basketWords(r.basket)}</dd></div>}
-            {r.puckPrep && <div data-testid="recipe-prep"><dt>Puck prep</dt><dd>{prepWords(r.puckPrep)}</dd></div>}
+            {r.puckPrep && <div data-testid="recipe-prep"><dt>Puck prep</dt><dd><PrepLines prep={r.puckPrep} /></dd></div>}
             {method && <div><dt>Grind category</dt><dd>{METHOD_LABELS[method]}</dd></div>}
             {r.roastLevel && <div><dt>Roast</dt><dd>{r.roastLevel}</dd></div>}
             {(r.coffee || bag) && <div><dt>Coffee</dt><dd>{bag ? `${bag.name} (from Stash)` : r.coffee}</dd></div>}
@@ -428,6 +428,20 @@ export function RecipeEditor({ recipe, copyOf, onClose, draft, onBrew, initial, 
   const setSteps = (steps: Step[]) => { base.current = { steps, water: lastWater.current }; set("steps", steps); };
   const setStep = (i: number, patch: Partial<Step>) => { setError(null); setSteps(f.steps.map((s, j) => (j === i ? { ...s, ...patch } : s))); };
   const effMethod = f.method ?? methodOf({ method: null, brewerId: f.brewerId }, gear);
+  // A new recipe starts like its method (a shot isn't 20 g to 320 g with a pour), and with its basket's size, until its amounts or steps are touched.
+  const starts = useBrewVocab()?.starts, starter = useRef(source || resume ? null : JSON.stringify([f.doseG, f.waterG, f.steps]));
+  useEffect(() => {
+    if (starter.current == null || !starts || gear.find((g) => g.id === f.brewerId)?.profiles) return;
+    if (JSON.stringify([f.doseG, f.waterG, f.steps]) !== starter.current) { starter.current = null; return; }
+    const its = effMethod ? starts[effMethod] : undefined, doseG = its ? f.basket?.grams ?? its.doseG ?? 20 : 20, waterG = its ? Math.round(doseG * its.ratio) : 320;
+    const steps: Step[] = [{ label: its?.step ?? `Pour to ${waterG}g`, targetWaterG: waterG, atSec: 0, detail: "" }];
+    const now = JSON.stringify([doseG, waterG, steps]);
+    if (now === starter.current) return;
+    const clean = initialForm.current === JSON.stringify(f), next = { ...f, doseG, waterG, steps };
+    starter.current = now; base.current = { steps, water: waterG }; lastWater.current = waterG;
+    held.setBoth(doseG, waterG); setF(next);
+    if (clean) initialForm.current = JSON.stringify(next);
+  }, [starts, effMethod, f.basket, f.brewerId]); // eslint-disable-line react-hooks/exhaustive-deps
   // A recipe for an Aiden is its brew profile: the fields below offer only what the Aiden takes, and its steps are its bloom and pulses.
   // One from elsewhere is made one that fits as it opens (or as its brewer becomes the Aiden), and says what that changed.
   const isAiden = takesAidenProfile(f, aidenBrewers), cold = isAiden && aidenCold(effMethod);
@@ -576,7 +590,7 @@ export function RecipeEditor({ recipe, copyOf, onClose, draft, onBrew, initial, 
   const category = (
     <Field label="Grind category" info="Selects the reference range for grinder conversions and adjustments. Choose the range closest to this recipe." htmlFor="re-method">
             <select id="re-method" value={f.method ?? ""} onChange={(e) => set("method", (e.target.value || null) as Method | null)}>
-              <option value="">Brewer default ({METHOD_LABELS[effMethod]})</option>
+              <option value="">{METHOD_LABELS[effMethod]} (default)</option>
               {METHODS.map((m) => <option key={m} value={m}>{METHOD_LABELS[m]}</option>)}
             </select>
           </Field>

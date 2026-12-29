@@ -573,7 +573,6 @@ export function BrewForm({ brew, copyOf, onClose, draft, onSaved, resume, onEdit
     ...drinkValue(src ?? (draft?.drink || draft?.milkG != null || draft?.milkType ? draft : draftRecipe)),
     ...((resume?.f ?? {}) as {}),
   });
-  const held = useHeldRatio(f.doseG, f.waterG, settings.defaultRatio);
   // The brew's own method; a new log goes by its recipe, else its brewer (the drink fields are for espresso and moka).
   const vocab = useBrewVocab();
   // The same order as the server (`drinkValues`): the brew's method, its recipe's, its brewer's usual one. Unknown (no brewer
@@ -583,6 +582,7 @@ export function BrewForm({ brew, copyOf, onClose, draft, onSaved, resume, onEdit
   // Still the duplicated brew's recipe and brewer: its method, steps and target time go with it.
   const likeCopy = copyOf && f.recipeId === copyOf.recipeId && f.brewerId === copyOf.brewerId ? copyOf : null;
   const logMethod = brew?.method ?? likeCopy?.method ?? pickedRecipe?.method ?? (knownBrewer ? methodOf({ method: null, brewerId: f.brewerId }, gear) : null);
+  const held = useHeldRatio(f.doseG, f.waterG, (logMethod && vocab?.starts?.[logMethod as Method]?.ratio) || settings.defaultRatio);
   const [savedBrew, setSavedBrew] = useState<Brew | null>(brew);
   // An Aiden brew is set like the machine (owner's choice 2026-12-27): a basket, an amount on its dial, a ratio, and the profile it ran in place of the pours.
   const onAiden = knownBrewer?.profiles === AIDEN_PROFILES, aidenIsCold = onAiden && logMethod === "coldbrew", aidenHot = onAiden && !aidenIsCold;

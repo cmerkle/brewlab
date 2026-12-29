@@ -1,5 +1,5 @@
-import { prepWords, type PuckPrep } from "../../shared/puckprep";
-import { PrepFields, prepPayload, usePrepStart } from "./PuckPrep";
+import type { PuckPrep } from "../../shared/puckprep";
+import { PrepFields, PrepLines, prepPayload, usePrepStart } from "./PuckPrep";
 import { basketWords, type BasketUsed } from "../../shared/basket";
 import { BasketNote, BasketSelect, useBasketStart } from "./BasketSelect";
 import { GrindInput, HoldButton } from "./GrindInput";
@@ -1075,7 +1075,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
         <div className="timer">
           {timingTooLong && <div className="note" role="alert">Step times exceed the supported limit. Go back and reduce the timing adjustment before starting.</div>}
           {resume && startAt && <div className="hint">Resumed — the timer kept running while the app was closed.</div>}
-          {!startAt && <div className="hint" data-testid="timer-ready"><strong>Start timer</strong> when you start pouring.</div>}
+          {!startAt && <div className="hint" data-testid="timer-ready"><strong>Start timer</strong> when you start {method === "espresso" ? "the shot" : "pouring"}.</div>}
           <div className="timer-clock">
             <div className="clock" data-testid="clock">{fmtTime(elapsed)}</div>
             {target != null && <TargetNow className="timer-target" testId="timer-target" target={target} at={againstTarget(elapsed, target, margin)} started={Boolean(startAt)} />}
@@ -1095,7 +1095,9 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
               <span style={{ width: `${stepProgress * 100}%` }} />
             </div>}
           </div>
-          {next ? (
+          {!startAt && prepPayload(prepNow) ? (
+            <div className="next-step prep-first" data-testid="timer-prep"><span className="muted small">Before the shot</span><PrepLines prep={prepNow} /></div>
+          ) : next ? (
             <div className={`next-step${holding ? " holding" : ""}`} data-testid="next-step">
               {holding ? (
                 <>
@@ -1120,7 +1122,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
               )}
             </div>
           ) : (
-            <div className="next-step done"><div>Tap <strong>Finish</strong> when drained.</div></div>
+            <div className="next-step done"><div>Tap <strong>Finish</strong> when {method === "espresso" ? "you stop the shot" : "drained"}.</div></div>
           )}
           <ul className="plain timer-summary">
             {ground ? <li>{preGroundWords({ preGround: true, grindSize })}</li> : <li>{bladeDo ? "Grind" : `Grind ${grindSaid || "—"}`}{grindSecondary && ` · secondary: ${grindSecondary}`}{choice.grinderName && ` on ${choice.grinderName}`}{bladeDo && ` ${bladeDo}`}</li>}
@@ -1129,7 +1131,6 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
             {bag && <li>{bag.name}</li>}
             {waterRec && <li>{waterRec.name}</li>}
             {basketNow && <li data-testid="timer-basket">{basketWords(basketNow)}</li>}
-            {prepPayload(prepNow) && <li data-testid="timer-prep">{prepWords(prepNow)}</li>}
             {filtersNow && <li data-testid="timer-filter">{filtersWords(filtersNow)}</li>}
             {drinkWords(drinkPayload(drink)) && <li data-testid="timer-drink">{drinkWords(drinkPayload(drink))}</li>}
           </ul>

@@ -1210,11 +1210,21 @@ div.group > .field:has(> textarea:not(.one-line)), div.group > .tag-field { padd
 div.group > :is(.field:has(> textarea:not(.one-line)), .tag-field):not(:last-child) { padding-bottom: 12px; }
 div.group > .field:has(> textarea:not(.one-line)) > :is(label, .label-info, .label-row), div.group > .tag-field > :is(label, .label-info, .label-row) { flex: none; min-height: 0; max-width: none; padding-bottom: 4px; line-height: 1.35; }
 div.group > .tag-field .tag-chips { margin-top: 2px; }
-/* Puck prep: its chips under its name, spaced like a tag field. */
-div.group > .prep-steps { flex-direction: column; align-items: stretch; padding-block: var(--box-inset) 12px; }
-div.group > .prep-steps > .label { flex: none; min-height: 0; max-width: none; padding-bottom: 8px; }
-div.group > .prep-own { padding-block: var(--box-inset); }
-div.group > .prep-steps:last-child { padding-bottom: var(--box-inset); }
+/* Puck prep: a step beside its gear, dragged by the dots. */
+.prep-list { list-style: none; margin: 0 calc(var(--box-inset) - 16px); padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.list-line.prep-line { position: relative; display: grid; grid-template-columns: 26px minmax(0, 1fr) minmax(0, 1.15fr) auto; gap: 6px; }
+.is-dragging .prep-line:not(.is-lifted) { transition: transform .2s cubic-bezier(.2, .9, .25, 1); }
+.prep-line.is-lifted { z-index: 2; }
+.prep-line.is-lifted::before { content: ""; position: absolute; z-index: -1; inset: -4px 0; border-radius: var(--radius); background: var(--surface-2); }
+.prep-line > .prep-grip { flex: none; display: grid; place-items: center; width: 26px; min-height: 44px; padding: 0; border: 0; background: none; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.prep-line > .prep-grip:is(:hover, :active) { background: none; opacity: 1; transform: none; }
+.is-lifted > .prep-grip { cursor: grabbing; }
+.grouped .prep-line > :is(select, input) { width: 100%; min-width: 0; max-width: none; text-align: left; text-align-last: left; text-overflow: ellipsis; }
+@media (prefers-reduced-motion: reduce) { .prep-line { transition: none !important; } }
+.nowrap { white-space: nowrap; }
+.prep-lines > span { display: block; }
+.prep-lines > span + span { margin-top: 2px; }
+.next-step.prep-first { display: grid; justify-items: center; gap: 4px; text-align: center; color: var(--text); }
 div.group > .toggles { padding-top: 8px; padding-bottom: 10px; }
 div.group > .hint, div.group > .note { padding-top: 8px; padding-bottom: 10px; font-size: var(--fs-secondary); border-radius: 0; background: none; }
 .grouped > .who-drank { background: var(--surface); border-radius: var(--card-radius); padding: 8px 16px 10px; }
@@ -1361,7 +1371,7 @@ html:not(.tabbar) .shell > nav.tabs { max-width: 1100px; margin-left: auto; marg
 .crop-zoom input { flex: 1; accent-color: var(--accent); }
 .their-steps summary { cursor: pointer; color: var(--muted); font-weight: 600; padding: 4px 0; }
 .their-steps[open] summary { margin-bottom: 6px; }
-.fs-head h2:focus:not(:focus-visible) { outline: none; }
+.fs-head h2:focus { outline: none; } /* where a dialog starts for a screen reader, nothing to press */
 .fs-body:focus:not(:focus-visible) { outline: none; }
 
 /* Assistant entry and conversation */
@@ -1624,6 +1634,17 @@ button.scale-stop.on { background: var(--chart-1); border: 2px solid var(--chart
 button.scale-stop:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .scale-middle { text-align: center; margin-top: -2px; max-width: 420px; width: 100%; margin-left: auto; margin-right: auto; }
 div.group > .field.slider-fields > .scale-section, .slider-fields > .scale-section { flex: 0 0 auto; align-self: stretch; width: 100%; max-width: none; box-sizing: border-box; display: flex; gap: 8px; align-items: baseline; margin-top: 8px; padding-top: 10px; border-top: .5px solid var(--line); }
+
+/* A phone's narrowest (Split View, 313px): five stops and their words still inside the card. */
+@media (max-width: 340px) {
+  .scale-line { grid-template-columns: 1fr 1fr; gap: 2px 8px; max-width: 190px; }
+  .scale-stops { grid-area: 1 / 1 / auto / -1; justify-self: center; }
+  .scale-end:first-child { text-align: left; }
+  .scale-end:last-child { text-align: right; }
+  .slider-fields > .label-row > .row { flex: none; flex-wrap: nowrap; }
+  .ratio-fields .label-info > label { white-space: nowrap; }
+  .ratio-fields .label-info > .info-btn { width: 18px; }
+}
 
 /* Insights → What moves your ratings: one group; each row is the value and its average, then a bar either side of
    a dashed line at your average. */

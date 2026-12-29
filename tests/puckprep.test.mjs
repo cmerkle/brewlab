@@ -28,8 +28,9 @@ const find = async (what, id) => (await call("GET", `/${what}`)).body.find((r) =
 test.after(() => { server.close(); db.close(); });
 const s = (step, name = null, id = null) => ({ step, id, name });
 
-test("the list's words and order, each once, your own after", () => {
-  assert.deepEqual(P.tidyPrep([s("Knock twice"), s("tamp"), s("stir", "Needles"), s("WDT")], v), [s("WDT", "Needles"), s("Tamp"), s("Knock twice")]);
+test("the list's words, in your order, a step twice too", () => {
+  assert.deepEqual(P.tidyPrep([s("Knock twice"), s("tamp"), s("stir", "Needles"), s("WDT")], v), [s("Knock twice"), s("Tamp"), s("WDT", "Needles"), s("WDT")]);
+  assert.deepEqual(P.prepSteps([s("WDT"), s("Tamp"), s("WDT", "N")]), ["WDT", "Tamp"]);
   assert.equal(P.tidyPrep([], v), null);
   assert.equal(P.readPrep([s(" ")]), null);
   assert.equal(P.prepWords([s("WDT", "Needles"), s("Tamp")]), "WDT (Needles), Tamp");
@@ -41,10 +42,10 @@ test("what a brew and a tool start with", () => {
   assert.equal(P.startPrep({ plan: null, brewerId: "m", brews })[0].name, "A");
   assert.equal(P.startPrep({ plan: [s("WDT")], brewerId: "m", brews })[0].step, "WDT");
   assert.equal(P.startPrep({ plan: null, brewerId: "new", brews }), null);
-  const tools = [{ id: "a", name: "A" }, { id: "b", name: "B" }];
-  assert.equal(P.toolFor("Tamp", tools, brews).id, "b");
-  assert.equal(P.toolFor("WDT", tools, brews), null);
-  assert.equal(P.toolFor("WDT", tools.slice(0, 1), brews).id, "a");
+  // A step's picker: its own kinds, then other puck prep tools and types of your own, never a kettle.
+  const g = (id, kind) => ({ id, kind }), all = [g("k", "Kettle"), g("mine", "Funnel"), g("t", "Tamper"), g("w", "WDT tool")];
+  assert.deepEqual(P.prepTools("WDT", all, v).map((x) => x.id), ["w", "mine", "t"]);
+  assert.deepEqual(P.prepTools("Knock", all, v).map((x) => x.id), ["mine", "t", "w"]);
 });
 
 test("saved, followed when a tool is renamed or deleted, kept for older clients, dropped off espresso", async () => {
@@ -52,7 +53,7 @@ test("saved, followed when a tool is renamed or deleted, kept for older clients,
   const t = (await call("POST", "/gear", { type: "other", kind: "Tamper", name: "Example Tamper" })).body;
   const base = { name: "Example shot", brewerId: m.id, method: "espresso", doseG: 18, waterG: 36, steps: [] };
   const r = (await call("POST", "/recipes", { ...base, puckPrep: [{ step: "tamp", id: t.id }, { step: "WDT" }] })).body;
-  assert.deepEqual((await find("recipes", r.id)).puckPrep, [s("WDT"), s("Tamp", "Example Tamper", t.id)]);
+  assert.deepEqual((await find("recipes", r.id)).puckPrep, [s("Tamp", "Example Tamper", t.id), s("WDT")]);
   const made = await call("POST", "/brews", { recipeId: r.id, brewerId: m.id, doseG: 18, waterG: 36, puckPrep: [{ step: "Tamp", id: t.id }] });
   assert.ok(made.status < 300, JSON.stringify(made.body));
   const b = (await call("GET", "/brews")).body[0];
@@ -64,12 +65,12 @@ test("saved, followed when a tool is renamed or deleted, kept for older clients,
   await call("PUT", `/gear/${t.id}`, { ...t, name: "New Tamper" });
   assert.equal((await find("brews", b.id)).puckPrep[0].name, "New Tamper");
   const about = JSON.stringify(assistantContext(db, 1, getSettings(db, 1)).tools.find((t) => t.name === "get_recipe").run({ id: r.id }).result);
-  assert.match(about, /WDT, Tamp \(New Tamper\)/);
+  assert.match(about, /Tamp \(New Tamper\), WDT/);
   // Shared as CoffeeJSON and read back.
   const doc = (await call("GET", `/recipes/${r.id}/coffeejson`)).body, text = JSON.stringify(doc);
-  assert.match(text, /Puck prep: WDT, Tamp \(New Tamper\)\./);
+  assert.match(text, /Puck prep: Tamp \(New Tamper\), WDT\./);
   await call("DELETE", `/gear/${t.id}`);
-  assert.deepEqual((await find("recipes", r.id)).puckPrep[1], s("Tamp", "New Tamper"));
+  assert.deepEqual((await find("recipes", r.id)).puckPrep[0], s("Tamp", "New Tamper"));
   assert.equal((await call("POST", "/recipes", { ...base, name: "x", puckPrep: [{ step: " " }] })).status, 400);
   await call("PUT", `/recipes/${r.id}`, { ...base, method: "pourover" });
   assert.equal((await find("recipes", r.id)).puckPrep, null);
@@ -79,6 +80,7 @@ test("another prep is a change; one not recorded isn't; the note reads back; ite
   const x = (puckPrep) => ({ puckPrep });
   assert.equal(P.samePrep([s("Tamp")], null), true);
   assert.equal(P.samePrep([s("Tamp", "A")], [s("Tamp", "B")]), false);
+  assert.equal(P.samePrep([s("Tamp"), s("WDT")], [s("WDT"), s("Tamp")]), false, "another order is another prep");
   assert.ok(changesBetween({ id: 1, ...x([s("Tamp")]) }, { id: 2, ...x([s("WDT"), s("Tamp")]) }, []).some((c) => c.field === "prep"));
   for (const l of [[s("WDT", "Needles, 0.3 mm (new)"), s("Knock, twice")], [s("Tamp")]]) assert.deepEqual(P.readPrepNote(`Hello.\n\n${P.prepNote(l)}`).prep, l);
   assert.equal(P.readPrepNote("Puck prep: do it (well) and (twice)."), null);

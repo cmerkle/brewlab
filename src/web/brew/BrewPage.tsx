@@ -1,4 +1,5 @@
-import { prepWords } from "../../shared/puckprep";
+import type { ReactNode } from "react";
+import { PrepLines } from "./PuckPrep";
 import { basketWords as basketName } from "../../shared/basket";
 import { AIDEN_PROFILES, BASKETS, basketOf, basketWords } from "../../shared/aiden";
 import { useDrankUnit } from "./Drank";
@@ -188,12 +189,12 @@ function BrewGear({ b }: { b: Brew }) {
   const at = basketAt(b.waterG, basketOf(b.waterG, b.method), settings.aidenWater);
   const basket = brewer?.profiles === AIDEN_PROFILES && b.method !== "coldbrew" ? `${BASKETS[at]} basket` : null;
   const stacked = useStack(b);
-  const rows: [string, string | null, string | null][] = [
+  const rows: [string, ReactNode, string | null][] = [
     ["Brewer", b.brewerName, basket ?? (b.method && b.method !== usual ? METHOD_LABELS[b.method] : null)],
     ["Recipe", b.recipeName, null],
     ["Aiden profile", b.aidenProgram && basket ? `1:${b.aidenProgram.ratio} · ${basketWords(b.aidenProgram, at)}` : null, null],
     ["Basket", basketName(b.basket), null],
-    ["Puck prep", prepWords(b.puckPrep), null],
+    ["Puck prep", b.puckPrep && <PrepLines prep={b.puckPrep} />, null],
     ["Filter", stacked ? null : filtersWords(b.filters), null],
     ["Drink", drinkWords(b) || null, null],
     // Shared: beside each name under Who drank it.

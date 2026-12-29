@@ -383,10 +383,14 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   size shows `BasketNote`: said, never blocked; advice never asks for more (`maxDoseG`). `withBasket` narrows filter suggestions to the basket's `fit`. Another basket is
   another setup in Dialing in and trials, one not recorded counts as the same (like filters). Library baskets need `basketsSource` (the maker's page) and are never guessed.
   CoffeeJSON: the `basket` role, label = `basketWords`. `tests/baskets.test.mjs`, `tests/e2e/baskets.mjs`.
-- **Puck prep** (`src/shared/puckprep.ts`, `PuckPrep.tsx`): recipes and brews have `puckPrep` (JSON `[{step, id, name}]`, NULL = not recorded). Steps, their order, and the kinds of accessory each is
-  done with are data (vocab `prepSteps`, `prepMethods` = espresso; other methods save none); your own steps come after. A tool is an accessory (`type: "other"`); renaming follows, deleting keeps the
-  name (`followTool`). A brew starts with `startPrep` (recipe's, else last on that brewer), a step's tool with `toolFor`. Puck screens stay coffee filters. Another prep is another setup for trials and
-  a change in Dialing in; one not recorded counts as the same. CoffeeJSON has no field: a `Puck prep: ….` notes paragraph, read back only when Brewlab wrote it. `tests/puckprep.test.mjs`, `tests/e2e/puck-prep.mjs`.
+- **Puck prep** (`src/shared/puckprep.ts`, `PuckPrep.tsx`; owner's design 2026-12-29): recipes and brews have `puckPrep` (JSON `[{step, id, name}]`, NULL = not recorded): a list in the person's own
+  order, each row a step (the vocab's `prepSteps`, or Custom… with a name) beside its gear (None until picked, never filled in), dragged by its handle or moved with the arrow keys (`useDragRows` in
+  dragRows.tsx, shared with the filter stack). A step can come twice; another order is another prep. `prepMethods` = espresso; other methods save none. A step's picker (`prepTools`) has its own kinds
+  first, then the other puck prep tools and types of your own. Gear is an accessory (`type: "other"`); renaming follows, deleting keeps the name (`followTool`). A brew starts with `startPrep` (recipe's,
+  else last on that brewer); the timer shows it before Start. Puck screens stay coffee filters. Another prep is another setup for trials and a change in Dialing in; one not recorded counts as the same.
+  CoffeeJSON has no field: a `Puck prep: ….` notes paragraph, read back only when Brewlab wrote it. `tests/puckprep.test.mjs`, `tests/e2e/puck-prep.mjs`.
+- **What a new recipe starts with** (`starts` in catalog/brew-vocab.json): coffee, ratio and its one step by method (espresso 18 g at 1:2, or its basket's size), until the amounts or steps are touched;
+  Log a brew takes the ratio. Methods left out start at 20 g to 320 g / the default ratio.
 - **Accessories** (`src/shared/gear.ts`, `Accessories.tsx`, `GearOwned.tsx`; owner's choices 2026-12-28): `gear_items` of `type = "other"` with a `kind` (types are data: `accessories` in
   catalog/brew-vocab.json, matched by alias on save, else your own text; `group` = one heading for several), `url` and notes (`details`). A record only: never in recipes, brews or their
   charts, no library, no rating. Care counts days only. An old "Other" item without a kind can still be made a grinder or brewer; one with a kind can't change type. Grinders, brewers and

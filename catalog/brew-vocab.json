@@ -130,6 +130,12 @@
   "filterPlaceMethods": ["espresso", "rapid", "aeropress"],
   "filterNoMethods": ["turkish"],
   "filterBuiltInMethods": ["espresso", "moka", "immersion", "coldbrew"],
+  "startsAbout": "What a new recipe (coffee, ratio, its one step) and Log a brew's ratio start with, by grind category, until something is typed. Left out: 20 g to 320 g, and your default ratio. A basket's size is the coffee when one is picked.",
+  "starts": {
+    "espresso": { "doseG": 18, "ratio": 2, "step": "Pull the shot" },
+    "moka": { "ratio": 8, "step": "Brew" },
+    "turkish": { "ratio": 9, "step": "Brew" }
+  },
   "quickRatiosAbout": "The ratio buttons under Coffee, Water and Ratio, as water to coffee (16 = 1:16), by grind category; one left out uses the usual filter ratios. Up to six fit a phone's row.",
   "quickRatios": {
     "turkish": [8, 9, 10],

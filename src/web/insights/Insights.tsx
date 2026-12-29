@@ -27,7 +27,7 @@ import { ChartCard, ColumnChart, RankChart, Heatmap, LineChart, DriverList, rate
 import { MetricCards } from "../cards";
 import { TasteSection, CoffeeSettings } from "./Taste";
 import { CaffeineDrinkDialog } from "./CaffeineDrink";
-import { drinkCups, type CaffeineDrink } from "../../shared/caffeine";
+import { caffeineShareMg, drinkCups, type CaffeineDrink } from "../../shared/caffeine";
 import { type CaffeineCup, CaffeineChart, caffeineTodayWords, useCaffeineLimit } from "./Caffeine";
 import { CaffeineInfo } from "../CaffeineInfo";
 import { Seg } from "../parts";
@@ -427,7 +427,8 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
       </div>
 
       {caffeine && <CaffeineChart key={who} intake={caffeine} unit={unit} limit={caffeineLimit} onAdd={who === "me" ? () => setAddDrink("new") : undefined}
-        onBucket={(label, items) => openDrill("Caffeine intake", label, { cups: items.filter((x): x is Brew => !("notBrewed" in x)), drinks: items.flatMap((x) => ("notBrewed" in x ? [x.notBrewed] : [])), noun: "cup", caffeine: true })} />}
+        onBucket={(label, items) => openDrill("Caffeine intake", label, { cups: items.filter((x): x is Brew => !("notBrewed" in x)), drinks: items.flatMap((x) => ("notBrewed" in x ? [x.notBrewed] : [])), noun: "cup", caffeine: true,
+          period: `${Math.round(items.reduce((n, x) => n + caffeineShareMg(x), 0)).toLocaleString()} mg` })} />}
 
       {/* Eight half-width cards in pairs: activity, running totals, the per-day/week/month money and rating, then the two spreads. */}
       <div className="insights-grid">

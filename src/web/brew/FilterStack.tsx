@@ -1,6 +1,7 @@
 // The filter stack (owner's choice 2026-12-27): where a filter can go over or under the coffee, the filters and the coffee as they sit in
 // the brewer, drawn from the side. Drag one by its picture; tap it to move it to the other side of the coffee; arrow keys move it a place.
-import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
+import { Grip, useDragRows } from "../dragRows";
 import { useData } from "../ui";
 import type { CoffeeFilter } from "../api";
 import { asksPlace, type FiltersUsed, type UsedFilter } from "../../shared/coffeefilter";
@@ -48,8 +49,6 @@ function CoffeeArt() {
   );
 }
 
-const Grip = () => <svg className="stack-grip" viewBox="0 0 8 16" width="8" height="16" aria-hidden="true">{[3, 8, 13].flatMap((y) => [2, 6].map((x) => <circle key={`${x}-${y}`} cx={x} cy={y} r="1.2" />))}</svg>;
-
 /** Always drawn where a filter can go over or under the coffee, one filter too (owner's choice 2026-12-27); null elsewhere (its name says it). */
 export function useStack(x: { filters?: FiltersUsed; method: Method | null; brewerId: string | null }): UsedFilter[] | null {
   const { gear } = useData(), vocab = useBrewVocab();
@@ -70,9 +69,6 @@ const COFFEE = "coffee";
  */
 export function FilterStack({ id, lines, onChange, onRemove, name }: { id: string; lines: UsedFilter[]; onChange: (l: UsedFilter[]) => void; onRemove: (i: number) => void; name: (i: number) => ReactNode }) {
   const { filters: all } = useData();
-  const box = useRef<HTMLOListElement>(null), was = useRef<Map<string, number> | null>(null), refocus = useRef<string | null>(null), dragged = useRef(false);
-  const [drag, setDrag] = useState<{ key: string; dy: number; from: number; to: number; h: number } | null>(null);
-  const start = useRef<{ y: number; rows: { key: string; top: number; h: number }[] } | null>(null);
   const [said, setSaid] = useState("");
   // Two of the same are told apart by their turn, so a row keeps its element (and its focus) as it moves.
   const seen = new Map<string, number>();
@@ -80,75 +76,14 @@ export function FilterStack({ id, lines, onChange, onRemove, name }: { id: strin
   // From the top down, as it's looked at.
   const under = keyed.filter((x) => x.f.place !== "top").reverse(), over = keyed.filter((x) => x.f.place === "top").reverse();
   const order = [...over.map((x) => x.key), COFFEE, ...under.map((x) => x.key)];
-  const rowsNow = () => [...(box.current?.querySelectorAll<HTMLElement>("[data-row]") ?? [])];
-
-  const moveTo = (key: string, to: number) => {
-    const next = order.filter((k) => k !== key);
-    next.splice(to, 0, key);
-    if (next.join() === order.join()) return;
-    was.current = new Map(rowsNow().map((el) => [el.dataset.row!, el.getBoundingClientRect().top]));
-    const bed = next.indexOf(COFFEE), by = (k: string) => keyed.find((x) => x.key === k)!.f;
+  const rows = useDragRows<HTMLOListElement>(order, (next, key) => {
+    const bed = next.indexOf(COFFEE), to = next.indexOf(key), by = (k: string) => keyed.find((x) => x.key === k)!.f;
     onChange(next.flatMap((k, i) => (k === COFFEE ? [] : [{ ...by(k), place: i < bed ? "top" as const : "bottom" as const }])).reverse());
     setSaid(`${by(key).name}: ${to < bed ? "on top of the coffee" : "under the coffee"}, ${to + 1 - (to > bed ? 1 : 0)} of ${lines.length} from the top`);
-  };
-  // Each row glides from where it was to where it is now.
-  useLayoutEffect(() => {
-    const before = was.current;
-    was.current = null;
-    if (before && !matchMedia("(prefers-reduced-motion: reduce)").matches) for (const el of rowsNow()) {
-      const from = before.get(el.dataset.row!), by = from == null ? 0 : from - el.getBoundingClientRect().top;
-      if (Math.abs(by) > 0.5) el.animate([{ transform: `translateY(${by}px)` }, { transform: "none" }], { duration: 260, easing: "cubic-bezier(.2, .9, .25, 1)" });
-    }
-    // Moving an element drops its focus.
-    if (refocus.current) { const k = refocus.current; refocus.current = null; rowsNow().find((el) => el.dataset.row === k)?.querySelector<HTMLElement>(".stack-handle")?.focus({ preventScroll: true }); }
   });
-
-  const down = (e: PointerEvent<HTMLButtonElement>, key: string) => {
-    if (e.button !== 0) return;
-    dragged.current = false;
-    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* already let go */ }
-    start.current = { y: e.clientY, rows: rowsNow().map((el) => { const r = el.getBoundingClientRect(); return { key: el.dataset.row!, top: r.top, h: r.height }; }) };
-    const from = order.indexOf(key);
-    setDrag({ key, dy: 0, from, to: from, h: start.current.rows[from]?.h ?? 0 });
-  };
-  const move = (e: PointerEvent<HTMLButtonElement>) => {
-    const s = start.current;
-    if (!s || !drag) return;
-    const me = s.rows[drag.from], last = s.rows[s.rows.length - 1];
-    if (!me || (!dragged.current && Math.abs(e.clientY - s.y) < 5)) return;
-    dragged.current = true;
-    const dy = Math.max(s.rows[0].top - me.top - 8, Math.min(last.top + last.h - me.h - me.top + 8, e.clientY - s.y));
-    // Past the middle of a row, it makes way.
-    let to = drag.from;
-    s.rows.forEach((r, i) => { const mid = r.top + r.h / 2; if (i < drag.from && me.top + dy < mid) to = Math.min(to, i); if (i > drag.from && me.top + me.h + dy > mid) to = Math.max(to, i); });
-    setDrag({ ...drag, dy, to });
-  };
-  const drop = (keep: boolean) => {
-    const d = drag;
-    start.current = null;
-    if (!d) return;
-    if (keep && dragged.current && d.to !== d.from) moveTo(d.key, d.to);
-    else if (dragged.current) was.current = new Map(rowsNow().map((el) => [el.dataset.row!, el.getBoundingClientRect().top]));
-    setDrag(null);
-  };
-  const hop = (key: string) => {
-    if (dragged.current) { dragged.current = false; return; }
-    refocus.current = key;
-    moveTo(key, order.indexOf(COFFEE));
-  };
-  const keys = (e: KeyboardEvent, key: string) => {
-    const by = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0, to = order.indexOf(key) + by;
-    if (!by) return;
-    e.preventDefault();
-    if (to < 0 || to >= order.length) return;
-    refocus.current = key;
-    moveTo(key, to);
-  };
-  const shift = (i: number) => (!drag ? undefined : i === drag.from ? `translateY(${drag.dy}px)` : i > drag.from && i <= drag.to ? `translateY(${-drag.h}px)` : i < drag.from && i >= drag.to ? `translateY(${drag.h}px)` : undefined);
   const row = (x: (typeof keyed)[number], i: number) => (
-    <li key={x.key} data-row={x.key} data-place={x.f.place ?? "bottom"} className={`stack-row${drag?.key === x.key && dragged.current ? " is-lifted" : ""}`} style={{ transform: shift(i) }}>
-      <button type="button" className="stack-handle" data-testid={`${id}-move`} aria-label={`Move ${x.f.name}, ${x.f.place === "top" ? "on top of" : "under"} the coffee`} aria-describedby={`${id}-how`}
-        onPointerDown={(e) => down(e, x.key)} onPointerMove={move} onPointerUp={() => drop(true)} onPointerCancel={() => drop(false)} onClick={() => hop(x.key)} onKeyDown={(e) => keys(e, x.key)}>
+    <li key={x.key} data-row={x.key} data-place={x.f.place ?? "bottom"} className={`stack-row${rows.lifted(x.key) ? " is-lifted" : ""}`} style={{ transform: rows.shift(i) }}>
+      <button type="button" className="stack-handle" data-testid={`${id}-move`} aria-label={`Move ${x.f.name}, ${x.f.place === "top" ? "on top of" : "under"} the coffee`} aria-describedby={`${id}-how`} {...rows.handle(x.key, () => rows.step(x.key, order.indexOf(COFFEE)))}>
         <Grip /><FilterArt look={lookOf(x.f, all)} />
       </button>
       <div className="stack-name">{name(x.i)}</div>
@@ -157,9 +92,9 @@ export function FilterStack({ id, lines, onChange, onRemove, name }: { id: strin
   );
   return (
     <>
-      <ol ref={box} className={`filter-stack${drag && dragged.current ? " is-dragging" : ""}`} aria-label="From the top down" data-testid={`${id}-stack`}>
+      <ol ref={rows.box} className={`filter-stack${rows.dragging ? " is-dragging" : ""}`} aria-label="From the top down" data-testid={`${id}-stack`}>
         {over.map((x, i) => row(x, i))}
-        <li key={COFFEE} data-row={COFFEE} className="stack-row is-bed" style={{ transform: shift(over.length) }}><span className="stack-handle"><CoffeeArt /></span><span className="stack-name muted">Coffee</span></li>
+        <li key={COFFEE} data-row={COFFEE} className="stack-row is-bed" style={{ transform: rows.shift(over.length) }}><span className="stack-handle"><CoffeeArt /></span><span className="stack-name muted">Coffee</span></li>
         {under.map((x, i) => row(x, over.length + 1 + i))}
       </ol>
       <span className="sr-only" id={`${id}-how`}>Drag it, or use the up and down arrow keys. Tap to move it to the other side of the coffee.</span>

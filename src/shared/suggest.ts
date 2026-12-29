@@ -37,6 +37,8 @@ export interface BrewVocab {
   /** Scales a cup is placed on, between two words (stored 1–5, 3 = the middle): sour ↔ bitter, weak ↔ strong … */
   sliders: SliderDef[];
   /** The ratio card's buttons for methods with their own; the rest use FILTER_RATIOS (brew.ts). */
+  /** What a new recipe and Log a brew start with, per method. */
+  starts?: Partial<Record<Method, { doseG?: number; ratio: number; step: string }>>;
   quickRatios?: Partial<Record<Method, number[]>>;
   /** Milk drinks (src/shared/drinks.ts). */
   drinkMethods?: Method[];

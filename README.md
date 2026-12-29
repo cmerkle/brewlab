@@ -114,7 +114,7 @@ Brewlab decodes the CoffeeJSON payload embedded in a link on your server. Detail
 
 ## Accessories
 
-**Gear → Accessories** keeps the rest of your setup: kettle, scale, server, storage, puck prep tools, or any type you name. Each has a photo, brand, link, notes and care reminders. They're a record only, not part of recipes or brews.
+**Gear → Accessories** keeps the rest of your setup: kettle, scale, server, storage, puck prep tools, or any type you name. Each has a photo, brand, link, notes and care reminders. Puck prep tools can be picked in an espresso recipe's or brew's puck prep; the rest are a record only.
 
 Grinders, brewers and accessories can also have the date you got them, what they cost, and **No longer used**, which folds them away and stops offering them for new recipes and brews. Insights shows what your gear cost and what you've spent on coffee, gear or both.
 

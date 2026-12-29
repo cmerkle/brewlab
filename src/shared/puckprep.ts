@@ -1,5 +1,7 @@
 // Puck prep: what's done to the coffee before the shot (WDT, distribute, tamp), and the tool used for each. The steps are data
-// (catalog/brew-vocab.json `prepSteps`, in the order they're done); the tools are accessories (gear.ts).
+// (catalog/brew-vocab.json `prepSteps`) or your own, in the order you do them; the tools are accessories (gear.ts).
+
+import type { AccessoryKind } from "./gear.js";
 
 export interface PrepStepDef { label: string; aliases?: string[]; /** The kinds of accessory it's done with. */ tools?: string[] }
 /** One step: `id` / `name` = the accessory (the name stays when it's deleted). */
@@ -21,32 +23,26 @@ export function readPrep(raw: unknown): PuckPrep {
   const l = Array.isArray(v) ? v.flatMap((x): PrepStep[] => (x && typeof x.step === "string" && x.step.trim() ? [{ step: x.step.trim(), id: x.id || null, name: x.name || null }] : [])) : [];
   return l.length ? l : null;
 }
-/** In the list's words and order, each step once; steps of your own come after it, as entered. */
+/** In the list's words, in the order given (yours: a step can come twice). */
 export function tidyPrep(raw: unknown, v: PrepVocab | null | undefined): PuckPrep {
-  const out: PrepStep[] = [];
-  for (const x of readPrep(raw) ?? []) {
-    const step = prepStepOf(x.step, v)?.label ?? x.step.replace(/\s+/g, " ");
-    if (!out.some((y) => fold(y.step) === fold(step))) out.push({ ...x, step });
-  }
-  const at = (x: PrepStep) => { const i = (v?.prepSteps ?? []).findIndex((d) => d.label === x.step); return i < 0 ? 99 : i; };
-  return out.length ? out.sort((a, b) => at(a) - at(b)).slice(0, MAX_PREP) : null;
+  return readPrep(raw)?.map((x) => ({ ...x, step: prepStepOf(x.step, v)?.label ?? x.step.replace(/\s+/g, " ") })).slice(0, MAX_PREP) ?? null;
 }
 /** "WDT (Example Needles), Tamp"; null when not recorded. */
 export const prepWords = (raw: unknown): string | null => readPrep(raw)?.map((x) => (x.name ? `${x.step} (${x.name})` : x.step)).join(", ") ?? null;
-/** The steps alone, for filters. */
-export const prepSteps = (raw: unknown): string[] | null => readPrep(raw)?.map((x) => x.step) ?? null;
-/** By name: ids are this install's own. */
-export const prepKey = (raw: unknown): string | null => { const l = readPrep(raw); return l && l.map((x) => `${fold(x.step)}|${fold(x.name ?? "")}`).sort().join(";"); };
+/** The steps alone, each once, for filters. */
+export const prepSteps = (raw: unknown): string[] | null => { const l = readPrep(raw); return l && [...new Set(l.map((x) => x.step))]; };
+/** In order, by name: ids are this install's own. */
+export const prepKey = (raw: unknown): string | null => { const l = readPrep(raw); return l && l.map((x) => `${fold(x.step)}|${fold(x.name ?? "")}`).join(";"); };
 /** Whether two brews were prepared the same, as far as both say. */
 export const samePrep = (a: unknown, b: unknown) => { const x = prepKey(a), y = prepKey(b); return x == null || y == null || x === y; };
 
-/** The tool a step starts with: the one last used for it, else the only one of its kind. */
-export function toolFor<T extends { id: string; name: string }>(step: string, tools: readonly T[], brews: readonly { brewedAt: string; puckPrep?: PuckPrep }[]): T | null {
-  const last = brews.reduce<{ at: string; id: string } | null>((m, b) => {
-    const id = (!m || b.brewedAt > m.at) && b.puckPrep?.find((x) => fold(x.step) === fold(step) && x.id != null && tools.some((t) => t.id === x.id))?.id;
-    return id ? { at: b.brewedAt, id } : m;
-  }, null);
-  return tools.find((t) => t.id === last?.id) ?? (tools.length === 1 ? tools[0] : null);
+/** What a step's picker offers: its own kinds first, then everything else that could be puck prep (its other tools, and types of your own; never a kettle or scale). */
+export function prepTools<T extends { kind?: string | null }>(step: string, items: readonly T[], v: (PrepVocab & { accessories?: AccessoryKind[] }) | null | undefined): T[] {
+  const kinds = v?.accessories ?? [], its = prepStepOf(step, v)?.tools ?? [], all = (v?.prepSteps ?? []).flatMap((d) => d.tools ?? []);
+  const groups = new Set(kinds.filter((k) => k.group && all.includes(k.label)).map((k) => k.group));
+  const mine = (g: T) => g.kind != null && its.includes(g.kind);
+  const could = items.filter((g) => { const k = kinds.find((x) => x.label === g.kind); return mine(g) || !k || (k.group != null && groups.has(k.group)); });
+  return [...could.filter(mine), ...could.filter((g) => !mine(g))];
 }
 /** What a brew starts with: the recipe's, else the last on this brewer. */
 export function startPrep(o: { plan: PuckPrep | undefined; brewerId: string | null; brews: readonly { brewerId: string | null; brewedAt: string; puckPrep?: PuckPrep }[] }): PuckPrep {
