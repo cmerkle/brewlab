@@ -1165,6 +1165,10 @@ div.group > .hint, div.group > .note { padding-top: 8px; padding-bottom: 10px; f
 .grouped > .import-fold > section.import { background: none; padding: 0; }
 /* A block that isn't rows (the gear editor's range table, estimates) sits on a card of its own. */
 .grouped > .image-picker, .grouped > .photo-card { background: var(--surface); border-radius: var(--card-radius); padding: 12px 16px; }
+/* The photo fills its card, as far from the edge as a field's box; a tall one shows its middle instead of filling the screen. */
+.grouped > .photo-card { padding: 8px; }
+.photo-card > .photo-box { display: block; width: 100%; }
+.photo-card .bag-photo { display: block; width: 100%; max-width: none; height: auto; max-height: min(440px, 60vh); object-position: center; border-radius: var(--radius); }
 .fs-body > .ratio-calculator { width: 100%; max-width: 540px; }
 .grouped > .panel { background: var(--surface); border-radius: var(--card-radius); padding: 12px 16px; }
 .grouped > details { padding: 0 4px; }
