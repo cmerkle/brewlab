@@ -23,10 +23,11 @@ import { drinkOrEspresso } from "../../shared/drinks";
 import { reopenFor, useKeepForReload, type Reopen } from "../reopen";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, type Brew, type Recipe } from "../api";
-import { useData, useDemo, useOneOpen, NumInput, WaterInput, Field, FullScreen, ErrorBox, getPref, setPref, useAction, SearchInput, Glyph, useTemp, TempInput, useVocab, confirmDiscard, fmtRating, relativeDayLabel, fmtTime, Menu, AutoTextarea, TimeInput } from "../ui";
+import { useData, useDemo, useOneOpen, UnitInput, WaterInput, Field, FullScreen, ErrorBox, getPref, setPref, useAction, SearchInput, Glyph, useTemp, TempInput, useVocab, confirmDiscard, fmtRating, relativeDayLabel, fmtTime, Menu, AutoTextarea, TimeInput } from "../ui";
+import { inUse, offered } from "../../shared/gear";
 import { GrinderSwitcher, grindFor, grindLabel, methodOf, useGrinders } from "../grindui";
 import { ScaleDialog, planFromRecipe, type BrewPlan } from "./ScaleDialog";
-import { fmtG, fmtRatio, ratioOf, RATIO_TOGGLES, scaleSteps, scaleStepTimes, timeFactor, hasTimeText, hasUnscaledQuantities, incompleteWaterTarget, noWaterTargets, validateBrewPlan, type Step } from "../../shared/brew";
+import { fmtG, fmtRatio, ratioOf, scaleSteps, scaleStepTimes, timeFactor, hasTimeText, hasUnscaledQuantities, incompleteWaterTarget, noWaterTargets, validateBrewPlan, type Step } from "../../shared/brew";
 import { RatioFields, useHeldRatio } from "./RatioCalculator";
 import { METHODS, METHOD_LABELS, settingForMethod, type Method } from "../../shared/grind";
 import { WaterSelect } from "./Water";
@@ -35,6 +36,7 @@ import { fmtTarget, scaleTarget } from "../../shared/target";
 import { RecipesStep, LibraryRecipes } from "../Setup";
 import { matchesFilters, NO_FILTERS, type FacetDef, type Filters } from "../../shared/filters";
 import { ActiveFilters, BagFilterChip, FilterButton, FilterSheet } from "../filters";
+import { Seg, ItemHead } from "../parts";
 
 /** The Recipes filter sheet's facets (a facet with one value isn't shown). */
 const RECIPE_FACETS: readonly FacetDef<Recipe>[] = [
@@ -115,10 +117,10 @@ export function Recipes({ onEditGrinder, bagId = null }: { onEditGrinder: (id: s
   const card = (r: Recipe) => <RecipeCard key={r.id} r={r} brews={brewsByRecipe.get(r.id)} onBrew={setBrewing} onEdit={theirs(r) ? undefined : () => setEditing(r)} onEditGrinder={onEditGrinder} />;
   return (
     <div className="stack">
-      <div className="toolbar">
+      {(!loaded || recipes.length > 0) && <div className="toolbar">
         <SearchInput placeholder="Search recipes, coffee, brewer" label="Search recipes" value={q} onChange={setQ}
           action={<FilterButton filters={filters} onClick={() => setSheet(true)} />} />
-      </div>
+      </div>}
       {bagId != null && <BagFilterChip name={bag?.name ?? "This coffee"} onClear={() => location.replace("#/brew/recipes")} />}
       <ActiveFilters facets={RECIPE_FACETS} dates={[]} filters={filters} onChange={setFilters} />
       {!loaded && <p className="muted">Loading…</p>}
@@ -200,7 +202,7 @@ export function RecipeCard({ r, brews = [], onBrew, onEdit, onEditGrinder }: { r
   const prefKey = `grinder.recipe.${r.id}`;
   // Only a grinder picked here is remembered; otherwise the recipe's own, also after it's edited.
   const [picked, setGrinderIdRaw] = useState<string | null>(() => getPref<string | null>(prefKey, null));
-  const grinderId = picked && gear.some((g) => g.id === picked) ? picked : r.grinderId;
+  const grinderId = picked && gear.some((g) => g.id === picked && inUse(g)) ? picked : r.grinderId;
   const setGrinderId = (id: string) => {
     setGrinderIdRaw(id);
     setPref(prefKey, id);
@@ -346,14 +348,14 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
   const grinders = gear.filter((g) => g.type === "grinder");
   const [f, setF] = useState(() => ({
     name: source?.name ?? "",
-    brewerId: (initial ? initial.brewerId ?? null : source?.brewerId ?? brewers[0]?.id ?? null) as string | null,
+    brewerId: (initial ? initial.brewerId ?? null : source?.brewerId ?? brewers.find(inUse)?.id ?? null) as string | null,
     brewerName: source?.brewerName ?? null,
     method: (source?.method ?? null) as Method | null,
     coffee: source?.coffee || (source?.inventoryId != null ? bags.find((b) => b.id === source.inventoryId)?.name ?? "" : ""),
     doseG: (initial ? initial.doseG ?? null : source?.doseG ?? 20) as number | null,
     waterG: (initial ? initial.waterG ?? null : source?.waterG ?? 320) as number | null,
     tempC: (initial ? initial.tempC ?? null : source?.tempC ?? 93) as number | null,
-    grinderId: (initial ? initial.grinderId ?? null : source?.grinderId ?? grinders[0]?.id ?? null) as string | null,
+    grinderId: (initial ? initial.grinderId ?? null : source?.grinderId ?? grinders.find(inUse)?.id ?? null) as string | null,
     grinderName: source?.grinderName ?? null,
     grindSetting: source?.grindSetting ?? null as number | null,
     grindSecondary: source?.grindSecondary ?? "",
@@ -578,13 +580,11 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
           <Field label="Brewer" htmlFor="re-brewer">
             <select id="re-brewer" value={f.brewerId ?? ""} onChange={(e) => pickBrewer(e.target.value || null)}>
               {(!f.brewerId || brewerMissing) && <option value="">{f.brewerName ?? "None"}{brewerMissing ? " (removed)" : ""}</option>}
-              {brewers.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              {offered(brewers, f.brewerId, source?.brewerId).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
           </Field>
           {isAiden ? <Field label="Brew" htmlFor="re-aiden-kind" hint={cold ? "Uses the Aiden's own Cold Brew profile (in Guided Brew), so there's nothing to send." : undefined}>
-            <div className="seg big" role="group" aria-label="Brew" id="re-aiden-kind">
-              {([false, true] as const).map((v) => <button key={String(v)} type="button" className={cold === v ? "on" : ""} aria-pressed={cold === v} onClick={() => set("method", v ? "coldbrew" : null)}>{v ? "Cold brew" : "Hot"}</button>)}
-            </div>
+            <Seg big label="Brew" id="re-aiden-kind" value={cold} onChange={(v) => set("method", v ? "coldbrew" : null)} options={[[false, "Hot"], [true, "Cold brew"]]} />
           </Field> : null}
           {fitted && !cold && <AidenBasketPick recipe={fitted} onChange={setAidenAmounts} idPrefix="re" />}
         </div>
@@ -607,7 +607,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
           </select>
         </Field>
         {pickedRoast && pickedRoast.label !== f.roastLevel && (
-          <button type="button" className="link" style={{ alignSelf: "flex-start", textAlign: "left" }} data-testid="re-roast-from-bag" onClick={() => set("roastLevel", pickedRoast.label)}>
+          <button type="button" className="link at-start" data-testid="re-roast-from-bag" onClick={() => set("roastLevel", pickedRoast.label)}>
             Set to {pickedBag!.name}'s roast ({pickedRoast.label.toLowerCase()})
           </button>
         )}
@@ -626,7 +626,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
               setGrindMessage(choice?.warning ?? choice?.message ?? (choice?.converted ? "Estimated from the previous grinder; dial in to taste." : "Enter a setting for this grinder."));
               setF((x) => ({ ...x, grinderId: id, grinderName: choice?.grinderName ?? null, grindSetting: choice?.setting ?? null, grindSize: toBlade ? usualSize(brewVocab, effMethod) : null, grindTimeSec: null, grindSecondary: secondary })); }}>
               {(!f.grinderId || !grinders.some((g) => g.id === f.grinderId)) && <option value="">{f.grinderName ?? "None"}</option>}
-              {grinders.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+              {offered(grinders, f.grinderId, source?.grinderId).map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
             </select>
           </Field>
           {!isAiden && category}
@@ -640,17 +640,17 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
         </div>}
         <div className="group">
           {fitted ? <AidenAmountFields recipe={fitted} cold={cold} onChange={setAidenAmounts} idPrefix="re" />
-            : <RatioFields held={held} idPrefix="re" waterLabel={effMethod === "espresso" ? "Yield" : "Water"} note={<>The steps' water targets follow the {effMethod === "espresso" ? "yield" : "water"}.</>} />}
+            : <RatioFields held={held} idPrefix="re" method={effMethod} waterLabel={effMethod === "espresso" ? "Yield" : "Water"} note={<>The steps' water targets follow the {effMethod === "espresso" ? "yield" : "water"}.</>} />}
         {draft && !isAiden && f.doseG !== draft.doseG && f.steps.some((s) => (s.atSec ?? 0) > 0) && <>
-          <Field label="Timing per 2× dose (%)" htmlFor="re-timing" info="Adjust step times for the change from the recommended dose. Empty or 0 keeps the original times."><NumInput id="re-timing" value={timePct} onChange={setTimePct} min={0} max={100} decimals={1} /></Field>
+          <Field label="Timing per 2× dose" htmlFor="re-timing" info="Adjust step times for the change from the recommended dose. Empty or 0 keeps the original times."><UnitInput unit="%" id="re-timing" value={timePct} onChange={setTimePct} min={0} max={100} decimals={1} /></Field>
           {timingFactor !== 1 && <div className="hint" role="status">Step times will be {Math.round(Math.abs(timingFactor - 1) * 100)}% {timingFactor > 1 ? "longer" : "shorter"} when saved or brewed. {hasTimeText(f.steps) && "Times written in instructions do not change; review them before brewing."}</div>}
           {timingTooLong && <div className="note" role="alert">Adjusted step times exceed the supported limit. Reduce the timing percentage before saving or brewing.</div>}
         </>}
-        {!fitted?.profile && !cold && <Field label={`Water temperature (${temp.label})`} htmlFor="re-temp"><TempInput id="re-temp" value={f.tempC} onChange={(n) => set("tempC", n)} /></Field>}
+        {!fitted?.profile && !cold && <Field label="Water temperature" htmlFor="re-temp"><TempInput id="re-temp" value={f.tempC} onChange={(n) => set("tempC", n)} /></Field>}
         <Field label="Target time" htmlFor="re-target" info="When the whole brew should finish, as m:ss: an espresso shot about 0:30, a V60 about 3:15. Brew setup and the timer show it, and the log compares the time with it (a few seconds either side counts as on target: Settings → Brewing).">
           <TimeInput id="re-target" value={f.targetSec} onChange={(n) => set("targetSec", n)} min={1} max={limits?.totalTimeSec.max} />
         </Field>
-        {f.targetSec != null && <p className="muted small hint" data-testid="re-target-said">Finish at {fmtTarget(finalTarget.targetSec!)}{timingFactor !== 1 ? " with the timing adjustment" : ""}</p>}
+        {f.targetSec != null && finalTarget.targetSec !== f.targetSec && <p className="muted small hint" data-testid="re-target-said">{fmtTarget(finalTarget.targetSec!)} with the timing adjustment</p>}
         </div>
         <DrinkFields idPrefix="re" method={effMethod} value={drinkValue(f)} onChange={(d) => setF((x) => ({ ...x, ...d }))} />
         {fitted?.profile ? <AidenProgramFields p={fitted.profile} onChange={setProg} waterG={fitted.waterG} basket={fitted.basket} idPrefix="ap" /> : cold && !fitted?.steps.length ? null : <>
@@ -662,11 +662,11 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
         {incompleteWaterTarget(f.steps, f.waterG) && <div className="note" role="status">The last water target is below the total water. Check whether the remaining water is described in the instructions.</div>}
         {f.steps.map((s, i) => (
           <div key={i} className="group step-edit">
-            <div className="step-head"><strong>Step {i + 1}</strong><button type="button" className="link danger" onClick={() => setSteps(f.steps.filter((_, j) => j !== i))}>Remove step</button></div>
-            <AutoTextarea singleLine className="step-detail" id={`re-label${i}`} aria-label={`Step ${i + 1} label`} placeholder="Label" value={s.label} onChange={(e) => setStep(i, { label: e.target.value })} />
-            <AutoTextarea className="step-detail" aria-label={`Step ${i + 1} detail`} placeholder="Detail" value={s.detail ?? ""} onChange={(e) => setStep(i, { detail: e.target.value })} />
+            <ItemHead title={`Step ${i + 1}`} removeLabel={`Remove step ${i + 1}`} onRemove={() => setSteps(f.steps.filter((_, j) => j !== i))} />
+            <AutoTextarea singleLine className="step-detail" id={`re-label${i}`} aria-label={`Step ${i + 1} label`} placeholder="Name" value={s.label} onChange={(e) => setStep(i, { label: e.target.value })} />
+            <AutoTextarea className="step-detail" aria-label={`Step ${i + 1} detail`} placeholder="Details" value={s.detail ?? ""} onChange={(e) => setStep(i, { detail: e.target.value })} />
               <div className="cols cols-2">
-              <Field label="Target water (g, cumulative)" htmlFor={`re-st${i}`}><NumInput id={`re-st${i}`} value={s.targetWaterG} onChange={(n) => setStep(i, { targetWaterG: n })} min={0} max={limits?.targetWaterG.max} decimals={1} /></Field>
+              <Field label="Target water (total)" htmlFor={`re-st${i}`}><UnitInput unit="g" id={`re-st${i}`} value={s.targetWaterG} onChange={(n) => setStep(i, { targetWaterG: n })} min={0} max={limits?.targetWaterG.max} decimals={1} /></Field>
               <Field label="Start time" htmlFor={`re-sa${i}`} info="When the step starts on the timer, as m:ss (or seconds); 0:00 for the first step."><TimeInput id={`re-sa${i}`} value={s.atSec} onChange={(n) => setStep(i, { atSec: n })} min={0} max={limits?.atSec.max} />
                 {timingFactor !== 1 && s.atSec != null && finalSteps[i]?.atSec != null && <span className="muted small hint" data-testid={`re-scaled-at${i}`}>Starts at {fmtTime(finalSteps[i].atSec!)} with the timing adjustment</span>}</Field>
               </div>
@@ -674,7 +674,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
             {error && new RegExp(`(?:Step|step) ${i + 1}(?:\\D|$)`).test(error) && <div className="error small" role="alert">{error}</div>}
           </div>
         ))}
-        <button type="button" onClick={() => setSteps([...f.steps, { label: "", targetWaterG: f.waterG, atSec: (f.steps.at(-1)?.atSec ?? 0) + 30, detail: "" }])}>Add step</button>
+        <button type="button" onClick={() => setSteps([...f.steps, { label: "", targetWaterG: f.waterG, atSec: (f.steps.at(-1)?.atSec ?? 0) + 30, detail: "" }])}>+ Add step</button>
         </>}
         <div className="group"><Field label="Notes" htmlFor="re-notes"><textarea id="re-notes" rows={3} value={f.notes} onChange={(e) => set("notes", e.target.value)} /></Field></div>
         {/* A step's problem is shown under that step, not here as well. */}

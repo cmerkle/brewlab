@@ -234,7 +234,7 @@ try {
   const aroma = p.getByTestId("brew-sliders").getByRole("listitem").filter({ hasText: "Aroma intensity: leaning pronounced" });
   check(await aroma.getByText("Aroma intensity", { exact: true }).isVisible()
     && await aroma.locator(".dots i:nth-child(4).on").count() === 1, "the saved five-dot aroma scale has a visible name");
-  const radar = p.getByRole("img", { name: /Flavour profile\. Acidity: 5 of 5/ });
+  const radar = p.getByRole("img", { name: /Flavor profile\. Acidity: 5 of 5/ });
   check(await radar.locator(".radar-profile").count() === 1 && await radar.locator(".radar-point").count() === 8,
     "the brew page shows all eight scored axes in the flavour radar");
   const profile = await radar.locator("title").textContent() ?? "";

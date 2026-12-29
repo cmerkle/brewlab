@@ -4,7 +4,7 @@
 // a brewer that takes Aiden profiles (gear `profiles`). Sending goes through Fellow's private service (src/server/fellow.ts).
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, type Gear, type Recipe } from "../api";
-import { Switch, copyText, useData, useDemo, useTemp, cToF, FullScreen, Field, NumInput, TimeInput, CardHead } from "../ui";
+import { Switch, copyText, useData, useDemo, useTemp, cToF, FullScreen, Field, focusField, NumInput, TimeInput, CardHead } from "../ui";
 import {
   AIDEN_PROFILES, AIDEN_LIMITS, BASKETS, BASKET_METHOD, basketTemps, bothBaskets, eitherBasket, basketWords, basketOf, maxDose, pulseCount, recipeFingerprint, resizeTemps, recipeFromProfile, sameProfile, aidenProfileText, basketTemp,
   type AidenProfile, type AidenBasket, type RecipeAiden,
@@ -14,6 +14,7 @@ import { aidenAmountsFor, aidenRatios, asAidenRecipe, type AidenRecipe } from ".
 import { AIDEN_ML_PER_CUP, AIDEN_TANK_ML, BATCH_KEY, aidenAmounts, aidenWaterProblem, basketAt, basketRanges, coffeeFor, fitAidenWater, parseRanges, rangesText, type AidenWater } from "../../shared/aidenwater";
 import { MetricCards } from "../cards";
 import { RecipeEditor } from "./Recipes";
+import { Seg } from "../parts";
 
 /** Brewers you can see that take Aiden profiles. */
 export function useAidenBrewers(): Gear[] {
@@ -106,9 +107,7 @@ function AidenBasketField({ basket, waterG, onPick, idPrefix }: { basket: AidenB
   };
   return (
     <Field label="Basket" htmlFor={`${idPrefix}-basket`}>
-      <div className="seg big" role="group" aria-label="Basket" id={`${idPrefix}-basket`}>
-        {(Object.keys(BASKETS) as AidenBasket[]).map((k) => <button key={k} type="button" className={basket === k ? "on" : ""} aria-pressed={basket === k} data-testid={`${idPrefix}-basket-${k}`} onClick={() => pick(k)}>{BASKETS[k]}</button>)}
-      </div>
+      <Seg big label="Basket" id={`${idPrefix}-basket`} value={basket} onChange={pick} options={(Object.keys(BASKETS) as AidenBasket[]).map((k) => [k, BASKETS[k], { testId: `${idPrefix}-basket-${k}` }] as const)} />
     </Field>
   );
 }
@@ -512,7 +511,7 @@ export function AidenSendSheet({ recipe, onClose, onSent, run = null, auto = fal
   useEffect(() => {
     const el = reveal && sheet.current?.querySelector<HTMLElement>(`[data-reveal="${reveal.what}"]`);
     if (!el) return;
-    if (reveal.what === "connect" || reveal.what === "device") el.querySelector<HTMLElement>("input, select")?.focus({ preventScroll: true });
+    if (reveal.what === "connect" || reveal.what === "device") focusField(el.querySelector<HTMLElement>("input, select"), { preventScroll: true });
     el.scrollIntoView({ block: "center" });
   }, [reveal]);
   const openConnect = () => { wanted.current = true; setConnecting(true); setReveal({ what: "connect" }); };
@@ -696,9 +695,7 @@ export function ImportBrewLink({ onClose }: { onClose: () => void }) {
             </section>
             <div className="group">
               <Field label="Basket" htmlFor="ai-basket">
-                <div className="seg" role="group" aria-label="Basket" id="ai-basket">
-                  {(Object.keys(BASKETS) as AidenBasket[]).map((k) => <button key={k} type="button" className={basket === k ? "on" : ""} aria-pressed={basket === k} data-testid={`ai-basket-${k}`} onClick={() => setBasket(k)}>{BASKETS[k]}</button>)}
-                </div>
+                <Seg label="Basket" id="ai-basket" value={basket} onChange={setBasket} options={(Object.keys(BASKETS) as AidenBasket[]).map((k) => [k, BASKETS[k], { testId: `ai-basket-${k}` }] as const)} />
               </Field>
               <Field label="Water" htmlFor="ai-water" hint={dose == null ? "No amount on your Aiden's dial suits this basket." : `${dose} g of coffee at the profile's 1:${ratio}.`}>
                 <select id="ai-water" value={water ?? ""} onChange={(e) => setPicked((x) => ({ ...x, [basket]: Number(e.target.value) }))}>

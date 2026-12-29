@@ -225,25 +225,6 @@ try {
   await p.waitForFunction(() => document.querySelector("#sd-grind")?.value === "24");
   check((await p.inputValue("#sd-grind")) === "24" && !(await nudge.count()), "one tap back to the recipe's grind");
   await p.selectOption("#sd-bag", "");
-  // The ratio calculator holds the ratio like Brew setup: typing coffee or water moves the other one.
-  const calcHolds = async (where) => {
-    // The ratio is locked (read-only) to start with; its quick ratios still set it.
-    await p.getByRole("group", { name: "Ratio quick toggles" }).last().getByRole("button", { name: "1:16", exact: true }).click();
-    await p.fill("#rc-dose", "20");
-    await p.waitForTimeout(100);
-    const x = [await p.inputValue("#rc-water"), await p.inputValue("#rc-ratio")];
-    await p.fill("#rc-water", "300");
-    await p.waitForTimeout(100);
-    const y = [await p.inputValue("#rc-dose"), await p.inputValue("#rc-ratio")];
-    check(x[0] === "320" && x[1] === "16" && y[0] === "18.8" && y[1] === "16",
-      `ratio calculator (${where}) keeps 1:16: coffee 20 → water ${x[0]} (1:${x[1]}); water 300 → coffee ${y[0]} (1:${y[1]})`);
-    await p.getByRole("button", { name: "Back" }).last().click();
-    await p.locator("#rc-ratio").waitFor({ state: "detached" });
-  };
-  const sdDose = await p.inputValue("#sd-dose");
-  await p.getByRole("button", { name: "Ratio calculator" }).last().click();
-  await calcHolds("from Brew setup");
-  check((await p.inputValue("#sd-dose")) === sdDose, "Back from the calculator returns to Brew setup as it was");
   await p.fill("#sd-grind", "25.5");
   await p.fill("#sd-temp", "205");
   await p.getByRole("button", { name: "Ready to brew" }).click();
@@ -263,13 +244,18 @@ try {
   const logged = (await (await fetch(`${BASE}/api/brews`)).json())[0];
   check(logged.grindSetting === 26 && Math.round(logged.tempC * 10) / 10 === 95, `brew logged with grind ${logged.grindSetting} and ${logged.tempC} °C (203 °F)`);
 
-  // The calculator is a tab (in More on a phone) and in Brew setup, not the Recipes title bar.
+  // The calculator is a tab (in More on a phone) not in the Recipes title bar; Brew setup's own ratio card is the same thing.
   await p.goto(`${BASE}/#/brew/recipes`);
   check(!(await p.locator('.head-actions button[aria-label="Ratio calculator"]').count()), "no calculator in the Recipes title bar");
   await p.goto(`${BASE}/#/more`);
   await p.getByTestId("more-pages").getByText("Ratio calculator").click();
   check(p.url().endsWith("#/brew/ratio"), "More → Ratio calculator opens its page");
-  await calcHolds("from More");
+  // It holds the ratio like Brew setup (locked to start with; the quick ratios still set it): typing coffee or water moves the other one.
+  await p.getByRole("group", { name: "Ratio quick toggles" }).getByRole("button", { name: "1:16", exact: true }).click();
+  await p.fill("#rc-dose", "20");
+  await p.waitForFunction(() => document.querySelector("#rc-water").value === "320" && document.querySelector("#rc-ratio").value === "16");
+  await p.fill("#rc-water", "300");
+  await p.waitForFunction(() => document.querySelector("#rc-dose").value === "18.8" && document.querySelector("#rc-ratio").value === "16");
 
   // Settings: run setup again keeps data — and Discover's taste tags (resetting them is a separate button)
   const before = (await (await fetch(`${BASE}/api/setup`)).json()).settings.prefs;
@@ -531,13 +517,12 @@ try {
       for (const [i, v] of (lib.filterFits ?? []).entries()) {
         await p.getByTestId("ge-fits-add").click();
         await p.selectOption(`#ge-fits-${i}`, v.fit);
-        if (v.methods) await p.selectOption(`#ge-fits-${i}-method`, v.methods[0]);
       }
     }
     await p.getByRole("button", { name: "Save", exact: true }).click();
     await p.locator(".card h3", { hasText: name }).waitFor({ timeout: 5000 }).catch(() => {});
     const mine = (await (await fetch(`${BASE}/api/gear`)).json()).find((g) => g.name === name);
-    const diff = mine ? FIELDS.filter((k) => JSON.stringify(norm(mine[k])) !== JSON.stringify(norm(lib[k]))) : ["(not saved)"];
+    const diff = mine ? FIELDS.filter((k) => JSON.stringify(norm(mine[k])) !== JSON.stringify(norm(k === "filterFits" ? lib[k]?.map((x) => ({ fit: x.fit })) : lib[k]))) /* the shapes: which of the Aiden's baskets one is for is the library's own */ : ["(not saved)"];
     check(diff.length === 0, `${libId} rebuilt by hand in the gear editor matches the library copy${diff.length ? ` — differs: ${diff.map((k) => `${k}: ${JSON.stringify(norm(mine?.[k]))} ≠ ${JSON.stringify(norm(lib[k]))}`).join("; ").slice(0, 600)}` : ""}`);
   }
 

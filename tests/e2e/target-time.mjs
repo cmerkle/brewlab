@@ -21,7 +21,7 @@ try {
   assert.equal(await page.locator("#re-target").inputValue(), "0:03");
   await page.locator("#re-target").pressSequentially("15");
   assert.equal(await page.locator("#re-target").inputValue(), "3:15", "the colon appears as you type");
-  await page.getByTestId("re-target-said").getByText("Finish at 3:15").waitFor();
+  assert.equal(await page.getByTestId("re-target-said").count(), 0, "the time isn't said twice");
   await page.locator("#re-target").press("Backspace");
   assert.equal(await page.locator("#re-target").inputValue(), "0:31", "backspace takes the last digit off");
   // Seconds past 59 carry over once you leave the field.
@@ -48,7 +48,6 @@ try {
     input.dispatchEvent(new InputEvent("input", { inputType: "insertCompositionText", isComposing: true, bubbles: true }));
   });
   assert.equal(await target.inputValue(), "128", "composition text is left alone while typing");
-  await page.getByTestId("re-target-said").getByText("Finish at 3:15").waitFor();
   await target.dispatchEvent("compositionend", { data: "128", bubbles: true });
   assert.equal(await target.inputValue(), "1:28", "composition is parsed at commit");
   await target.fill("90");

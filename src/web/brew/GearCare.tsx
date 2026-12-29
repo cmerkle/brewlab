@@ -2,11 +2,12 @@
 // intervals and the Settings card.
 import { useEffect, useRef, useState } from "react";
 import { api, type Gear } from "../api";
-import { Switch, CardHead, ErrorBox, Field, FullScreen, Info, NumInput, fmtDate, useData } from "../ui";
+import { Switch, CardHead, ErrorBox, Field, focusField, FullScreen, Info, fmtDate, useData, UnitInput, DateInput } from "../ui";
 import { RangeBar } from "../cards";
 import { dayKey } from "../../shared/insights";
 import { httpUrl } from "../../shared/url";
 import { CARE_LIMITS, OWN_TASK, careFits, careInterval, careIntervalWords, careProgress, careProgressWords, careTasksFor, careUnit, isOff, type CareInterval, type CareIntervals, type CareItem, type CareTask, type GearCare } from "../../shared/care";
+import { ItemHead, RemoveButton } from "../parts";
 
 export interface CareState { tasks: CareTask[]; items: CareItem[] }
 
@@ -77,7 +78,7 @@ function CareDialog({ gear, onClose }: { gear: Gear; onClose: () => void }) {
   return (
     <FullScreen title={`Care: ${gear.name}`} onClose={onClose}>
       <div className="stack form grouped" data-testid="care-dialog">
-        <div className="group"><Field label="Done on" htmlFor="care-day"><input id="care-day" type="date" value={day} max={today} onChange={(e) => setDay(e.target.value && e.target.value <= today ? e.target.value : today)} /></Field></div>
+        <div className="group"><Field label="Done on" htmlFor="care-day"><DateInput always id="care-day" value={day} max={today} onChange={(v) => setDay(v && v <= today ? v : today)} /></Field></div>
         {items.map((i) => {
           const t = care.tasks.find((x) => x.id === i.task);
           return (
@@ -91,7 +92,7 @@ function CareDialog({ gear, onClose }: { gear: Gear; onClose: () => void }) {
                   // Two on one day are told apart by their time.
                   const when = i.history.some((x) => x.id !== h.id && fmtDate(x.doneAt) === fmtDate(h.doneAt)) ? `${fmtDate(h.doneAt)}, ${new Date(h.doneAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}` : fmtDate(h.doneAt);
                   return <li key={h.id} className="row"><span className="grow">Done {when}</span>
-                  <button type="button" className="link danger small" disabled={busy} aria-label={`Remove: ${i.label}, ${when}`} onClick={() => run(() => api.del<CareState>(`/api/care/${h.id}`), "Removed")}>Remove</button></li>;
+                  <RemoveButton disabled={busy} label={`Remove: ${i.label}, ${when}`} onClick={() => run(() => api.del<CareState>(`/api/care/${h.id}`), "Removed")} /></li>;
                 })}
               </ul>}
             </section>
@@ -114,7 +115,7 @@ const TaskInfo = ({ task }: { task: CareTask }) => {
 type CareMode = "settings" | "own" | "off";
 interface CareEntry { mode: CareMode; amount: number | null; days: number | null; label?: string }
 export type CareForm = Record<string, CareEntry>;
-type Kind = { type: string; category: string };
+type Kind = { type: string; category: string; kind?: string };
 export const careForm = (own: GearCare | null | undefined): CareForm =>
   Object.fromEntries(Object.entries(own ?? {}).map(([id, i]) => [id, { mode: isOff(i) ? "off" : "own", amount: i.amount, days: i.days, ...(i.label ? { label: i.label } : {}) }]));
 /** What the editor saves, or what's missing. */
@@ -132,19 +133,21 @@ export function careFromForm(form: CareForm, gear: Kind, tasks: CareTask[]): { c
   return { care };
 }
 
-function IntervalFields({ id, unit, value, onChange }: { id: string; unit: CareTask["unit"]; value: CareEntry; onChange: (patch: Partial<CareEntry>) => void }) {
+function IntervalFields({ id, unit, value, onChange, daysOnly }: { daysOnly?: boolean; id: string; unit: CareTask["unit"]; value: CareEntry; onChange: (patch: Partial<CareEntry>) => void }) {
+  // An accessory isn't part of a brew, so there's nothing to count but days.
+  if (daysOnly) return <Field label="Every" htmlFor={`${id}-days`}><UnitInput unit="days" id={`${id}-days`} value={value.days} {...CARE_LIMITS.days} decimals={0} onChange={(days) => onChange({ days })} /></Field>;
   return (
     <div className="cols cols-2">
-      <Field label={unit === "g" ? "Every (g ground)" : "Every (brews)"} htmlFor={`${id}-amount`}><NumInput id={`${id}-amount`} value={value.amount} {...CARE_LIMITS.amount} decimals={0} placeholder="—" onChange={(amount) => onChange({ amount })} /></Field>
-      <Field label="Or every (days)" htmlFor={`${id}-days`}><NumInput id={`${id}-days`} value={value.days} {...CARE_LIMITS.days} decimals={0} placeholder="—" onChange={(days) => onChange({ days })} /></Field>
+      <Field label="Every" htmlFor={`${id}-amount`}><UnitInput unit={unit === "g" ? "g ground" : "brews"} id={`${id}-amount`} value={value.amount} {...CARE_LIMITS.amount} decimals={0} placeholder="—" onChange={(amount) => onChange({ amount })} /></Field>
+      <Field label="Or every" htmlFor={`${id}-days`}><UnitInput unit="days" id={`${id}-days`} value={value.days} {...CARE_LIMITS.days} decimals={0} placeholder="—" onChange={(days) => onChange({ days })} /></Field>
     </div>
   );
 }
 
-export function CareFields({ type, category, value, onChange }: Kind & { value: CareForm; onChange: (v: CareForm) => void }) {
+export function CareFields({ type, category, kind, value, onChange }: Kind & { value: CareForm; onChange: (v: CareForm) => void }) {
   const { care, settings } = useData();
   if (!settings.gearCare.enabled) return null;
-  const gear = { type, category }, unit = careUnit(type);
+  const gear = { type, category, kind }, unit = careUnit(type);
   const main = care.tasks.find((t) => t.global && careFits(gear, t));
   const added = Object.entries(value).flatMap(([id, v]) => {
     const t = care.tasks.find((x) => x.id === id);
@@ -158,7 +161,7 @@ export function CareFields({ type, category, value, onChange }: Kind & { value: 
     set(key, { mode: "own", amount: t?.amount ?? null, days: t?.days ?? null, ...(t ? {} : { label: "" }) });
     requestAnimationFrame(() => document.getElementById(`ge-care-${key}${t ? "-days" : "-label"}`)?.focus());
   };
-  const remove = (id: string) => { const next = { ...value }; delete next[id]; onChange(next); document.getElementById("ge-care-add")?.focus(); };
+  const remove = (id: string) => { const next = { ...value }; delete next[id]; onChange(next); focusField(document.getElementById("ge-care-add")); };
   const mode = (main && value[main.id]?.mode) ?? "settings";
   const usual = main && careInterval(main, null, settings.gearCare.intervals);
   return (
@@ -179,13 +182,12 @@ export function CareFields({ type, category, value, onChange }: Kind & { value: 
       </div>}
       {added.map(({ id, v, t }) => (
         <div className="group" key={id} role="group" aria-label={t?.label ?? (v.label || "New reminder")} data-testid={`care-edit-${id}`}>
-          {t ? <div className="care-added inline-info"><strong>{t.label}</strong><TaskInfo task={t} /></div>
-            : <Field label="Reminder" htmlFor={`ge-care-${id}-label`}><input id={`ge-care-${id}-label`} value={v.label ?? ""} maxLength={60} placeholder="Replace the gasket" onChange={(e) => set(id, { label: e.target.value })} /></Field>}
-          <IntervalFields id={`ge-care-${id}`} unit={unit} value={v} onChange={(p) => set(id, { mode: "own", ...p })} />
-          <button type="button" className="link danger small care-remove" aria-label={`Remove reminder: ${t?.label ?? (v.label || "New reminder")}`} onClick={() => remove(id)}>Remove</button>
+          <ItemHead title={t?.label ?? "Your own reminder"} info={t && <TaskInfo task={t} />} removeLabel={`Remove reminder: ${t?.label ?? (v.label || "New reminder")}`} onRemove={() => remove(id)} />
+          {!t && <Field label="Reminder" htmlFor={`ge-care-${id}-label`}><input id={`ge-care-${id}-label`} value={v.label ?? ""} maxLength={60} placeholder="Replace the gasket" onChange={(e) => set(id, { label: e.target.value })} /></Field>}
+          <IntervalFields daysOnly={type === "other"} id={`ge-care-${id}`} unit={unit} value={v} onChange={(p) => set(id, { mode: "own", ...p })} />
         </div>
       ))}
-      <div className="group">
+      {offer.length ? <div className="group">
         <Field label="Add a reminder" htmlFor="ge-care-add">
           <select id="ge-care-add" value="" onChange={(e) => e.target.value && add(e.target.value)}>
             <option value="">Choose…</option>
@@ -193,7 +195,7 @@ export function CareFields({ type, category, value, onChange }: Kind & { value: 
             <option value={OWN_TASK}>Something else…</option>
           </select>
         </Field>
-      </div>
+      </div> : <button type="button" id="ge-care-add" onClick={() => add(OWN_TASK)}>+ Add a reminder</button>}
     </>
   );
 }
@@ -233,9 +235,10 @@ export function GearCareSettingsCard() {
           return (
             <div key={t.id} className="care-setting" data-testid={`care-setting-${t.id}`}>
               <span className="inline-info"><span>{t.type === "grinder" ? "Grinders" : "Brewing machines"}</span><TaskInfo task={t} /></span>
-              <span className="row wrap care-inputs">
-                <span className="nobr"><NumInput className="short" aria-label={`${t.type === "grinder" ? "Grinders" : "Brewing machines"}: every ${t.unit === "g" ? "grams ground" : "brews"}`} value={v.amount} {...CARE_LIMITS.amount} decimals={0} placeholder="—" onChange={(amount) => set({ amount })} /> <span className="muted">{t.unit === "g" ? "g" : "brews"}</span></span>
-                <span className="nobr"><span className="muted">or</span> <NumInput className="short" aria-label={`${t.type === "grinder" ? "Grinders" : "Brewing machines"}: every days`} value={v.days} {...CARE_LIMITS.days} decimals={0} placeholder="—" onChange={(days) => set({ days })} /> <span className="muted">days</span></span>
+              <span className="care-inputs">
+                <UnitInput unit={t.unit === "g" ? "g" : "brews"} aria-label={`${t.type === "grinder" ? "Grinders" : "Brewing machines"}: every ${t.unit === "g" ? "grams ground" : "brews"}`} value={v.amount} {...CARE_LIMITS.amount} decimals={0} placeholder="—" onChange={(amount) => set({ amount })} />
+                <span className="muted">or</span>
+                <UnitInput unit="days" aria-label={`${t.type === "grinder" ? "Grinders" : "Brewing machines"}: every days`} value={v.days} {...CARE_LIMITS.days} decimals={0} placeholder="—" onChange={(days) => set({ days })} />
               </span>
             </div>
           );

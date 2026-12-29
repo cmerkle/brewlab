@@ -63,6 +63,18 @@
       "amount": null,
       "days": null,
       "info": "Soaking a dripper, press, basket or carafe to lift coffee oils."
+    },
+    {
+      "id": "descale-kettle",
+      "label": "Descale",
+      "type": "other",
+      "categories": [
+        "Kettle"
+      ],
+      "unit": "brews",
+      "amount": null,
+      "days": 90,
+      "info": "How often depends mostly on how hard your water is: do it when you see scale. The maker's instructions come first."
     }
   ]
 }

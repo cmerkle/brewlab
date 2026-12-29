@@ -191,6 +191,7 @@ export const DEFAULT_SETTINGS: Settings = {
 
 export type { CaffeineModel } from "../shared/caffeine";
 import type { CaffeineModel } from "../shared/caffeine";
+import { RemoveButton, Seg } from "./parts";
 export interface CoffeeVocab { roastLevels: RoastLevelDef[]; species: string[]; varieties: (Suggestion & { species: string })[]; processes: string[]; origins: string[]; tastingNotes: string[]; caffeine?: CaffeineModel & { sources: string[] } }
 const EMPTY_VOCAB: CoffeeVocab = { roastLevels: [], species: [], varieties: [], processes: [], origins: [], tastingNotes: [] };
 /**
@@ -698,13 +699,7 @@ export function WaterInput({
     <div className="field">
       <div className="label-row">
         <label htmlFor={id}>{label}</label>
-        <div className="seg" role="group" aria-label="Water units">
-          {(["g", "oz"] as const).map((u) => (
-            <button key={u} type="button" className={unit === u ? "on" : ""} aria-pressed={unit === u} onClick={() => onUnit(u)}>
-              {u}
-            </button>
-          ))}
-        </div>
+        <Seg label="Water units" value={unit} onChange={onUnit} options={[["g", "g"], ["oz", "oz"]]} />
       </div>
       <div className={extra ? "with-suffix has-lock" : "with-suffix"}>
         <NumInput
@@ -726,20 +721,22 @@ export function WaterInput({
 
 const CUSTOM_CHOICE = "__custom";
 /** A vocabulary choice with an editable custom value. */
-export function ChoiceField({ id, label, value, options, onChange }: { id: string; label: string; value: string; options: string[]; onChange: (v: string) => void }) {
+export function ChoiceField({ id, label, value, options, onChange, groupOf }: { id: string; label: string; value: string; options: string[]; onChange: (v: string) => void; /** Options under a heading of the list. */ groupOf?: (option: string) => string | undefined }) {
+  const groups = [...new Set(options.map((o) => groupOf?.(o)))].filter((g): g is string => g != null);
   const known = options.find((o) => o.toLowerCase() === value.trim().toLowerCase());
   const [custom, setCustom] = useState(Boolean(value.trim()) && !known);
   useEffect(() => { if (value.trim() && !known && options.length) setCustom(true); }, [value, known, options.length]);
   return <Field label={label} htmlFor={id}>
-    <select id={id} value={custom ? CUSTOM_CHOICE : known ?? ""} onChange={(e) => {
+    <div className="joined"><select id={id} value={custom ? CUSTOM_CHOICE : known ?? ""} onChange={(e) => {
       if (e.target.value === CUSTOM_CHOICE) { setCustom(true); if (known) onChange(""); }
       else { setCustom(false); onChange(e.target.value); }
     }}>
       <option value="">Not set</option>
-      {options.map((o) => <option key={o} value={o}>{o}</option>)}
+      {options.filter((o) => !groupOf?.(o)).map((o) => <option key={o} value={o}>{o}</option>)}
+      {groups.map((g) => <optgroup key={g} label={g}>{options.filter((o) => groupOf!(o) === g).map((o) => <option key={o} value={o}>{o}</option>)}</optgroup>)}
       <option value={CUSTOM_CHOICE}>Custom…</option>
     </select>
-    {custom && <input id={`${id}-custom`} aria-label={`${label} (your own)`} value={value} onChange={(e) => onChange(e.target.value)} placeholder={`Your own ${label.toLowerCase()}`} />}
+    {custom && <input id={`${id}-custom`} aria-label={`${label} (your own)`} value={value} onChange={(e) => onChange(e.target.value)} placeholder={`Your own ${label.toLowerCase()}`} />}</div>
   </Field>;
 }
 
@@ -762,12 +759,12 @@ export function useInfo(about: string, body: React.ReactNode) {
 }
 
 /** A card title with an optional ⓘ explanation and an optional one-line subtitle. */
-export function CardHead({ title, info, sub, level = 2, titleAction, children }: { title: React.ReactNode; info?: React.ReactNode; sub?: React.ReactNode; level?: 2 | 3; titleAction?: React.ReactNode; children?: React.ReactNode }) {
+export function CardHead({ title, info, sub, level = 2, plain, titleAction, children }: { /** A settings row's name rather than a heading: body weight. */ plain?: boolean; title: React.ReactNode; info?: React.ReactNode; sub?: React.ReactNode; level?: 2 | 3; titleAction?: React.ReactNode; children?: React.ReactNode }) {
   const { button, panel } = useInfo(typeof title === "string" ? title : "this", info);
   const H = level === 2 ? "h2" : "h3";
   return (
     <>
-      <div className="card-head"><span className="card-title"><H>{title}</H>{button}{titleAction}</span>{children}</div>
+      <div className={plain ? "card-head plain" : "card-head"}><span className="card-title"><H>{title}</H>{button}{titleAction}</span>{children}</div>
       {sub && <p className="sub">{sub}</p>}
       {panel}
     </>
@@ -792,6 +789,13 @@ export function Switch({ checked, onChange, small, ...rest }: { checked: boolean
 export function Info({ about, children }: { about: string; children: React.ReactNode }) {
   const { button, panel } = useInfo(about, children);
   return <>{button}{panel}</>;
+}
+
+/** Focus a field from code. iOS opens a picker that gets the focus, so on a touch screen the row around it takes it instead. */
+export function focusField(el: HTMLElement | null | undefined, options?: FocusOptions) {
+  const row = el instanceof HTMLSelectElement && !matchMedia("(pointer: fine)").matches ? el.closest<HTMLElement>(".field, .switcher, .group") : null;
+  if (row) row.tabIndex = -1;
+  (row ?? el)?.focus(options);
 }
 
 export function Field({ label, htmlFor, children, hint, info }: { label: string; htmlFor?: string; children: React.ReactNode; hint?: React.ReactNode; info?: React.ReactNode }) {
@@ -830,8 +834,7 @@ export function ListFields({ id, label, item, values, onChange, info, placeholde
           <input id={`${id}-${i}`} aria-label={`${one} ${i + 1}`} value={v} placeholder={placeholder} maxLength={200} autoComplete="off"
             onChange={(e) => onChange(values.map((x, j) => (j === i ? e.target.value : x)))}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing && v.trim()) { e.preventDefault(); more(); } }} />
-          <button type="button" className="row-x" aria-label={`Remove ${v.trim() || `${item} ${i + 1}`}`}
-            onClick={() => { onChange(values.filter((_, j) => j !== i)); add.current?.focus(); }}>×</button>
+          <RemoveButton label={`Remove ${v.trim() || `${item} ${i + 1}`}`} onClick={() => { onChange(values.filter((_, j) => j !== i)); add.current?.focus(); }} />
         </div>
       ))}
       <button type="button" className="small-btn" ref={add} disabled={values.length >= max} onClick={more} data-testid={`${id}-add`}>+ Add {values.length ? "another " : `${/^[aeiou]/.test(item) ? "an" : "a"} `}{item}</button>
@@ -1222,17 +1225,18 @@ export function Menu({ items, label = "More actions", icon, primary }: { items: 
     if (!open) { setPlace(null); return; }
     const pop = ref.current?.querySelector<HTMLElement>(".menu-pop");
     if (!pop || !btn.current || !ref.current) return;
-    pop.scrollIntoView({ block: "nearest" }); // the page moves up when it can, so the whole menu shows
     const b = btn.current.getBoundingClientRect(), at = ref.current.getBoundingClientRect();
     const box = btn.current.closest("main")?.getBoundingClientRect() ?? { top: 0, bottom: window.innerHeight };
     const top = Math.max(box.top, 0) + 8, bottom = Math.min(box.bottom, window.innerHeight) - 8;
-    const below = bottom - b.bottom, above = b.top - top, need = pop.scrollHeight;
+    const below = bottom - b.bottom - 4, above = b.top - top - 4, need = pop.offsetHeight; // 4: the gap to its button
     if (need <= below) setPlace({ up: false, max: below });
     else if (need <= above) setPlace({ up: true, max: above });
     else {
       // Fits neither side: slide it up over its own button, as far as needed (scrolling inside only if taller than the view).
       const y = Math.max(top, bottom - need);
-      setPlace({ up: false, max: bottom - y, top: y - at.top });
+      // Taller than the view: it ends halfway down a row, so it's plain that there's more to scroll to.
+      const rows = need > bottom - y ? itemEls().map((el) => el.offsetTop + el.offsetHeight / 2).filter((mid) => mid <= bottom - y) : [];
+      setPlace({ up: false, max: rows.length ? rows[rows.length - 1] : bottom - y, top: y - at.top });
     }
   }, [open, items.length]);
   const placed = place != null;
@@ -1240,8 +1244,17 @@ export function Menu({ items, label = "More actions", icon, primary }: { items: 
     if (!open || !placed) return; // focus once it's placed (it's hidden while measured)
     itemEls()[0]?.focus({ preventScroll: true });
     const outside = (e: Event) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    // The page scrolled under it (a mouse wheel or trackpad): its room has changed, so it closes, as iOS's own do.
+    const at = btn.current?.getBoundingClientRect().top ?? 0;
+    const scrolled = (e: Event) => {
+      if (ref.current?.contains(e.target as Node) || !(e.target as Node).contains(ref.current)) return;
+      if (Math.abs((btn.current?.getBoundingClientRect().top ?? at) - at) < 4) return; // a scroll from before it opened
+      if (ref.current?.contains(document.activeElement)) btn.current?.focus({ preventScroll: true });
+      setOpen(false);
+    };
     document.addEventListener("pointerdown", outside);
-    return () => document.removeEventListener("pointerdown", outside);
+    document.addEventListener("scroll", scrolled, true);
+    return () => { document.removeEventListener("pointerdown", outside); document.removeEventListener("scroll", scrolled, true); };
   }, [open, placed]);
   // Keep the open menu on screen sideways: it hangs from the button's right edge, so a ⋯ near the left (an opened recipe's
   // Brew · Edit · ⋯) would run off that side. Up/down placement is `place` above.
@@ -1249,7 +1262,9 @@ export function Menu({ items, label = "More actions", icon, primary }: { items: 
     const pop = ref.current?.querySelector<HTMLElement>(".menu-pop");
     if (!open || !pop || !place) return;
     pop.style.transform = "";
+    pop.style.animation = "none"; // measured at its full size, not while it grows
     const r = pop.getBoundingClientRect();
+    pop.style.animation = "";
     const margin = 8, vw = document.documentElement.clientWidth;
     let dx = 0;
     if (r.left < margin) dx = margin - r.left;
@@ -1401,33 +1416,50 @@ export function ElevationInput({ id, low, high, onChange }: { id: string; low: n
   return (
     <div className="elev-range">
       {/* Short placeholders: at 320 px each box is about five characters wide. */}
-      <NumInput id={`${id}Low`} aria-label={`Elevation (${unit === "ft" ? "feet" : "metres"}), or the bottom of a range`} value={show(low)} decimals={0} min={0} max={max} placeholder="low"
+      <UnitInput unit={unit} id={`${id}Low`} aria-label={`Elevation (${unit === "ft" ? "feet" : "meters"}), or the bottom of a range`} value={show(low)} decimals={0} min={0} max={max} placeholder="low"
         onChange={(n) => onChange(n == null ? null : fromUnit(n, unit), high)} />
       <span aria-hidden="true">–</span>
-      <NumInput id={`${id}High`} aria-label={`Elevation, top of the range (optional, ${unit === "ft" ? "feet" : "metres"})`} value={show(high)} decimals={0} min={0} max={max} placeholder="high"
+      <UnitInput unit={unit} id={`${id}High`} aria-label={`Elevation, top of the range (optional, ${unit === "ft" ? "feet" : "meters"})`} value={show(high)} decimals={0} min={0} max={max} placeholder="high"
         aria-describedby={reversed || topOnly ? `${id}-order` : undefined}
         onChange={(n) => onChange(low, n == null ? null : fromUnit(n, unit))} />
-      <span className="unit">{unit}</span>
       {(reversed || topOnly) && <span className="error small elev-error" id={`${id}-order`} role="alert">{reversed ? "The top is below the bottom." : "A single elevation goes in the first box."}</span>}
     </div>
   );
 }
 
+/** A number with its unit inside the box, at the right edge, so boxes under each other line up whatever they count. */
+export function UnitInput({ unit, ...p }: Parameters<typeof NumInput>[0] & { unit: string }) {
+  return <span className="with-suffix unit-box"><NumInput {...p} aria-describedby={[p["aria-describedby"], p.id && `${p.id}-unit`].filter(Boolean).join(" ") || undefined} /><span className="suffix" id={p.id && `${p.id}-unit`}>{unit}</span></span>;
+}
+
+/** A date with a × that empties it: a phone's date picker often can't. */
+export function DateInput({ value, onChange, label, always, ...p }: {
+  id?: string; value: string; onChange: (v: string) => void; /** What the × clears. */ label?: string; /** There's always a date (a brew's day), so no ×. */ always?: boolean;
+  min?: string; max?: string; "aria-label"?: string;
+}) {
+  const box = <input type="date" {...p} value={value} onChange={(e) => onChange(e.target.value)} />;
+  if (always) return box;
+  // The × is always there, disabled while it's empty: phones' date pickers often can't empty a date. Focus goes back to the box only with a
+  // mouse or keyboard: on a touch screen that would open the picker.
+  return <div className="date-clear">{box}
+    <RemoveButton testId={p.id && `${p.id}-clear`} label={`Clear ${label}`} title="Clear" disabled={!value} onClick={() => { onChange(""); if (p.id && matchMedia("(pointer: fine)").matches) document.getElementById(p.id)?.focus(); }} /></div>;
+}
+
 /** Temperature field: the database keeps °C; the user types in their unit. */
 export function TempInput({ id, value, onChange }: { id: string; value: number | null; onChange: (c: number | null) => void }) {
   const { limits } = useData();
-  const { unit } = useTemp();
+  const { unit, label } = useTemp();
   const lim = limits?.tempC;
   const f = unit === "F";
   return (
-    <NumInput
+    <div className="with-suffix"><NumInput
       id={id}
       value={value == null ? null : f ? Math.round(cToF(value)) : value}
       onChange={(n) => onChange(n == null ? null : f ? fToC(n) : n)}
       min={lim ? (f ? Math.floor(cToF(lim.min)) : lim.min) : undefined}
       max={lim ? (f ? Math.ceil(cToF(lim.max)) : lim.max) : undefined}
       decimals={0}
-    />
+    /><span className="suffix">{label}</span></div>
   );
 }
 
@@ -1464,7 +1496,7 @@ export function AutoTextarea({ value, singleLine, onChange, onKeyDown, className
   const fit = () => { const el = ref.current; if (!el) return; el.style.height = "auto"; el.style.height = `${el.scrollHeight}px`; };
   useLayoutEffect(fit, [value]);
   useEffect(() => { const ro = new ResizeObserver(fit); if (ref.current) ro.observe(ref.current); return () => ro.disconnect(); }, []);
-  return <textarea ref={ref} rows={1} value={value} enterKeyHint={singleLine ? "done" : undefined} className={`auto-grow ${className ?? ""}`} {...rest}
+  return <textarea ref={ref} rows={1} value={value} enterKeyHint={singleLine ? "done" : undefined} className={`auto-grow ${singleLine ? "one-line" : ""} ${className ?? ""}`} {...rest}
     onKeyDown={(e) => { if (singleLine && e.key === "Enter") e.preventDefault(); onKeyDown?.(e); }}
     onChange={(e) => { if (singleLine && /[\r\n]/.test(e.target.value)) e.target.value = e.target.value.replace(/\s*[\r\n]+\s*/g, " "); onChange?.(e); }} />;
 }

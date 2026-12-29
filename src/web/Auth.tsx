@@ -145,11 +145,11 @@ export function AuthGate({ children }: { children: ReactNode }) {
     return (
       <div className="shell"><main>
         {failed ? (
-          <div className="stack" style={{ padding: 24 }}>
+          <div className="stack page-wait">
             <p>Brewlab can't be reached right now.</p>
             <button onClick={reload}>Try again</button>
           </div>
-        ) : <p className="muted" style={{ padding: 24 }}>Loading…</p>}
+        ) : <p className="muted page-wait">Loading…</p>}
       </main></div>
     );
   }

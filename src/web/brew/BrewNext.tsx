@@ -3,9 +3,10 @@ import { methodOf } from "../grindui";
 import { useBrewVocab } from "./Advice";
 import { useEffect, useMemo, useState } from "react";
 import type { Bag, Recipe } from "../api";
-import { Switch, CardHead, NumInput, useData, useVocab } from "../ui";
+import { Switch, CardHead, useData, useVocab, UnitInput } from "../ui";
 import { effectiveWindow } from "../../shared/coffee";
 import { freshnessAge, type RestState } from "../../shared/stash";
+import { inUse } from "../../shared/gear";
 import { brewNext, stashLow } from "../../shared/brewnext";
 
 export function BrewNextCard({ onBrew, onChoose }: { onBrew: (bag: Bag, recipe: Recipe) => void; onChoose: (bag: Bag) => void }) {
@@ -22,7 +23,7 @@ export function BrewNextCard({ onBrew, onChoose }: { onBrew: (bag: Bag, recipe: 
       return { id: b.id, name: b.name, status: b.status, remainingG: b.remainingG, roastLevel: b.roastLevel, grindSize: b.preGround ? b.grindSize : null, rest, frozen: age.frozen,
         daysToPeakEnd: w && day != null ? w.peakEnd - day : null, daysToRest: w && day != null ? w.rest - day : null };
     });
-    return { picks: brewNext(next, brews, recipes.map((r) => ({ ...r, method: methodOf(r, gear) })), 3, words), low: stashLow(bags, brews, settings.brewNext.lowDays, now) };
+    return { picks: brewNext(next, brews, recipes.filter((r) => gear.every((g) => g.id !== r.brewerId || inUse(g))).map((r) => ({ ...r, method: methodOf(r, gear) })), 3, words), low: stashLow(bags, brews, settings.brewNext.lowDays, now) };
   }, [bags, brews, recipes, vocab, settings, gear, words]);
   if (!settings.brewNext.enabled || (!picks.length && !low)) return null;
   const shown = more ? picks : picks.slice(0, 1);
@@ -68,9 +69,9 @@ export function BrewNextSettingsCard() {
         <Switch aria-label="What should I brew card" checked={s.enabled} onChange={(v) => save({ enabled: v })} />
       </CardHead>
       <div className="pref-row"><label htmlFor="bn-cups">A bag is low from</label>
-        <span className="row"><NumInput id="bn-cups" className="short" value={cups} min={0} max={100} decimals={0} onChange={(n) => { setCups(n); if (ok(n, 100) && n !== s.lowCups) save({ lowCups: n }); }} /><span className="muted">cups left</span></span></div>
+        <UnitInput id="bn-cups" unit="cups left" value={cups} min={0} max={100} decimals={0} onChange={(n) => { setCups(n); if (ok(n, 100) && n !== s.lowCups) save({ lowCups: n }); }} /></div>
       {s.enabled && <div className="pref-row"><label htmlFor="bn-days">The stash is low from (0 = never)</label>
-        <span className="row"><NumInput id="bn-days" className="short" value={days} min={0} max={365} decimals={0} onChange={(n) => { setDays(n); if (ok(n, 365) && n !== s.lowDays) save({ lowDays: n }); }} /><span className="muted">days</span></span></div>}
+        <UnitInput id="bn-days" unit="days" value={days} min={0} max={365} decimals={0} onChange={(n) => { setDays(n); if (ok(n, 365) && n !== s.lowDays) save({ lowDays: n }); }} /></div>}
     </section>
   );
 }

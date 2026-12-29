@@ -111,12 +111,21 @@
     { "id": "body", "label": "Body", "low": "Light", "high": "Heavy", "kind": "flavour" },
     { "id": "sweetness", "label": "Sweetness", "low": "Not sweet", "high": "Sweet", "kind": "flavour" },
     { "id": "aroma", "label": "Aroma intensity", "low": "Faint", "high": "Pronounced", "middle": "Moderate", "kind": "flavour", "named": true },
-    { "id": "bitterness", "label": "Bitterness", "low": "None", "high": "Very bitter", "kind": "flavour", "retired": true }
+    { "id": "bitterness", "label": "Bitterness", "low": "None", "high": "Very bitter", "named": true, "steps": ["none", "a little", "moderate", "fairly bitter", "very bitter"], "kind": "flavour", "retired": true }
   ],
   "filtersAbout": "How the coffee filter field behaves per method: filterPlaceMethods ask whether it sits under or over the coffee, filterNoMethods are brewed without one, and filterBuiltInMethods usually have the brewer's own filter, so the field waits behind Add a filter.",
   "filterPlaceMethods": ["espresso", "rapid", "aeropress"],
   "filterNoMethods": ["turkish"],
   "filterBuiltInMethods": ["espresso", "moka", "immersion", "coldbrew"],
+  "quickRatiosAbout": "The ratio buttons under Coffee, Water and Ratio, as water to coffee (16 = 1:16), by grind category; one left out uses the usual filter ratios. Up to six fit a phone's row.",
+  "quickRatios": {
+    "turkish": [8, 9, 10],
+    "espresso": [1.5, 2, 2.5, 3],
+    "moka": [7, 8, 10],
+    "aeropress": [6, 7.5, 10, 13, 15, 16],
+    "rapid": [3.6, 4, 6, 8, 10, 15],
+    "coldbrew": [4, 5, 8, 10, 12, 15]
+  },
   "drinksAbout": "What an espresso or moka brew was made into (asked for the drinkMethods only). A milk drink's milkG is a typical amount in grams, shown as a hint and never filled in for you. Aliases are matched when a drink is saved; anything else is kept as typed.",
   "drinkMethods": ["espresso", "moka"],
   "methodDrinksAbout": "What Insights' Drinks card calls a brew with no drink or milk recorded, by grind category; one left out counts as not recorded. Never saved on the brew.",
@@ -143,6 +152,17 @@
     { "label": "Almond" },
     { "label": "Soy", "aliases": ["soya"] },
     { "label": "Coconut" }
+  ],
+  "accessoriesAbout": "Types of accessory in Gear (Accessories). `plural` is the heading on the page, `group` puts several types under one heading, `icon` is the picture without a photo. Anything not listed can be typed in as your own.",
+  "accessories": [
+    { "label": "Kettle", "plural": "Kettles", "aliases": ["electric kettle", "gooseneck kettle"], "icon": "kettle" },
+    { "label": "Scale", "plural": "Scales", "aliases": ["coffee scale"], "icon": "scale" },
+    { "label": "Server", "plural": "Servers", "aliases": ["carafe", "range server", "decanter"], "icon": "server" },
+    { "label": "Storage", "plural": "Storage", "aliases": ["canister", "container"], "icon": "storage" },
+    { "label": "Tamper", "plural": "Tampers", "group": "Puck prep", "icon": "tool" },
+    { "label": "WDT tool", "plural": "WDT tools", "aliases": ["wdt"], "group": "Puck prep", "icon": "tool" },
+    { "label": "Distributor", "plural": "Distributors", "aliases": ["leveler", "leveller"], "group": "Puck prep", "icon": "tool" },
+    { "label": "Dosing funnel", "plural": "Dosing funnels", "aliases": ["funnel"], "group": "Puck prep", "icon": "tool" }
   ],
   "grindSizesAbout": "Grind sizes in words, for pre-ground coffee and blade grinders, finest first. 'suits' and 'looks' describe a size; 'sizesFor' lists the sizes a method is usually brewed with, the usual one first. A bag ground to another size gets a note when it's brewed, never a refusal. From the grind charts in 'grindSizesSources'. They disagree a little (moka is medium-fine at its fine end; a drip machine is medium for flat baskets and medium-fine for cone ones), so a method lists each size they give. The Rapid Brewer isn't on them: it sits between AeroPress and pour-over, like in Brewlab's grind categories.",
   "grindSizesSources": ["https://www.homegrounds.co/coffee-grind-chart/", "https://honestcoffeeguide.com/guides/coffee-grind-size-chart/", "https://www.webstaurantstore.com/article/578/coffee-grind-chart.html"],

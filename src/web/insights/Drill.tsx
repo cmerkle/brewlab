@@ -1,6 +1,7 @@
+import type React from "react";
 import type { ReactNode } from "react";
-import type { Brew } from "../api";
-import { fmtDate, fmtRating, FullScreen } from "../ui";
+import type { Brew, Gear } from "../api";
+import { fmtDate, fmtRating, FullScreen, useMoney } from "../ui";
 import { SliderDots } from "../brew/Advice";
 import type { SliderDef } from "../../shared/suggest";
 import { ROASTER_NOTE_SCALE } from "../../shared/roaster-notes";
@@ -15,6 +16,8 @@ export type Drill = {
   title: string; sub?: string; period?: string; noun?: "brew" | "cup"; testId?: string;
   cups?: Cup[]; bags?: InsightBag[]; uses?: InsightUse[]; coverage?: string; coffeeGrams?: boolean;
   caffeine?: boolean;
+  /** Gear bought, with what it cost. */
+  gear?: Gear[];
   /** The cups in parts, each under its own heading (a filter's: by what it was used with); together they are `cups`. */
   groups?: { label: string; cups: Cup[] }[];
   chart?: ReactNode; scales?: SliderDef[];
@@ -47,6 +50,12 @@ const leave = (d: Drill, open: () => void) => () => {
 export function DrillSheet({ d, onClose, onOpen }: { d: Drill; onClose: () => void; onOpen: (b: Brew) => void }) {
   const newest = (l: Cup[]) => [...l].sort((a, b) => b.brewedAt.localeCompare(a.brewedAt));
   const list = newest(d.cups ?? []);
+  const money = useMoney(), bought = d.bags || d.gear;
+  const link = (hash: string) => ({ href: hash, onClick: (e: React.MouseEvent) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    afterDrill(onClose, leave(d, () => { location.hash = hash; }));
+  } });
   const rows = (cups: Cup[]) => (
     <ul className="taste-cups">
       {cups.map((b) => (
@@ -72,8 +81,8 @@ export function DrillSheet({ d, onClose, onOpen }: { d: Drill; onClose: () => vo
     <FullScreen title={d.title} onClose={onClose}>
       <div className="stack" data-testid={d.testId ?? "taste-drill"}>
         {d.sub && <p className="muted small">{d.sub}</p>}
-        <p className={d.caffeine ? "row muted small" : "muted small"}>{[d.period, d.bags ? plural(d.bags.length, "bag") : plural(list.length, d.noun ?? "cup"),
-          !d.period ? plural(T.coffeesIn(list), "coffee") : null].filter(Boolean).join(" · ")}{d.caffeine && <CaffeineInfo />}</p>
+        <p className={d.caffeine ? "row muted small" : "muted small"}>{[d.period, bought ? [d.bags?.length ? plural(d.bags.length, "bag") : null, d.gear?.length ? plural(d.gear.length, "piece") + " of gear" : null].filter(Boolean).join(" and ") : plural(list.length, d.noun ?? "cup"),
+          !d.period && !bought ? plural(T.coffeesIn(list), "coffee") : null].filter(Boolean).join(" · ")}{d.caffeine && <CaffeineInfo />}</p>
         {d.scales?.length ? (
           <p className="small" data-testid="drill-scale-avg">
             {d.scales.map((def, i) => {
@@ -88,16 +97,20 @@ export function DrillSheet({ d, onClose, onOpen }: { d: Drill; onClose: () => vo
         {d.chart}
         {d.bags && <ul className="taste-cups">
           {d.bags.map((b) => <li key={b.id}>
-            <a className="taste-cup" href={`#/brew/stash/bag-${b.id}`} onClick={(e) => {
-              if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-              e.preventDefault();
-              afterDrill(onClose, leave(d, () => { location.hash = `#/brew/stash/bag-${b.id}`; }));
-            }}>
+            <a className="taste-cup" {...link(`#/brew/stash/bag-${b.id}`)}>
               <span>{b.name}
                 {b.roaster && <span className="muted small">{b.roaster}</span>}
                 {bagLine(b) && <span className="muted small">{bagLine(b)}</span>}
               </span>
               <span className="taste-cup-rating muted small">{bagState(b)}</span>
+            </a>
+          </li>)}
+        </ul>}
+        {d.gear && d.gear.length > 0 && <ul className="taste-cups">
+          {d.gear.map((g) => <li key={g.id}>
+            <a className="taste-cup" {...link(`#/brew/gear/edit_${g.id}`)}>
+              <span>{g.name}<span className="muted small">{[g.kind, g.acquiredDate && fmtDate(g.acquiredDate)].filter(Boolean).join(" · ")}</span></span>
+              <span className="taste-cup-rating muted small">{g.price != null ? money.fmt(g.price) : ""}</span>
             </a>
           </li>)}
         </ul>}

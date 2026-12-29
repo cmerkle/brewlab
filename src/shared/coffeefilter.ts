@@ -2,6 +2,7 @@
 // Shapes are data (catalog/filter-fits.json): a filter lists the ones it fits, a brewer the ones it takes. A mismatch is
 // never an error (people fold and trim papers): it only decides what's listed first.
 import type { Method } from "./grind.js";
+import { inUse } from "./gear.js";
 
 export const FILTER_MATERIALS = ["paper", "cloth", "metal", "other"] as const;
 export type FilterMaterial = (typeof FILTER_MATERIALS)[number];
@@ -21,8 +22,8 @@ export function filterFitsBrewer(fits: string[], brewer: { filterFits?: FilterFi
   return brewer.filterFits.some((f) => fits.includes(f.fit) && (!method || !f.methods?.length || f.methods.includes(method)));
 }
 /** Your brewers a filter goes in. */
-export const brewersTaking = <G extends { type: string; filterFits?: FilterFit[] | null }>(fits: string[], gear: G[]) =>
-  gear.filter((g) => g.type === "brewer" && filterFitsBrewer(fits, g) === true);
+export const brewersTaking = <G extends { type: string; retiredDate?: string | null; filterFits?: FilterFit[] | null }>(fits: string[], gear: G[]) =>
+  gear.filter((g) => g.type === "brewer" && inUse(g) && filterFitsBrewer(fits, g) === true);
 
 /** White or natural says how a paper was bleached: other materials have no color. */
 export const colorOf = (f: { material: FilterMaterial; color?: FilterColor | null }): FilterColor | null => (f.material === "paper" ? f.color ?? null : null);

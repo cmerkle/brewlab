@@ -425,6 +425,9 @@ function migrate(db: DB) {
   // The same model's id in CoffeeJSON's gear registry, for opening and sharing CoffeeJSON recipes.
   if (!has("gear_items", "coffeejsonId")) db.exec("ALTER TABLE gear_items ADD COLUMN coffeejsonId TEXT");
   // This gear's own care intervals ({ task: { amount, days } }); a task left out follows Settings.
+  if (!has("gear_items", "photo")) db.exec("ALTER TABLE gear_items ADD COLUMN photo TEXT"); // /uploads/gear-u<uid>-…
+  // An accessory's kind and link; when any gear was bought, for how much and when it stopped being used (src/shared/gear.ts).
+  for (const [c, type] of [["kind", "TEXT"], ["url", "TEXT"], ["acquiredDate", "TEXT"], ["price", "REAL"], ["retiredDate", "TEXT"]]) if (!has("gear_items", c)) db.exec(`ALTER TABLE gear_items ADD COLUMN ${c} ${type}`);
   if (!has("gear_items", "care")) db.exec("ALTER TABLE gear_items ADD COLUMN care TEXT");
   // The CoffeeJSON element a recipe or bag was opened from ({ raw, base }), sent on again when it's shared.
   if (!has("recipes", "coffeejson")) db.exec("ALTER TABLE recipes ADD COLUMN coffeejson TEXT");
@@ -432,6 +435,7 @@ function migrate(db: DB) {
   // Water recipes: a recipe's default water and the water a brew used (name kept if the water is deleted).
   // Coffee used without a logged brew (set via "edit what's left"); remaining = size − brews − this.
   if (!has("inventory_items", "tastingNotes")) db.exec("ALTER TABLE inventory_items ADD COLUMN tastingNotes TEXT NOT NULL DEFAULT '[]'"); // JSON tags
+  if (!has("coffee_filters", "photo")) db.exec("ALTER TABLE coffee_filters ADD COLUMN photo TEXT");
   if (!has("coffee_filters", "stockCount")) db.exec("ALTER TABLE coffee_filters ADD COLUMN stockCount INTEGER; ALTER TABLE coffee_filters ADD COLUMN stockFrom TEXT");
   if (!has("inventory_items", "unloggedG")) db.exec("ALTER TABLE inventory_items ADD COLUMN unloggedG REAL NOT NULL DEFAULT 0");
   if (!has("inventory_items", "frozenPeriods")) db.exec("ALTER TABLE inventory_items ADD COLUMN frozenPeriods TEXT NOT NULL DEFAULT '[]'");

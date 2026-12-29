@@ -7,7 +7,7 @@ import { blendWords, varietySuggestions, type Component } from "../../shared/com
 import { decafWords, separateDecaffeination, type Decaffeination } from "../../shared/decaffeination";
 import { BlendFields, DecaffeinationField, EMPTY_PART, formPart, type FormPart } from "../brew/Stash";
 import { api, ApiError, type Avoid, type Edition, type Pick, type Tasting } from "../api";
-import { useData, useDemo, useVocab, useElevation, ElevationInput, TagInput, ListTextInput, useUsedValues, asSuggestions, Field, ChoiceField, FullScreen, ErrorBox, NumInput, fmtDate, confirmDiscard, CardHead, Info, Menu, useMoney, foundPriceNote } from "../ui";
+import { useData, useDemo, useVocab, useElevation, ElevationInput, TagInput, ListTextInput, useUsedValues, asSuggestions, Field, ChoiceField, FullScreen, ErrorBox, UnitInput, fmtDate, confirmDiscard, CardHead, Info, Menu, useMoney, foundPriceNote } from "../ui";
 import { Taste } from "./Taste";
 
 interface Board {
@@ -251,7 +251,7 @@ function Tastings() {
             <header><h3>{t.name}</h3><span className={`verdict ${t.verdict}`}>{VERDICTS.find((v) => v.id === t.verdict)?.label ?? t.verdict}</span></header>
             <div className="muted small">{[t.roaster, t.origin, t.processMethod].filter(Boolean).join(" · ")} · {fmtDate(t.createdAt)}</div>
             {t.notes && <p className="small">{t.notes}</p>}
-            <div className="row wrap"><button onClick={() => openEdit(t)}>Edit</button><button className="danger" onClick={async () => { if (confirm(`Remove ${t.name} from the tasting log?`)) { await api.del(`/api/discover/tastings/${t.id}`); load(); } }}>Remove</button></div>
+            <div className="row wrap"><button className="small-btn" onClick={() => openEdit(t)}>Edit</button><button className="small-btn danger" onClick={async () => { if (confirm(`Remove ${t.name} from the tasting log?`)) { await api.del(`/api/discover/tastings/${t.id}`); load(); } }}>Remove</button></div>
           </li>
         ))}
       </ul>
@@ -432,7 +432,7 @@ function CandidateCard({ candidate: c, reload, onEdit }: { candidate: Record<str
     {c.tastingNotes && <p><strong>Notes:</strong> {c.tastingNotes}</p>}
     {c.whyFit && <p className="small"><strong>Why it fits:</strong> <LinkedText text={c.whyFit} /></p>}
     {httpUrl(c.url) && <a className="small" href={httpUrl(c.url)!} target="_blank" rel="noreferrer noopener">Roaster page ↗</a>}
-    <div className="row wrap"><button onClick={onEdit}>Edit</button><button className="danger" onClick={() => act(async () => { await api.del(`/api/discover/candidates/${c.id}`); reload(); }, "Candidate removed")}>Remove</button></div>
+    <div className="row wrap"><button className="small-btn" onClick={onEdit}>Edit</button><button className="small-btn danger" onClick={() => act(async () => { await api.del(`/api/discover/candidates/${c.id}`); reload(); }, "Candidate removed")}>Remove</button></div>
   </article>;
 }
 
@@ -519,7 +519,7 @@ function CandidateForm({ candidate, onClose, onSaved }: { candidate?: Record<str
   return <FullScreen title={candidate ? "Edit candidate" : "Add candidate"} onClose={close}
     footer={<div className="row"><button onClick={close}>Cancel</button><button className="primary grow" onClick={addCand} disabled={saving}>{saving ? "Saving…" : candidate ? "Save candidate" : "Add candidate"}</button></div>}>
       <div className="stack form grouped" data-testid="candidate-form">
-        {!demo && <div className="field">
+        {!demo && <div className="field panel">
           <label htmlFor="c-link">Fill from a roaster product link</label>
           <div className="row import-link-row">
             <input id="c-link" type="url" placeholder="https://roaster.example/products/coffee" value={link} onChange={(e) => setLink(e.target.value)} />
@@ -552,8 +552,8 @@ function CandidateForm({ candidate, onClose, onSaved }: { candidate?: Record<str
             suggestions={noteSuggestions} placeholder="e.g. strawberry, then Enter" />
         </div>
         <div className="group">
-          <Field label={`Price (${f.priceCurrency ?? money.code})`} htmlFor="c-price"><NumInput id="c-price" value={f.priceAmount} onChange={(n) => set("priceAmount", n)} decimals={currencyDecimals(f.priceCurrency ?? money.code)} /></Field>
-          {t("url", "Roaster product page")}
+          <Field label="Price" htmlFor="c-price"><UnitInput unit={f.priceCurrency ?? money.code} id="c-price" value={f.priceAmount} onChange={(n) => set("priceAmount", n)} decimals={currencyDecimals(f.priceCurrency ?? money.code)} /></Field>
+          {t("url", "Product link")}
         </div>
         <div className="group">
           {t("whyFit", "Why it fits", true)}

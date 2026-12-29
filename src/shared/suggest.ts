@@ -8,6 +8,7 @@ import { aidenRatioTrial } from "./aidenfit.js";
 import { basketOf, pulsesLogged } from "./aiden.js";
 import type { AidenWater } from "./aidenwater.js";
 import type { FiltersUsed } from "./coffeefilter.js";
+import type { AccessoryKind } from "./gear.js";
 import type { DrinkWord, MilkWord } from "./drinks.js";
 import { againstTarget, targetWords } from "./target.js";
 import { dialToValue, moveGrind, trialGrindMove, type GrinderLike, type Method } from "./grind.js";
@@ -34,8 +35,12 @@ export interface BrewVocab {
   limits: { tempMinC: number; tempMaxC: number; maxChanges: number; grindTrialMaxPct?: { espresso: number; other: number }; grindTrialMinPct?: number; espressoGrindFactor?: number; pairedFilterWaterPct?: number };
   /** Scales a cup is placed on, between two words (stored 1–5, 3 = the middle): sour ↔ bitter, weak ↔ strong … */
   sliders: SliderDef[];
+  /** The ratio card's buttons for methods with their own; the rest use FILTER_RATIOS (brew.ts). */
+  quickRatios?: Partial<Record<Method, number[]>>;
   /** Milk drinks (src/shared/drinks.ts). */
   drinkMethods?: Method[];
+  /** Types of accessory in Gear. */
+  accessories?: AccessoryKind[];
   methodDrinks?: Partial<Record<Method, string>>;
   /** Where the coffee filter field asks for a place, isn't shown, or waits behind a button (src/shared/coffeefilter.ts). */
   filterPlaceMethods?: Method[];
@@ -55,11 +60,14 @@ export interface BrewVocab {
 export interface SliderDef {
   id: string; label: string; low: string; high: string;
   kind?: "dialIn" | "flavour"; middle?: string; target?: "middle" | "high"; lowLeans?: Lean[]; highLeans?: Lean[]; retired?: boolean;
+  /** The five stops in words, where "leaning <word>" wouldn't make sense (a scale from "None"). */
+  steps?: string[];
   /** Its end words don't say what it measures ("faint" … "pronounced"): lists and pickers show the label with them. */
   named?: boolean;
 }
 /** The words for a stop on a scale (1–5): "very sour", "a bit sour", "balanced", …; a flavour scale: "light", "leaning light", … */
 export function stepWord(d: SliderDef, n: number): string {
+  if (d.steps) return d.steps[n - 1];
   const low = d.low.toLowerCase(), high = d.high.toLowerCase();
   if (n === 3) return (d.middle ?? `between ${d.low} and ${d.high}`).toLowerCase();
   if (d.kind !== "dialIn") return n === 1 ? low : n === 5 ? high : `leaning ${n === 2 ? low : high}`;

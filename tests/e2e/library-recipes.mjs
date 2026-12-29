@@ -3,6 +3,7 @@
 // recipes for that brewer (ticked), also for a second copy of the same brewer.
 import assert from "node:assert/strict";
 import { chromium, devices } from "playwright";
+import { checkSpacing } from "./spacing.mjs";
 const base = process.env.BASE ?? "http://127.0.0.1:3175";
 const browser = await chromium.launch();
 const page = await (await browser.newContext({ ...devices["iPhone SE"] })).newPage();
@@ -49,6 +50,7 @@ try {
   const offer = page.getByTestId("library-recipes");
   await offer.locator("li[data-template]").first().waitFor();
   assert.equal(await page.getByRole("dialog").last().locator("h2").first().textContent(), `Recipes for ${pick.name}`);
+  await checkSpacing(page, "Recipes for a new brewer");
   const offered = await offer.locator("li[data-template]").count();
   assert.equal(await offer.locator('input[type="checkbox"]:checked').count(), offered, "the brewer's recipes are ticked");
   await offer.locator(".setup-nav .primary", { hasText: `Add ${offered} recipe` }).click();
@@ -57,6 +59,7 @@ try {
   const papers = page.getByTestId("brewer-filters");
   await papers.getByTestId("filter-library").locator("li").first().waitFor();
   assert.equal(await page.getByRole("dialog").last().locator("h2").first().textContent(), `Filters for ${pick.name}`);
+  await checkSpacing(page, "Filters for a new brewer");
   await papers.getByRole("button", { name: "Not now" }).waitFor();
   const shapes = pick.filterFits?.map((x) => x.fit) ?? (await get("/api/gear")).find((g) => g.catalogId === pick.id || g.id === pick.id).filterFits.map((x) => x.fit);
   const owned = (await get("/api/filters")).length;

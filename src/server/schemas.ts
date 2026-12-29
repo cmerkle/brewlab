@@ -1,4 +1,4 @@
-import { BREW_PHOTO_PATH, MAX_BREW_PHOTOS } from "../shared/brew-photos.js";
+import { BREW_PHOTO_PATH, GEAR_PHOTO_PATH, MAX_BREW_PHOTOS } from "../shared/brew-photos.js";
 import { CATEGORIES, GearCareOwnSchema } from "./catalog.js";
 import { z } from "zod";
 import { httpUrl } from "../shared/url.js";
@@ -223,6 +223,8 @@ export const WaterSchema = z.object({
 });
 
 const filterCount = (least: number) => z.number({ error: "Enter how many" }).int("Enter a whole number").min(least, `Enter at least ${least}`).max(100000, "Enter at most 100000");
+/** A grinder's, brewer's or filter's photo, uploaded with POST /api/gear-photos. Omit to keep it; null removes it. */
+const gearPhoto = z.string().regex(GEAR_PHOTO_PATH, "Invalid photo reference").nullable().optional();
 export const FilterSchema = z.object({
   /** How many there are now: starts or corrects the count; null stops it; left out keeps it as it is. */
   count: filterCount(0).nullable().optional(),
@@ -236,6 +238,7 @@ export const FilterSchema = z.object({
   packSize: z.number({ error: "The pack size must be a number" }).int("The pack size must be a whole number").min(1, "The pack size must be at least 1").max(100000, "The pack size must be at most 100000").nullable().optional(),
   notes: str(2000),
   source: linkUrl,
+  photo: gearPhoto,
 });
 
 /** A pack added to a counted filter (routes-filters.ts). */
@@ -409,6 +412,14 @@ export const GearSchema = z.object({
   category: z.enum(CATEGORIES).nullable().optional(),
   /** This gear's own care: its interval for the maintenance set in Settings (left out = follow it, both null = off) and added reminders. Omit to keep. */
   care: GearCareOwnSchema.nullable().optional(),
+  photo: gearPhoto,
+  /** What an accessory (type "other") is, and its link. These and the next three: omit to keep them. */
+  kind: z.string().trim().max(60, "The type must be at most 60 characters").nullable().optional(),
+  url: linkUrl,
+  acquiredDate: date,
+  price: optNum("price", "Price"),
+  /** The day it stopped being used; null = still used. */
+  retiredDate: date,
 });
 
 export const TastingSchema = z.object({

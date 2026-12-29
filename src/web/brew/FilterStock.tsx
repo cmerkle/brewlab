@@ -1,7 +1,7 @@
 // A filter's ⋯ menu: adding a pack to one you count, and setting it on brews logged before filters were recorded.
 import { useState } from "react";
 import { api, type CoffeeFilter, type Gear } from "../api";
-import { ErrorBox, Field, FullScreen, NumInput, useData, useDiscardGuard } from "../ui";
+import { ErrorBox, Field, FullScreen, NumInput, useData, useDiscardGuard, DateInput } from "../ui";
 import { filterField, filterFitsBrewer, leftWords } from "../../shared/coffeefilter";
 import { localDay } from "../../shared/filters";
 import { METHODS, METHOD_LABELS, type Method } from "../../shared/grind";
@@ -96,8 +96,8 @@ export function PastBrews({ filter: f, onClose }: { filter: CoffeeFilter; onClos
                 {!brewer && <option value="">Choose a brewer…</option>}{brewers.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</select></Field>
               {methods.length > 1 && <Field label="Grind category" htmlFor="pb-method"><select id="pb-method" value={method} onChange={(e) => setChosen(e.target.value as Method | "")}>
                 <option value="">Any</option>{methods.map((m) => <option key={m} value={m}>{METHOD_LABELS[m]}</option>)}</select></Field>}
-              <Field label="From" htmlFor="pb-from"><input id="pb-from" type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} /></Field>
-              <Field label="To" htmlFor="pb-to"><input id="pb-to" type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} /></Field>
+              <Field label="From" htmlFor="pb-from"><DateInput id="pb-from" label="the first day" value={from} max={to || undefined} onChange={setFrom} /></Field>
+              <Field label="To" htmlFor="pb-to"><DateInput id="pb-to" label="the last day" value={to} min={from || undefined} onChange={setTo} /></Field>
             </div>
             <p className="hint" role="status" data-testid="past-match">{!brewer ? "Choose the brewer you used it on." : match.length
               ? `${brewsWord(match.length)} without a filter, ${times.length > 1 && day(times[0]) !== day(times.at(-1)!) ? `${day(times[0])} to ${day(times.at(-1)!)}` : day(times[0])}.` : "No brews without a filter here."} Brews that already have one aren't changed.</p>

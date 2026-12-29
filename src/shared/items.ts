@@ -23,7 +23,7 @@ export interface ItemsFile { format: typeof ITEMS_FORMAT; version: number; app?:
 
 /** What travels for each kind: the fields its editor saves, plus the id (to relink) and, for gear, its library id. */
 export const FIELDS: Record<ItemKind, string[]> = {
-  gear: ["id", "catalogId", "name", "type", "brand", "details", "units", "burrs", "variants", "grindRanges", "defaultMethod", "rangeInfo", "category", "automatic", "profiles", "filterFits", "coffeejsonId", "care"],
+  gear: ["id", "catalogId", "name", "type", "brand", "details", "units", "burrs", "variants", "grindRanges", "defaultMethod", "rangeInfo", "category", "automatic", "profiles", "filterFits", "coffeejsonId", "care", "kind", "url"],
   filters: ["id", "catalogId", "catalogSize", "name", "brand", "material", "color", "size", "fits", "packSize", "notes", "source"],
   waters: ["id", "catalogId", "name", "baseId", "baseName", "baseGh", "baseKh", "volume", "volumeUnit", "additives", "concentrate", "notes", "source"],
   bags: ["id", "name", "roaster", "origin", "processMethod", "decaffeination", "variety", "producer", "elevationLow", "elevationHigh", "species", "components", "roastLevel", "roastDate", "restWindow", "amountG", "url", "tastingNotes", "preGround", "grindSize"],
@@ -31,6 +31,8 @@ export const FIELDS: Record<ItemKind, string[]> = {
 };
 /** A bag's own history and opinions: only with "Include personal details". Photos never travel (they're uploads). */
 export const PERSONAL_BAG_FIELDS = ["purchaseDate", "openedDate", "finishedDate", "frozenPeriods", "price", "rating", "notes"];
+
+export const PERSONAL_GEAR_FIELDS = ["acquiredDate", "price", "retiredDate"];
 
 const pick = (r: Row, keys: string[]) => Object.fromEntries(keys.filter((k) => r[k] !== undefined).map((k) => [k, r[k]]));
 
@@ -41,7 +43,7 @@ export function buildItemsFile(data: Record<ItemKind, Row[]>, chosen: Record<Ite
     const c = chosen[k];
     const rows = (data[k] ?? []).filter((r) => c === "all" || c.has(r.id));
     out[k] = rows.map((r) => {
-      const keep = k === "bags" && opts.personal ? [...FIELDS.bags, ...PERSONAL_BAG_FIELDS] : FIELDS[k];
+      const keep = k === "bags" && opts.personal ? [...FIELDS.bags, ...PERSONAL_BAG_FIELDS] : k === "gear" && opts.personal ? [...FIELDS.gear, ...PERSONAL_GEAR_FIELDS] : FIELDS[k];
       const o = pick(r, keep);
       // A water's lines carry only what its editor saves (a library additive's strength comes from the library).
       if (k === "waters") o.additives = (r.additives ?? []).map((l: Row) => pick(l, ["additiveId", "concentrateId", "name", "amount", "unit", "gh", "kh"]));
@@ -163,7 +165,7 @@ export async function runImport(plan: PlannedItem[], skip: Set<PlannedItem>, cal
   const ids = emptyIdMap();
   for (const p of plan) if (p.existingId != null && p.item.id != null) ids[p.kind].set(String(p.item.id), p.existingId);
   const out: ImportOutcome[] = [];
-  const priced = currency ? plan.filter((p) => p.kind === "bags" && p.existingId == null && !skip.has(p) && typeof p.item.price === "number") : [];
+  const priced = currency ? plan.filter((p) => (p.kind === "bags" || p.kind === "gear") && p.existingId == null && !skip.has(p) && typeof p.item.price === "number") : [];
   const converted = new Map<PlannedItem, number | null>();
   let to = currency?.to ?? "";
   if (priced.length) {

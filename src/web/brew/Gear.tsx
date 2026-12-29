@@ -10,16 +10,19 @@ import { api, type Gear as GearT, type RangeInfo } from "../api";
 import { AutoTextarea, Switch, useTabRow, ListFields, copyText, useData, ListTextInput, useUsedValues, asSuggestions, Field, FullScreen, ErrorBox, NumInput, fireAction, useAction, getPref, setPref, Info, Menu, useInfo, useDiscardGuard } from "../ui";
 import { FiltersTab, FitFields, useFilterCatalog } from "./Filters";
 import { GearCard } from "./GearCard";
+import { GearPhotoField } from "./GearPhoto";
+import { OwnedFields, ownedBody, ownedForm, UsedThenRetired } from "./GearOwned";
+import { AccessoriesTab, AccessoryEditor } from "./Accessories";
 import type { FilterFit } from "../../shared/coffeefilter";
-import { tooFewSettings, METHODS, METHOD_LABELS, CATEGORY_METHOD, AUTOMATIC_KINDS, validateRanges, type Method, type GrindRanges } from "../../shared/grind";
+import { settingCount, tooFewSettings, METHODS, METHOD_LABELS, CATEGORY_METHOD, AUTOMATIC_KINDS, validateRanges, type Method, type GrindRanges } from "../../shared/grind";
 import { estimateRanges, estimateNoteFor, type EstimateRules } from "../../shared/estimate";
+import { Fold } from "../parts";
 
 const TYPES = [
   { id: "grinder", slug: "grinders", label: "Grinders" },
   { id: "brewer", slug: "brewers", label: "Brewers" },
   { id: "filter", slug: "filters", label: "Filters" },
-  // Retired type: older installs may still hold some; shown only then, so they can be removed.
-  { id: "other", slug: "other", label: "Other" },
+  { id: "other", slug: "accessories", label: "Accessories" },
 ] as const;
 
 /** The Gear page's tabs (`#/brew/gear/<tab>`), and the piece of gear being edited (`…/edit_<id>`; "_" is never in an id). */
@@ -29,12 +32,12 @@ export const gearEditArg = (id: string) => `edit_${id}`;
 export const gearTabHref = (t: GearSection) => `#/brew/gear/${TYPES.find((x) => x.id === t)!.slug}`;
 /** What the address says: a tab, or a piece of gear on its own tab (a link from before the tabs has its bare id); else the tab last used on this device. */
 function gearRoute(arg: string, gear: GearT[]): { tab: GearSection; editId: string | null } {
-  const shown = (t: GearSection | undefined) => (t && (t !== "other" || gear.some((g) => g.type === "other")) ? t : null);
+  if (arg === "other") arg = "accessories"; // the tab's address before 0.27
   const named = TYPES.find((t) => t.slug === arg);
   // Filters are their own table (Filters.tsx), so `filter` is never a gear item's type.
   const item = named || !arg ? undefined : gear.find((g) => g.id === (arg.startsWith("edit_") ? arg.slice(5) : arg));
   const last = TYPES.find((t) => t.id === getPref<string>(GEAR_TAB_PREF, "grinder"));
-  return { tab: shown(named?.id) ?? shown(item?.type) ?? shown(last?.id) ?? "grinder", editId: item?.id ?? null };
+  return { tab: named?.id ?? item?.type ?? last?.id ?? "grinder", editId: item?.id ?? null };
 }
 
 export function GearTabs({ active }: { active: string }) {
@@ -45,7 +48,7 @@ export function GearTabs({ active }: { active: string }) {
   return (
     <nav className="tabs" aria-label="Gear sections" data-testid="gear-tabs" ref={nav}>
       {/* Views of one page, like Insights' tabs: switching replaces the history entry, so Back leaves Gear. */}
-      {TYPES.filter((t) => t.id !== "other" || gear.some((g) => g.type === "other")).map((t) => <a key={t.id} href={gearTabHref(t.id)} className={tab === t.id ? "on" : ""}
+      {TYPES.map((t) => <a key={t.id} href={gearTabHref(t.id)} className={tab === t.id ? "on" : ""}
         aria-current={tab === t.id ? "page" : undefined} data-testid={`gear-tab-${t.slug}`}
         onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); location.replace(gearTabHref(t.id)); }}>
         {t.label}{due(t.id) && <><span className="tab-dot" aria-hidden="true" /><span className="sr-only"> (gear care due)</span></>}</a>)}
@@ -56,9 +59,9 @@ export function GearTabs({ active }: { active: string }) {
 /** The title bar's + on Gear: for what the tab holds. (A Brewlab JSON file has no filters.) */
 export function GearAddMenu({ active, onImport }: { active: string; onImport: () => void }) {
   const { gear } = useData();
-  const t = gearRoute(active, gear).tab, what = t === "other" ? "grinder" : t;
+  const t = gearRoute(active, gear).tab, what = t === "other" ? "accessory" : t;
   return <Menu label="Add gear" icon="plus" primary items={[
-    { label: `New ${what}…`, onClick: () => fireAction("add-custom-gear"), testId: "add-blank" }, { label: `${what[0].toUpperCase()}${what.slice(1)} library…`, onClick: () => fireAction("add-gear"), testId: "add-new" },
+    { label: `New ${what}…`, onClick: () => fireAction("add-custom-gear"), testId: "add-blank" }, ...(t === "other" ? [] : [{ label: `${what[0].toUpperCase()}${what.slice(1)} library…`, onClick: () => fireAction("add-gear"), testId: "add-new" }]),
     { label: "Import Brewlab JSON…", onClick: onImport, testId: "add-import" },
   ]} />;
 }
@@ -75,7 +78,7 @@ export function Gear({ arg }: { arg: string }) {
   const [picking, setPicking] = useState(false);
   const kind: GearTab = tab === "brewer" ? "brewer" : "grinder";
   const [blank, setBlank] = useState<GearTab>(kind);
-  useAction("add-gear", () => { if (tab !== "filter") setPicking(true); }); // Filters.tsx has its own
+  useAction("add-gear", () => { if (tab === "other") setEditing("new"); else if (tab !== "filter") setPicking(true); }); // Filters.tsx has its own
   useAction("add-custom-gear", () => { if (tab === "filter") return; setBlank(kind); setEditing("new"); });
   // A brewer just added (library or custom): offer the library's recipes and filters for it.
   const [offer, setOffer] = useState<BrewerOffer | null>(null);
@@ -103,28 +106,33 @@ export function Gear({ arg }: { arg: string }) {
       if (g) setEditing(g);
     }
   }, [editId, gear]);
+  const [convert, setConvert] = useState(false); // an old "Other" item opened as the grinder or brewer it is
   const close = () => {
     setEditing(null);
+    setConvert(false);
     if (arg && !TYPES.some((t) => t.slug === arg)) setLand(tab); // opened by a link to this piece: on to its tab
   };
   return (
     <div className="stack">
       {tab === "filter" && <FiltersTab />}
-      {TYPES.filter((t) => t.id === tab && t.id !== "filter").map((t) => {
+      {tab === "other" && <AccessoriesTab onEdit={setEditing} onAdd={() => setEditing("new")} />}
+      {TYPES.filter((t) => t.id === tab && t.id !== "filter" && t.id !== "other").map((t) => {
         const items = gear.filter((g) => g.type === t.id);
         return (
           <section key={t.id}>
             <h2 className="sr-only">{t.label}</h2>
-            {loaded && items.length === 0 && <div className="card"><p>No {t.label.toLowerCase()} yet.</p>
+            {loaded && items.length === 0 && <div className="card"><h2>No {t.label.toLowerCase()} yet</h2>
               <div className="row wrap"><button className="primary" onClick={() => setPicking(true)}>Add from the library</button></div></div>}
-            <div className="cards gear-cards">
-              {items.map((g) => <GearCard key={g.id} gear={g} onEdit={() => setEditing(g)} />)}
-            </div>
+            <UsedThenRetired items={items}>{(list) => <div className="cards gear-cards">
+              {list.map((g) => <GearCard key={g.id} gear={g} photos={items.some((x) => x.photo)} onEdit={() => setEditing(g)} />)}
+            </div>}</UsedThenRetired>
           </section>
         );
       })}
       {picking && <LibraryPicker kind={kind} onClose={() => setPicking(false)} onCustom={() => { setPicking(false); setBlank(kind); setEditing("new"); }} onAdded={(g) => void added(g)} />}
-      {editing && <GearEditor item={editing === "new" ? null : editing} startType={blank} onClose={close} onCreated={(g) => void added(g)} />}
+      {editing && !convert && (editing === "new" ? tab === "other" : editing.type === "other")
+        ? <AccessoryEditor item={editing === "new" ? null : editing} onClose={close} onCreated={(g) => void added(g)} onConvert={() => setConvert(true)} />
+        : editing && <GearEditor item={editing === "new" ? null : editing} startType={blank} onClose={close} onCreated={(g) => void added(g)} />}
       {offer && <LibraryRecipes brewer={offer} onClose={() => setOffer(null)} onDone={() => { setOffer(null); setPicking(false); }} />}
     </div>
   );
@@ -132,9 +140,9 @@ export function Gear({ arg }: { arg: string }) {
 
 type RangeForm = Partial<Record<Method, { low: number | null; high: number | null }>>;
 
-export type AssistantGearDraft = { name: string | null; type: GearT["type"] | null; brand: string | null; details: string | null; units: string | null; burrs: string | null; variants?: string[] | null; defaultMethod: Method | null; automatic?: boolean | null; /** A blade grinder (no dial). */ blade?: boolean | null };
+export type AssistantGearDraft = { kind?: string | null; url?: string | null; acquiredDate?: string | null; price?: number | null; retiredDate?: string | null; name: string | null; type: GearT["type"] | null; brand: string | null; details: string | null; units: string | null; burrs: string | null; variants?: string[] | null; defaultMethod: Method | null; automatic?: boolean | null; /** A blade grinder (no dial). */ blade?: boolean | null };
 /**
- * `template`: a library entry (GET /api/catalog/gear/:id) to start from: its specs, cited ranges and their source are
+ * `template`: a library entry (with `draft`: only its date, price and no longer used) (GET /api/catalog/gear/:id) to start from: its specs, cited ranges and their source are
  * filled in, and Save installs it from the library (linked, so library updates still apply), then saves any changes.
  */
 export function GearEditor({ item, startType = "grinder", template, onClose, draft, onSaved, onCreated, resume, onEdit, warnings, aiEdit, changes, onDiscard }: { item: GearT | null; /** A blank one's type (the tab it was added from). */ startType?: "grinder" | "brewer"; template?: GearT; onClose: () => void; draft?: AssistantGearDraft; onSaved?: () => void; /** A new item, once saved. */ onCreated?: (g: GearT) => void } & DraftProps) {
@@ -173,6 +181,8 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
     secondaryEnabled: Boolean(base?.secondaryLabel),
     direction: base?.direction ?? "coarser-up" as "coarser-up" | "finer-up",
     care: careForm(src?.care),
+    photo: src?.photo ?? null as string | null,
+    ...ownedForm(item ?? draft),
     ...((resume?.f ?? {}) as {}),
     // Edits kept by a version before 0.26 have them as one text with commas.
     ...(typeof resume?.f?.variants === "string" ? { variants: resume.f.variants.split(",").map((s: string) => s.trim()).filter(Boolean) as string[] } : {}),
@@ -180,6 +190,7 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
   // Grinders and brewers are separate (owner, 2026-12-27): one never becomes the other (the server refuses it too). Asked only
   // for something that is neither: an old "Other", or an assistant draft that doesn't say.
   const [askType] = useState(f.type === "other" || src?.type === "other" || (!item && !template && draft != null && !draft.type));
+  const [uploading, setUploading] = useState(false);
   const [spans, setSpans] = useState<Partial<Record<Method, number>>>(() => resume?.spans ?? ({ ...base?.adjustmentSpans }));
   // Brew methods this grinder can do (unticked = can't; its range is dropped on save).
   const [cannot, setCannot] = useState<Method[]>(() => resume?.cannot ?? [...(base?.unsupported ?? [])]);
@@ -267,7 +278,7 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
       if (f.secondaryEnabled && !f.secondaryLabel.trim()) return setError("Name the secondary adjustment, such as Micro setting.");
       if (tooFewSettings(f)) return setError(f.min != null && f.max != null && f.min >= f.max
         ? "The physical max must be higher than the physical min."
-        : `A step of ${Math.round(f.step! * 1000) / 1000} leaves almost no settings up to ${f.max}. Step is the size of one click or mark, usually 1.`);
+        : `A step of ${Math.round(f.step! * 1000) / 1000} leaves only ${settingCount(f)} setting${settingCount(f) === 1 ? "" : "s"} up to ${f.max}. Step is the size of one click or mark, usually 1.`);
       if (f.safeMin != null && f.safeMax != null && f.safeMin > f.safeMax) return setError("The safe operating minimum must not exceed the maximum.");
       if (f.contactDial != null && ((f.min != null && f.contactDial < f.min) || (f.max != null && f.contactDial > f.max))) return setError("The burr contact point must be on the dial (between the physical min and max).");
       if (f.safeMin != null && f.max != null && f.safeMin > f.max) return setError("The safe operating minimum must not exceed the physical maximum.");
@@ -303,6 +314,8 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
       variants: f.type === "brewer" || (f.type === "grinder" && (f.variants.some((v: string) => v.trim()) || src?.variants)) ? f.variants.map((s: string) => s.trim()).filter(Boolean) : null,
       defaultMethod: f.type === "brewer" ? f.defaultMethod : null, automatic: f.type === "brewer" ? f.automatic : null, profiles: f.type === "brewer" ? f.profiles : null, grindRanges,
       category: f.category || null,
+      ...ownedBody(f, item),
+      ...(f.photo !== (src?.photo ?? null) ? { photo: f.photo } : {}),
       // Unchanged: left as it is (library gear keeps following the library's id until you set one).
       ...(f.type === "brewer" && JSON.stringify(f.filterFits) !== JSON.stringify(src?.filterFits ?? []) ? { filterFits: f.filterFits.filter((x: FilterFit) => x.fit) } : {}),
       ...(f.coffeejsonId.trim() !== (src?.coffeejsonId ?? "") ? { coffeejsonId: f.coffeejsonId.trim().toLowerCase() } : {}),
@@ -321,7 +334,8 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
       else if (template) {
         const copy = installed.current ??= await api.post<GearT>("/api/gear/from-catalog", { catalogId: template.id });
         created = copy;
-        if (JSON.stringify({ f, spans, cannot, notes, ranges, info }) !== opened)
+        // A draft's price and dates aren't the library's, so they're sent even when nothing was edited here.
+        if (draft || JSON.stringify({ f, spans, cannot, notes, ranges, info }) !== opened)
           await api.put(`/api/gear/${copy.id}`, { ...body, name: f.name === template.name ? copy.name : f.name });
       }
       else created = await api.post<GearT>("/api/gear", body);
@@ -347,12 +361,12 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
 
   return (
     <FullScreen title={item ? `Edit ${item.name}` : template ? `Add ${template.name}` : draft && askType ? "Add gear" : `Add a ${f.type}`} onClose={close}
-      footer={<div className="row">{item && <button className="danger" onClick={remove}>Delete</button>}<button onClick={close}>Cancel</button><button className="primary grow" disabled={saving} onClick={save}>Save</button></div>}>
+      footer={<div className="row">{item && <button className="danger" onClick={remove}>Delete</button>}<button onClick={close}>Cancel</button><button className="primary grow" disabled={saving || uploading} onClick={save}>{uploading ? "Adding photo…" : "Save"}</button></div>}>
       <div className="stack form grouped">
         {/* A library entry opened from an assistant draft (it has the draft's props) says so too; its specs and ranges are
             the library's, not the model's. */}
         {(draft || aiEdit || (template && onEdit)) && <AiDraftNote onDiscard={onDiscard} warnings={warnings} changes={aiEdit ? changes : undefined}
-          text={aiEdit ? AI_EDIT_NOTE : draft ? "AI-generated draft. Check the details before saving; grinder ranges are left for you to enter." : "Suggested by the assistant and filled in from the Brewlab library, with its cited ranges. Check the details before saving."} />}
+          text={aiEdit ? AI_EDIT_NOTE : draft && !template ? "AI-generated draft. Check the details before saving; grinder ranges are left for you to enter." : "Suggested by the assistant and filled in from the Brewlab library, with its cited ranges. Check the details before saving."} />}
         <div className="group">
           <Field label="Name" htmlFor="ge-name"><AutoTextarea singleLine id="ge-name" value={f.name} onChange={(e) => set("name", e.target.value)} /></Field>
           {askType && <Field label="Type" htmlFor="ge-type">
@@ -375,6 +389,7 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
         {blade && <p className="hint" data-testid="ge-blade">It has no dial, so your recipes and brews get a grind size and, if you time it, a grind time.</p>}
         <Field label="Brand" htmlFor="ge-brand"><ListTextInput single id="ge-brand" value={f.brand} suggestions={asSuggestions(used?.brands)} onChange={(v) => set("brand", v)} /></Field>
         </div>
+        <GearPhotoField id="ge-photo" name={f.name || "this gear"} photo={f.photo} onChange={(p) => set("photo", p)} disabled={saving || uploading} onProcessing={setUploading} />
         {dial && (
           <>
             <div className="group">
@@ -385,8 +400,12 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
                 <option value="clicks">clicks</option><option value="rotations">rotations</option><option value="">numbered settings</option>
               </select>
             </Field>
+            <Field label="Scale description" htmlFor="ge-scale"><input id="ge-scale" value={f.scale} onChange={(e) => set("scale", e.target.value)} /></Field>
+            <Field label="Dial shows setting ÷" htmlFor="ge-divisor" hint="Note only, e.g. 10 for a dial that reads 7.2 at 72 clicks.">
+                <NumInput id="ge-divisor" value={f.dialDivisor} onChange={(n) => set("dialDivisor", n)} decimals={2} />
+              </Field>
             <Field label="Burrs" htmlFor="ge-burrs"><ListTextInput single id="ge-burrs" value={f.burrs} suggestions={asSuggestions(used?.burrs)} onChange={(v) => set("burrs", v)} /></Field>
-            <label className="check"><Switch checked={f.secondaryEnabled} onChange={(v) => set("secondaryEnabled", v)} /> This grinder has a separate secondary adjustment</label>
+            <Field label="Secondary adjustment" htmlFor="ge-secondary" info="The grinder has a second, separate setting, like a micro dial or an inner ring."><Switch id="ge-secondary" checked={f.secondaryEnabled} onChange={(v) => set("secondaryEnabled", v)} /></Field>
             {f.secondaryEnabled && <Field label="Secondary adjustment name" htmlFor="ge-secondary-label" info="For example, Micro setting or Inner ring. This position is recorded separately and is not used in conversion."><input id="ge-secondary-label" maxLength={100} value={f.secondaryLabel} onChange={(e) => set("secondaryLabel", e.target.value)} /></Field>}
             </div>
             <div className="group"><div className="cols cols-3">
@@ -394,10 +413,11 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
               <Field label="Physical min" htmlFor="ge-min"><NumInput id="ge-min" value={f.min} onChange={(n) => set("min", n)} decimals={2} /></Field>
               <Field label="Physical max" htmlFor="ge-max"><NumInput id="ge-max" value={f.max} onChange={(n) => set("max", n)} decimals={2} /></Field>
             </div>
+            {settingCount(f) != null && !(f.min != null && f.min >= f.max!) && <p className={tooFewSettings(f) ? "note small" : "hint"} data-testid="ge-count" aria-live="polite">{settingCount(f)} setting{settingCount(f) === 1 ? "" : "s"}, from {f.min ?? 0} to {f.max}</p>}
             <Field label="Stepless" htmlFor="ge-stepless" info="The dial also stops between the steps, so a setting you type is kept as it is. The step is then how far − and + move, and what suggestions round to.">
               <Switch id="ge-stepless" checked={f.stepless} onChange={(v) => set("stepless", v)} aria-label="Stepless" />
             </Field>
-            <Field label="Burrs touch at" htmlFor="ge-contact" hint={<>The setting where the burrs just touch (often 0 when the dial counts from closed burrs). Brew setup and suggestions size grind moves as a percentage of the distance from here. Empty = not known: 0 is assumed.</>}>
+            <Field label="Burrs touch at" htmlFor="ge-contact" info={<>The setting where the burrs just touch (often 0 when the dial counts from closed burrs). Brew setup and suggestions size grind moves as a percentage of the distance from here. Empty = not known: 0 is assumed.</>}>
               <NumInput id="ge-contact" value={f.contactDial} onChange={(n) => set("contactDial", n)} decimals={2} placeholder="not known" />
             </Field>
             </div>
@@ -439,7 +459,7 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
                       onChange={(e) => setCannot((c) => (e.target.checked ? c.filter((x) => x !== m) : [...c, m]))} />
                     <span>
                       {METHOD_LABELS[m]}
-                      {info.estimated?.includes(m) && !cannot.includes(m) && <span className="est-badge" title="Estimated — extrapolated, not from the source">est.</span>}
+                      {" "}{info.estimated?.includes(m) && !cannot.includes(m) && <span className="est-badge" title="Estimated — extrapolated, not from the source">est.</span>}
                     </span>
                   </label>
                   {cannot.includes(m) ? (
@@ -470,7 +490,7 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
             </div>
             <div className="panel stack-sm">
             <fieldset className="checks" data-testid="estimated-rows">
-              <legend>Estimated rows <span className="muted small">(worked out from the others, not from the source — shown as “est.”)</span></legend>
+              <legend>Estimated rows</legend><p className="hint">Worked out from the others, not from the source. Shown as “est.”</p>
               {METHODS.filter((m) => !cannot.includes(m) && ranges[m]?.low != null && ranges[m]?.high != null).map((m) => (
                 <label key={m} className="check">
                   <input type="checkbox" aria-label={`${METHOD_LABELS[m]} is estimated`} checked={Boolean(info.estimated?.includes(m))}
@@ -486,7 +506,7 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
             )}
             </div>
             <div className="group">
-            <Field label="Where these ranges come from" htmlFor="ge-confidence">
+            <Field label="Ranges come from" htmlFor="ge-confidence">
               <select id="ge-confidence" value={info.confidence ?? ""} onChange={(e) => setInfo((i) => ({ ...i, confidence: (e.target.value || null) as RangeInfo["confidence"] }))}>
                 <option value="">My own (measured or dialled in)</option>
                 <option value="manufacturer">The maker's chart or manual</option>
@@ -500,19 +520,14 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
               <textarea id="ge-source-note" rows={2} value={info.note ?? ""} onChange={(e) => setInfo((i) => ({ ...i, note: e.target.value }))} />
             </Field>
             </div>
-            <details><summary>Advanced grind adjustments</summary>
-              <p className="hint">Optional safe operating limits constrain automatic recommendations; physical limits above still describe the dial.</p>
-              <div className="grid2"><Field label="Safe operating minimum" htmlFor="ge-safe-min"><NumInput id="ge-safe-min" value={f.safeMin} onChange={(n) => set("safeMin", n)} decimals={2} /></Field><Field label="Safe operating maximum" htmlFor="ge-safe-max"><NumInput id="ge-safe-max" value={f.safeMax} onChange={(n) => set("safeMax", n)} decimals={2} /></Field></div>
-              <p className="hint">Optional reference span in the grinder's native units for each category. Empty uses that category's low–high range.</p>
+            <Fold title="Advanced grind adjustments">
               <Field label="Adjustment direction" htmlFor="ge-direction"><select id="ge-direction" value={f.direction} onChange={(e) => set("direction", e.target.value as "coarser-up" | "finer-up")}><option value="coarser-up">Higher numbers are coarser</option><option value="finer-up">Higher numbers are finer</option></select></Field>
+              <Field label="Safe operating minimum" htmlFor="ge-safe-min"><NumInput id="ge-safe-min" value={f.safeMin} onChange={(n) => set("safeMin", n)} decimals={2} /></Field>
+              <Field label="Safe operating maximum" htmlFor="ge-safe-max"><NumInput id="ge-safe-max" value={f.safeMax} onChange={(n) => set("safeMax", n)} decimals={2} /></Field>
+              <p className="hint">Optional safe operating limits constrain automatic recommendations; physical limits above still describe the dial.</p>
               {METHODS.map((m) => <Field key={m} label={`${METHOD_LABELS[m]} reference span`} htmlFor={`ge-span-${m}`}><NumInput id={`ge-span-${m}`} value={spans[m] ?? null} min={0.001} decimals={3} onChange={(n) => setSpans((s) => { const next = { ...s }; if (n == null) delete next[m]; else if (n > 0) next[m] = n; return next; })} /></Field>)}
-            </details>
-            <div className="group">
-            <Field label="Scale description" htmlFor="ge-scale"><input id="ge-scale" value={f.scale} onChange={(e) => set("scale", e.target.value)} /></Field>
-              <Field label="Dial shows setting ÷" htmlFor="ge-divisor" hint="Note only, e.g. 10 for a dial that reads 7.2 at 72 clicks.">
-                <NumInput id="ge-divisor" value={f.dialDivisor} onChange={(n) => set("dialDivisor", n)} decimals={2} />
-              </Field>
-            </div>
+              <p className="hint">Optional reference span in the grinder's native units for each category. Empty uses that category's low–high range.</p>
+            </Fold>
           </>
         )}
         {f.type === "brewer" && (
@@ -527,8 +542,8 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
             {f.profiles ? <div className="field" data-testid="ge-automatic-fixed"><span className="label">Brews by itself</span><span className="muted">Yes, with its own brew screen</span></div> : <Field label="Brews by itself" htmlFor="ge-automatic" info="For a drip coffee maker: you fill it, press start and it does the rest. Brewing on it shows what to do at the machine instead of the pour timer.">
               <Switch id="ge-automatic" checked={f.automatic} onChange={(v) => set("automatic", v)} aria-label="Brews by itself" />
             </Field>}
-            <FitFields id="ge-fits" label="Filters it takes" methods values={f.filterFits} onChange={(v) => set("filterFits", v)}
-              info="The shapes of filter that go in it. If a machine has a basket for each kind of brew, choose the grind category each shape is for." />
+            <FitFields id="ge-fits" label="Filters it takes" values={f.filterFits} onChange={(v) => set("filterFits", v)}
+              info="The shapes of filter that go in it." />
             <Field label="Brew profiles" htmlFor="ge-profiles" info="For a brewer you can program. Its own settings then replace the standard ones in its recipes, and a recipe can be sent straight to it. For a Fellow Aiden, connect your Fellow account in Settings → Brewing. Leave it at None for any other brewer.">
               <select id="ge-profiles" value={f.profiles ?? ""} onChange={(e) => set("profiles", e.target.value || null)}>
                 <option value="">None</option>
@@ -547,6 +562,7 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
           <input id="ge-coffeejson" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="none" value={f.coffeejsonId} onChange={(e) => set("coffeejsonId", e.target.value)} />
         </Field>
         </div>
+        <OwnedFields value={f} onChange={(p) => setF((x) => ({ ...x, ...p }))} />
         <CareFields type={f.type} category={f.category} value={f.care} onChange={(v) => set("care", v)} />
         <ErrorBox error={error} />
         {item && (
@@ -604,7 +620,7 @@ function SuggestToLibrary({ item, onClose }: { item: GearT; onClose: () => void 
         {hasRanges && (
           <>
             <p className="muted small">Grind ranges need a source anyone can check — the manufacturer's manual or chart, or a published community chart. Only per-method settings the source actually states.</p>
-            <Field label="Where the ranges come from" htmlFor="sg-conf">
+            <Field label="Ranges come from" htmlFor="sg-conf">
               <select id="sg-conf" value={confidence} onChange={(e) => setConfidence(e.target.value)}>
                 <option value="manufacturer">The manufacturer (manual, chart, website)</option>
                 <option value="community">A published community chart</option>

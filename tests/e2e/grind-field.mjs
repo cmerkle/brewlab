@@ -93,6 +93,7 @@ try {
   // The number of clicks typed as the step: said on Save, nothing saved until it's put right.
   await at("ge-min").fill("1"); await at("ge-max").fill("40"); await at("ge-step").fill("40");
   await page.getByRole("button", { name: "Save", exact: true }).click();
+  ok((await page.getByTestId("ge-count").textContent()).startsWith("1 setting, from 1 to 40"), "the editor counts the settings");
   await page.getByText("Step is the size of one click or mark, usually 1.", { exact: false }).waitFor();
   if (shots) await page.screenshot({ path: `${shots}/grind-step-error.png` });
   near((await send("GET", "/gear")).find((g) => g.id === ode.id).grindRanges.step, 1 / 3);
@@ -100,6 +101,7 @@ try {
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await page.getByText("The physical max must be higher than the physical min.").waitFor();
   await at("ge-max").fill("40");
+  ok((await page.getByTestId("ge-count").textContent()) === "40 settings, from 1 to 40", "and again once it's right"); if (shots) { await page.getByTestId("ge-count").scrollIntoViewIfNeeded(); await page.waitForTimeout(6000); await page.screenshot({ path: `${shots}/grind-count.png` }); }
   await page.getByRole("button", { name: "Save", exact: true }).click(); await at("ge-step").waitFor({ state: "detached" });
   ok((await send("GET", "/gear")).find((g) => g.id === ode.id).grindRanges.max === 40, "a step of 40 on a 40-click dial is explained, and saves once it's 1");
   // One saved like that before: the field takes what's typed.

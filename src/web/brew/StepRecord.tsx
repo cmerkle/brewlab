@@ -1,6 +1,6 @@
 import type { Step } from "../../shared/brew";
 import { actualG, lastPourGroup, type Timeline } from "../../shared/timeline";
-import { Field, NumInput, useData, useInfo, TimeInput, fmtTime } from "../ui";
+import { Field, UnitInput, useData, useInfo, TimeInput, fmtTime } from "../ui";
 
 /**
  * "Steps as brewed": each step's start (seconds) and what it was poured to (grams, cumulative), against the plan, for Save to Brew
@@ -35,8 +35,8 @@ export function StepRecordFields({ idPrefix, steps, timeline, onStart, onGrams, 
             </div>
             {s.plannedG != null ? (
               <div className="cols cols-2">
-                <Field label="Poured to (g)" htmlFor={`${idPrefix}-sg${i}`}>
-                  <NumInput id={`${idPrefix}-sg${i}`} value={g} onChange={(n) => onGrams(i, n)} min={0} max={limits?.targetWaterG.max} decimals={1} readOnly={waterLocked && last.includes(i)} />
+                <Field label="Poured to" htmlFor={`${idPrefix}-sg${i}`}>
+                  <UnitInput unit="g" id={`${idPrefix}-sg${i}`} value={g} onChange={(n) => onGrams(i, n)} min={0} max={limits?.targetWaterG.max} decimals={1} readOnly={waterLocked && last.includes(i)} />
                 </Field>
                 <Field label="Started" htmlFor={`${idPrefix}-ss${i}`}>
                   <TimeInput id={`${idPrefix}-ss${i}`} value={s.startSec} onChange={(n) => onStart(i, n)} min={0} max={limits?.atSec.max} />

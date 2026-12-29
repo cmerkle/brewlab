@@ -4,7 +4,7 @@ import { preGroundWords, sizeFits, sizeRange } from "../../shared/grindsize";
 import { GroundFields, groundValue } from "./GrindFields";
 import type { PriceFrom } from "../../shared/money";
 import { BrewNextCard } from "./BrewNext";
-import { Photo } from "./BrewPhotos";
+import { Photo, RemovablePhoto } from "./BrewPhotos";
 import { ImagePicker } from "./ImagePicker";
 import { BLEND_ORIGIN, MAX_COMPONENTS, blendWords, varietySuggestions, summaryOf, isBlend, componentsProblem, pctTotal, tidyComponents, unstatedWords, type Component } from "../../shared/composition";
 import { DECAFFEINATION_METHODS, decafBadge, separateDecaffeination, type Decaffeination } from "../../shared/decaffeination";
@@ -16,7 +16,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { readElevation } from "../../shared/elevation";
 import { api, opId, type Bag, type Brew, type Recipe } from "../api";
 import { useMe } from "../Auth";
-import { AutoTextarea, Glyph, Switch, useData, useBandedBags, useDemo, Field, ChoiceField, FullScreen, ErrorBox, NumInput, Stars, Menu, fmtDate, daysSince, useAction, usePref, SearchInput, useVocab, TagInput, ListTextInput, useUsedValues, asSuggestions, ElevationInput, getPref, confirmDiscard, CardHead, useMoney, foundPriceNote } from "../ui";
+import { AutoTextarea, Glyph, Switch, useData, useBandedBags, useDemo, Field, ChoiceField, FullScreen, ErrorBox, NumInput, UnitInput, Stars, Menu, fmtDate, daysSince, useAction, usePref, SearchInput, useVocab, TagInput, ListTextInput, useUsedValues, asSuggestions, ElevationInput, getPref, confirmDiscard, CardHead, useMoney, foundPriceNote, DateInput } from "../ui";
 import { usualDose } from "../../shared/brewnext";
 import { BAG_SORTS, BAG_FACETS, BAG_DATES, sortBags, bagMatches, freshnessNote, freshnessAge, restState, splitTags, type BagSort, type SortDir, type RestOverrides, type RoastLevelDef, type FilterableBag, type FrozenPeriod } from "../../shared/stash";
 import { NO_FILTERS, matchesFilters, type Filters } from "../../shared/filters";
@@ -29,6 +29,7 @@ import { RecipeEditor } from "./Recipes";
 import { RecommendBrew } from "./RecommendBrew";
 import { ScaleDialog, ResumeScaleDialog, getActiveBrew, resumesUnderPicker, planFromRecipe, type BrewPlan, type ActiveBrew } from "./ScaleDialog";
 import { CoffeeJsonFlow, ShareCoffeeJson } from "./CoffeeJson";
+import { Fold, ItemHead } from "../parts";
 
 const VERDICTS = [
   { id: "loved", label: "Loved" },
@@ -147,7 +148,7 @@ function StashList({ view }: { view?: string }) {
         <div className="row wrap"><button className="primary" onClick={() => setEditing("new")}>Add a bag</button></div>
       </section>}
       {loaded && pool.length === 0 && (archive || finished.length > 0) && (
-        <p className="muted" data-testid="stash-empty">
+        <p className="card muted" data-testid="stash-empty">
           {archive ? "No finished bags yet. When you mark a bag finished, it moves here." : finished.length ? "Nothing in your stash: every bag is finished. Add one with +." : ""}
         </p>
       )}
@@ -351,7 +352,7 @@ export function useBagActions(b: Bag, { canRecommend, onEdit, onDuplicate, page 
     ...[
       { label: "Edit", onClick: onEdit, testId: page ? "coffee-edit" : undefined },
       { label: "Duplicate", onClick: onDuplicate },
-      ...(!page && b.status !== "finished" ? [{ label: "Mark finished", onClick: () => setFinishing(true) }] : []),
+      ...((!page || (b.status === "unopened" && !(b.remainingG != null && b.remainingG <= 0))) && b.status !== "finished" ? [{ label: "Mark finished", onClick: () => setFinishing(true) }] : []),
       ...(b.status === "open" ? [{ label: "Mark unopened", onClick: markUnopened }] : []),
       ...(b.status !== "finished" && !age.frozen ? [{ label: "Freeze…", onClick: () => setStorage("freeze") }] : []),
       { label: "Usage history", onClick: () => setUsage(true), testId: "usage-history" },
@@ -367,7 +368,7 @@ export function useBagActions(b: Bag, { canRecommend, onEdit, onDuplicate, page 
     <>
       {b.status !== "finished" && age.frozen && <button className={page ? undefined : "primary"} onClick={() => setStorage("thaw")}>Thaw…</button>}
       {b.status === "unopened" && <button onClick={markOpened}>Mark opened</button>}
-      {page && b.status !== "finished" && <button className={b.remainingG != null && b.remainingG <= 0 ? "primary" : undefined} data-testid="coffee-finish" onClick={() => setFinishing(true)}>Mark finished</button>}
+      {page && (b.status === "open" || (b.status === "unopened" && b.remainingG != null && b.remainingG <= 0)) && <button className={b.remainingG != null && b.remainingG <= 0 ? "primary" : undefined} data-testid="coffee-finish" onClick={() => setFinishing(true)}>Mark finished</button>}
       {b.status === "finished" && <button className={page ? undefined : "primary"} onClick={unfinish}>Back to stash</button>}
     </>
   );
@@ -375,16 +376,14 @@ export function useBagActions(b: Bag, { canRecommend, onEdit, onDuplicate, page 
     <>
       {using && (
         <form className="row inline-edit" data-testid="bag-use" onSubmit={(e) => { e.preventDefault(); void useCoffee(); }}>
-          <NumInput id={`bag-use-${b.id}`} aria-label="Grams used" placeholder="Grams used" value={usedG} onChange={setUsedG} min={0.1} max={limits?.amountG.max} decimals={1} />
-          <span className="muted">g</span>
+          <UnitInput unit="g" id={`bag-use-${b.id}`} aria-label="Grams used" placeholder="Used" value={usedG} onChange={setUsedG} min={0.1} max={limits?.amountG.max} decimals={1} />
           <button type="button" onClick={() => setUsing(false)}>Cancel</button>
           <button type="submit" className="primary" disabled={!usedG || usedG <= 0 || usingBusy}>{usingBusy ? "Using…" : "Use"}</button>
         </form>
       )}
       {sizing && (
         <div className="row inline-edit">
-          <NumInput aria-label="Bag size in grams" placeholder="e.g. 340" value={size} onChange={setSize} min={limits?.amountG.min} max={limits?.amountG.max} decimals={0} />
-          <span className="muted">g</span>
+          <UnitInput unit="g" aria-label="Bag size in grams" placeholder="e.g. 340" value={size} onChange={setSize} min={limits?.amountG.min} max={limits?.amountG.max} decimals={0} />
           <button onClick={() => setSizing(false)}>Cancel</button>
           <button className="primary" disabled={!size} onClick={saveSize}>Save</button>
         </div>
@@ -562,13 +561,13 @@ function StorageDialog({ bag, mode, onClose }: { bag: Bag; mode: "freeze" | "tha
   };
   const title = mode === "freeze" ? `Freeze ${bag.name}` : mode === "thaw" ? `Thaw ${bag.name}` : "Storage history";
   return <FullScreen title={title} onClose={onClose} footer={mode === "history" ? undefined : <div className="row"><button disabled={busy} onClick={onClose}>Cancel</button><button className="primary grow" disabled={busy} onClick={quickSave}>{mode === "freeze" ? "Freeze" : "Thaw"}</button></div>}>
-    <div className={mode === "history" ? "stack form" : "stack grouped"} data-testid="storage-dialog">
+    <div className={mode === "history" ? "stack form history" : "stack grouped"} data-testid="storage-dialog">
       {mode !== "history" ? <>
-        <p>{mode === "freeze" ? "Freezing pauses the estimated freshness clock until you thaw the beans. This assumes sealed freezer storage." : "Thawing resumes the estimated freshness clock from where it paused."}</p>
+        <p className="muted small">{mode === "freeze" ? "Freezing pauses the estimated freshness clock until you thaw the beans. This assumes sealed freezer storage." : "Thawing resumes the estimated freshness clock from where it paused."}</p>
         {!bag.roastDate && <p className="hint">The roast date is unknown, so Brewlab can't estimate freshness until you add it to the bag.</p>}
         <div className="group"><Field label={mode === "freeze" ? "Frozen on" : "Thawed on"} htmlFor="storage-when"><input id="storage-when" type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} /></Field></div>
       </> : <>
-        <dl className="facts"><div><dt>Since roast</dt><dd>{bag.roastDate ? dayLabel(daysSince(bag.roastDate)!) : "Unknown"}</dd></div><div><dt>Effective age</dt><dd>{age.effective == null ? "Unknown" : durationLabel(age.effective)}</dd></div><div><dt>Total frozen</dt><dd>{periods.length ? durationLabel(age.frozenDays) : "None"}</dd></div><div><dt>Since opened</dt><dd>{bag.openedDate ? dayLabel(daysSince(bag.openedDate)!) : "—"}</dd></div></dl>
+        <dl className="card rows"><div><dt>Since roast</dt><dd>{bag.roastDate ? dayLabel(daysSince(bag.roastDate)!) : "Unknown"}</dd></div><div><dt>Effective age</dt><dd>{age.effective == null ? "Unknown" : durationLabel(age.effective)}</dd></div><div><dt>Total frozen</dt><dd>{periods.length ? durationLabel(age.frozenDays) : "None"}</dd></div><div><dt>Since opened</dt><dd>{bag.openedDate ? dayLabel(daysSince(bag.openedDate)!) : "—"}</dd></div></dl>
         {!periods.length && editing == null && <p className="muted">No frozen storage periods yet.</p>}
         {periods.map((p, i) => <section className="storage-period" key={`${p.from}-${i}`}>
           <div className="row wrap"><strong>{p.to ? "Frozen period" : "Currently frozen"}</strong><span className="muted small">{durationLabel(((p.to ? Date.parse(p.to) : Date.now()) - Date.parse(p.from)) / 86400000)}</span></div>
@@ -577,7 +576,7 @@ function StorageDialog({ bag, mode, onClose }: { bag: Bag; mode: "freeze" | "tha
           {editing === i && editor()}
         </section>)}
         {editing === "new" && <section className="storage-period"><h3>New frozen period</h3>{editor()}</section>}
-        {editing == null && <button onClick={() => edit("new")}>Add freeze period</button>}
+        {editing == null && <button onClick={() => edit("new")}>+ Add a freeze period</button>}
       </>}
       <ErrorBox error={error} />
     </div>
@@ -634,7 +633,7 @@ function UsageDialog({ bag, onClose }: { bag: Bag; onClose: () => void }) {
       {usage?.entries.map((u) => <section className="storage-period" key={`${u.kind}-${u.id}`} data-testid={`${u.kind}-${u.id}`}>
         {editing === u.id && u.kind === "use" ? (
           <form className="stack tight" onSubmit={(e) => { e.preventDefault(); save(u); }}>
-            <Field label="Grams used" htmlFor="use-grams"><NumInput id="use-grams" value={grams} onChange={setGrams} min={0.1} max={limits?.amountG.max} decimals={1} /></Field>
+            <Field label="Coffee used" htmlFor="use-grams"><UnitInput unit="g" id="use-grams" value={grams} onChange={setGrams} min={0.1} max={limits?.amountG.max} decimals={1} /></Field>
             <Field label="Used on" htmlFor="use-when"><input id="use-when" type="datetime-local" value={when} max={localDateTime(new Date().toISOString())} onChange={(e) => setWhen(e.target.value)} /></Field>
             <div className="row wrap"><button type="submit" className="primary" disabled={busy || !grams || !when}>Save</button><button type="button" disabled={busy} onClick={() => { setEditing(null); setError(null); }}>Cancel</button></div>
           </form>
@@ -761,9 +760,9 @@ export function BlendFields({ prefix, parts, onChange, onSingle, varieties, prod
     {summary && <p className="hint blend-total" data-testid={`${prefix}-blend-summary`}>{summary}</p>}
     {parts.map((c, i) => (
       <div key={i} className="group step-edit blend-part" data-testid={`${prefix}-part-${i}`}>
-        <div className="step-head"><strong>Component {i + 1}</strong><button type="button" className="link danger" data-testid={`${prefix}-part-remove-${i}`} onClick={() => removePart(i)}>Remove</button></div>
+        <ItemHead title={`Component ${i + 1}`} removeLabel={`Remove component ${i + 1}`} testId={`${prefix}-part-remove-${i}`} onRemove={() => removePart(i)} />
         <ChoiceField id={id(i, "origin")} label="Origin" value={c.origin} options={vocab.origins.filter((o) => !BLEND_ORIGIN.test(o))} onChange={(v) => setPart(i, { origin: v })} />
-        <Field label="Share (%)" htmlFor={id(i, "pct")} info="Optional. When every component has one they must add up to 100%."><NumInput id={id(i, "pct")} value={c.pct} min={0} max={100} decimals={1} onChange={(n) => setPart(i, { pct: n })} /></Field>
+        <Field label="Share" htmlFor={id(i, "pct")} info="Optional. When every component has one they must add up to 100%."><UnitInput unit="%" id={id(i, "pct")} value={c.pct} min={0} max={100} decimals={1} onChange={(n) => setPart(i, { pct: n })} /></Field>
         <ChoiceField id={id(i, "processMethod")} label="Process" value={c.processMethod} options={vocab.processes.filter((process) => !separateDecaffeination(process).decaffeination)} onChange={(v) => setPart(i, { processMethod: v })} />
         <DecaffeinationField id={id(i, "decaffeination")} value={c.decaffeination} onChange={(v) => setPart(i, { decaffeination: v })} />
         <ChoiceField id={id(i, "species")} label="Species" value={c.species} options={vocab.species} onChange={(v) => setPart(i, { species: v })} />
@@ -778,7 +777,7 @@ export function BlendFields({ prefix, parts, onChange, onSingle, varieties, prod
         : shares.all ? (Math.abs(shares.total - 100) <= 0.5 ? "Shares add up to 100%." : `Shares add up to ${shares.total}%: they must add up to 100%.`)
         : `${shares.total}% stated · ${unstatedWords(shown) ?? "nothing left for the rest"}`}
     </p>
-    {parts.length < MAX_COMPONENTS && <button type="button" className="blend-add" data-testid={`${prefix}-add-part`} onClick={() => onChange([...parts, { ...EMPTY_PART }])}>Add component</button>}
+    {parts.length < MAX_COMPONENTS && <button type="button" className="blend-add" data-testid={`${prefix}-add-part`} onClick={() => onChange([...parts, { ...EMPTY_PART }])}>+ Add a component</button>}
   </>;
 }
 
@@ -981,10 +980,7 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
       : <input id={`bf-${k}`} value={f[k]} maxLength={200} placeholder={placeholder} onChange={(e) => set(k, e.target.value)} />}</Field>
   );
   const dateF = (k: "roastDate" | "purchaseDate" | "openedDate" | "finishedDate", label: string) => (
-    // × clears (always shown, disabled while empty): phones' date pickers often can't empty a date once it's set. Focus goes back to the field only with a
-    // mouse/keyboard: on a touch screen, focusing a date field opens its picker.
-    <Field label={label} htmlFor={`bf-${k}`}><div className="date-clear"><input id={`bf-${k}`} type="date" value={f[k] ?? ""} onChange={(e) => set(k, e.target.value)} />
-      <button type="button" className="row-x" data-testid={`bf-${k}-clear`} aria-label={`Clear ${label.toLowerCase()}`} title="Clear" disabled={!f[k]} onClick={() => { set(k, ""); if (matchMedia("(pointer: fine)").matches) document.getElementById(`bf-${k}`)?.focus(); }}>×</button></div></Field>
+    <Field label={label} htmlFor={`bf-${k}`}><DateInput id={`bf-${k}`} label={label.toLowerCase()} value={f[k] ?? ""} onChange={(v) => set(k, v)} /></Field>
   );
 
   return (
@@ -1001,8 +997,7 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
           <p className="note small" data-testid="demo-no-import">On your own install you can fill this form from a photo of the bag or the roaster's product link. The online demo leaves those out — type the details instead.</p>
         )}
         {!bag && !copyOf && !demo && !carried && (
-          <details className="group import-fold" open={importOpen} onToggle={(e) => { if (e.currentTarget.open !== importOpen) setImportOpen(e.currentTarget.open); }}>
-            <summary data-testid="bag-import">Fill in from a photo or link</summary>
+          <Fold plain className="import-fold" title="Fill in from a photo or link" testId="bag-import" open={importOpen} onToggle={setImportOpen}>
             <section className="import">
             <ImagePicker id="bf-photo" label="Photo of the bag" disabled={!!busy} onImage={(file) => fromPhoto(file)} />
             <div className="field">
@@ -1046,14 +1041,11 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
               </button>
             )}
             </section>
-          </details>
+          </Fold>
         )}
         {f.photo ? (
-          <div className="photo-row">
-            <Photo className="bag-photo" src={f.photo} alt="Bag photo" />
-            <button className="link danger" onClick={() => set("photo", null)}>Remove photo</button>
-          </div>
-        ) : null}
+          <div className="photo-card"><RemovablePhoto className="bag-photo" src={f.photo} alt="Bag photo" onRemove={() => set("photo", null)} /></div>
+        ) : bag ? <ImagePicker id="bf-attach" label="Photo" disabled={!!busy} onImage={(file) => fromPhoto(file, false)} /> : null}
         <div className="group">
           {text("name", "Name")}{text("roaster", "Roaster")}
           <Field label="Roast level" htmlFor="bf-roastLevel">
@@ -1088,19 +1080,19 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
         <div className="group">
           {dateF("roastDate", "Roast date")}{dateF("purchaseDate", "Purchase date")}{dateF("openedDate", "Opened date")}{dateF("finishedDate", "Finished date")}
         </div>
-        <details><summary>Roaster's freshness recommendation</summary><p className="hint">Optional estimates for this bag; otherwise your roast-level settings apply.</p>
-          <label className="check"><Switch checked={f.restWindow != null} onChange={(v) => set("restWindow", v ? { rest: 7, peakEnd: 35 } : null)} /> Use a custom window for this bag</label>
-          {f.restWindow && <div className="grid2"><Field label="Best from day" htmlFor="bf-rest"><NumInput id="bf-rest" value={f.restWindow.rest} min={0} max={365} decimals={0} onChange={(n) => { if (n != null) set("restWindow", { ...f.restWindow!, rest: n }); }} /></Field><Field label="Best until day" htmlFor="bf-peak"><NumInput id="bf-peak" value={f.restWindow.peakEnd} min={1} max={730} decimals={0} onChange={(n) => { if (n != null) set("restWindow", { ...f.restWindow!, peakEnd: n }); }} /></Field></div>}
-        </details>
+        <Fold title="Roaster's freshness recommendation">
+          <Field label="Own window for this bag" htmlFor="bf-window" info="Optional estimates for this bag; otherwise your roast-level settings apply."><Switch id="bf-window" checked={f.restWindow != null} onChange={(v) => set("restWindow", v ? { rest: 7, peakEnd: 35 } : null)} /></Field>
+          {f.restWindow && <><Field label="Best from day" htmlFor="bf-rest"><NumInput id="bf-rest" value={f.restWindow.rest} min={0} max={365} decimals={0} onChange={(n) => { if (n != null) set("restWindow", { ...f.restWindow!, rest: n }); }} /></Field><Field label="Best until day" htmlFor="bf-peak"><NumInput id="bf-peak" value={f.restWindow.peakEnd} min={1} max={730} decimals={0} onChange={(n) => { if (n != null) set("restWindow", { ...f.restWindow!, peakEnd: n }); }} /></Field></>}
+        </Fold>
         <div className="group">
           <div className="cols cols-2">
-          <Field label="Bag size (g)" htmlFor="bf-amount"><NumInput id="bf-amount" value={f.amountG} onChange={(n) => set("amountG", n)} min={limits?.amountG.min} max={limits?.amountG.max} decimals={0} /></Field>
-          <Field label={`Price (${money.code})`} htmlFor="bf-price"><NumInput id="bf-price" value={f.price} onChange={(n) => set("price", n)} min={limits?.price.min} max={limits?.price.max} decimals={money.decimals} /></Field>
+          <Field label="Bag size" htmlFor="bf-amount"><UnitInput unit="g" id="bf-amount" value={f.amountG} onChange={(n) => set("amountG", n)} min={limits?.amountG.min} max={limits?.amountG.max} decimals={0} /></Field>
+          <Field label="Price" htmlFor="bf-price"><UnitInput unit={money.code} id="bf-price" value={f.price} onChange={(n) => set("price", n)} min={limits?.price.min} max={limits?.price.max} decimals={money.decimals} /></Field>
           </div>
         {bag && f.amountG != null && (
-          <Field label="Coffee left (g)" htmlFor="bf-left"
+          <Field label="Coffee left" htmlFor="bf-left"
             info={`${bag.usedG ? `${bag.usedG} g went into logged brews. ` : ""}Change it for coffee used without logging a brew; logged brews keep counting down from here.`}>
-            <NumInput id="bf-left" value={left} onChange={setLeftTyped} min={0} max={f.amountG} decimals={1} />
+            <UnitInput unit="g" id="bf-left" value={left} onChange={setLeftTyped} min={0} max={f.amountG} decimals={1} />
           </Field>
         )}
           <Field label="Product link" htmlFor="bf-url"><input id="bf-url" type="url" placeholder="https://" value={f.url} onChange={(e) => set("url", e.target.value)} /></Field>
@@ -1109,8 +1101,7 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
         <Field label={signin ? "Your rating" : "Rating"}><Stars value={f.rating} onChange={(n) => set("rating", n)} /></Field>
         <Field label={signin ? "Your notes" : "Notes"} htmlFor="bf-notes" info={signin ? "Only yours: everyone in the household has their own rating and notes on a bag." : undefined}><textarea id="bf-notes" rows={3} value={f.notes} onChange={(e) => set("notes", e.target.value)} /></Field>
         </div>
-        {bag && !f.photo && <ImagePicker id="bf-attach" label="Photo" disabled={!!busy} onImage={(file) => fromPhoto(file, false)} />}
-        {bag?.source && <p className="muted small" data-testid="bag-source">Added from: {bag.source}</p>}
+        {bag?.source && bag.source !== "manual" && <p className="muted small" data-testid="bag-source">Added from: {bag.source}</p>}
         <ErrorBox error={error} />
       </div>
     </FullScreen>

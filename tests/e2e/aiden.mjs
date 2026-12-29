@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { chromium, devices } from "playwright";
 import { startFellowStub } from "../fixtures/fellow-stub.mjs";
+import { checkSpacing } from "./spacing.mjs";
 
 const base = process.env.BASE ?? "http://127.0.0.1:3175";
 const stub = await startFellowStub({ port: Number(process.env.FELLOW_STUB_PORT ?? 3196) });
@@ -85,6 +86,7 @@ try {
   // Connected: it goes on by itself, since sending is what was asked for.
   const panel = page.getByTestId("aiden-link");
   await panel.waitFor();
+  await checkSpacing(page, "Send to Aiden");
   await inView(".aiden-url");
   ok(true, "once connected it's sent, and the new brew.link is scrolled into view");
   ok(/brew\.link\/p\/s1x/.test(await panel.innerText()) && /Also saved on your Aiden "Kitchen Aiden" as "Holiday Batch"/.test(await panel.innerText()), "the brew.link shows, and says it's on the Aiden too");
@@ -164,7 +166,7 @@ try {
     await page.getByText("Here you go.").nth(replies).waitFor();
   };
   await ask("New Aiden recipe");
-  ok(/Set up for the Fellow Aiden/.test(await page.getByTestId("assistant-aiden").innerText()), "a recipe draft says it's set up for the Aiden");
+  ok(/for the Fellow Aiden/.test(await page.getByTestId("assistant-aiden").innerText()), "a recipe draft says it's set up for the Aiden");
   await page.getByRole("button", { name: /Review recipe/ }).click();
   await page.getByTestId("aiden-program").waitFor();
   ok(await page.inputValue("#re-ratio") === "16.5" && await page.inputValue("#ap-ss-t1") === "93" && await page.inputValue("#ap-batch-n") === "3", "the editor's own fields have the suggested settings, each pour's temperature and both baskets");
@@ -191,6 +193,7 @@ try {
   await page.getByRole("button", { name: "New recipe" }).click();
   await page.getByTestId("add-brewlink").click();
   await page.locator("#ai-link").waitFor();
+  await checkSpacing(page, "Import a brew.link");
   ok(true, "Recipes' + menu opens Import a brew.link");
   await page.getByRole("button", { name: "Back" }).last().click();
   await page.locator("#ai-link").waitFor({ state: "detached" });

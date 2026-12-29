@@ -18,7 +18,6 @@ try {
   await on("grinders");
   await card(grinder).waitFor();
   assert.equal(await card(brewer).count(), 0, "one kind at a time");
-  assert.equal(await page.getByTestId("gear-tab-other").count(), 0, "no Other tab without old items");
 
   // Switching replaces the history entry, and the tab is remembered.
   await page.goto(`${base}/#/brew/recipes`);

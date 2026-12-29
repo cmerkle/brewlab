@@ -1,5 +1,6 @@
 import { isGrindSize, preGroundWords, type GrindSize } from "../shared/grindsize";
 import { bladeWords, byBlade, isBlade } from "../shared/blade";
+import { offered } from "../shared/gear";
 import { useMemo } from "react";
 import type { Gear, Recipe } from "./api";
 import { useData } from "./ui";
@@ -98,10 +99,10 @@ export function GrinderSwitcher({
         {origMissing || !recipe.grinderId ? (
           <option value={recipe.grinderId ?? ""}>{recipe.grinderName ? `${recipe.grinderName} (original${origMissing ? " — removed from gear" : ""})` : "None"}</option>
         ) : null}
-        {grinders.map((g) => (
+        {offered(grinders, value, recipe.grinderId).map((g) => (
           <option key={g.id} value={g.id}>
             {g.name}
-            {g.id === recipe.grinderId ? " (original)" : ""}
+            {g.id === recipe.grinderId && value && value !== g.id ? " (original)" : ""}
             {!isBlade(g) && !rangeFor(g, m) ? (canGrind(g, m) ? " — no data" : ` — can't do ${METHOD_LABELS[m]}`) : ""}
           </option>
         ))}

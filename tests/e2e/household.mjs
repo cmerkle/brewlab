@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { chromium, webkit, devices } from "playwright";
 import { smtpSink } from "./smtp-sink.mjs";
+import { checkSpacing } from "./spacing.mjs";
 
 const BASE = process.env.BASE || "http://localhost:3110";
 const SHOTS = process.env.SHOTS; // a folder for screenshots, if set
@@ -69,6 +70,7 @@ try {
   await p.mouse.down();
   await p.mouse.move(box.x + box.width / 2 + 2000, box.y + box.height / 2 + 2000, { steps: 8 });
   await p.mouse.up();
+  await checkSpacing(p, "Your picture");
   await shot("avatar-crop");
   await p.getByTestId("crop-save").click();
   await crop.waitFor({ state: "detached" });

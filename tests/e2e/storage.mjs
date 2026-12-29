@@ -63,7 +63,7 @@ try {
   await dialog.getByLabel("Thawed on (leave empty if still frozen)").fill("2025-03-13T12:00");
   await dialog.getByRole("button", { name: "Save period" }).click();
   await dialog.getByText(/Thawed Mar 13, 2025/).waitFor();
-  await dialog.getByRole("button", { name: "Add freeze period" }).click();
+  await dialog.getByRole("button", { name: "Add a freeze period" }).click();
   await dialog.getByLabel("Frozen on").fill("2025-04-01T12:00");
   await dialog.getByLabel("Thawed on (leave empty if still frozen)").fill("2025-04-05T12:00");
   await dialog.getByRole("button", { name: "Save period" }).click();

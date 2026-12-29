@@ -14,6 +14,7 @@ import { fmtGrind } from "../../shared/grind";
 import { brewedSteps } from "../../shared/timeline";
 import { recipeEditsFromTrial, type TrialRecipeEdit } from "../../shared/brew-trial";
 import { stepWord, type AdviceChange, type BrewVocab, type SliderDef } from "../../shared/suggest";
+import { Seg } from "../parts";
 
 /** The brew taste/process words (catalog/brew-vocab.json); retried by itself if loading fails (`useShared`). */
 export function useBrewVocab(): BrewVocab | null {
@@ -52,7 +53,7 @@ export function SliderFields({ idPrefix, value, onChange }: { idPrefix: string; 
         {dial.map(row)}
       </>}
       {flavour.length > 0 && <>
-        <span className="label-row scale-section"><span>Flavour</span><span className="muted small">optional</span></span>
+        <span className="label-row scale-section"><span>Flavor</span><span className="muted small">optional</span></span>
         {flavour.map(row)}
       </>}
     </div>
@@ -423,11 +424,7 @@ export function BrewAdviceSettings({ demo }: { demo: boolean }) {
   useEffect(() => { if (!demo) api.get<{ using: string }>("/api/ai").then((x) => setAi(x.using !== "none"), () => setAi(false)); }, [demo]);
   const usesAi = cfg.useAi && ai;
   const save = (patch: Partial<typeof cfg>) => act(() => saveSettings({ brewAdvice: { ...cfg, ...patch } }));
-  const seg = (label: string, value: unknown, options: [unknown, string][], on: (v: any) => void) => (
-    <div className="seg big" role="group" aria-label={label}>
-      {options.map(([v, l]) => <button key={String(v)} className={value === v ? "on" : ""} aria-pressed={value === v} onClick={() => on(v)}>{l}</button>)}
-    </div>
-  );
+  const seg = (label: string, value: string | boolean, options: [string | boolean, string][], on: (v: any) => void) => <Seg big label={label} value={value} options={options} onChange={on} />;
   return (
     <section className="card stack" data-testid="brew-advice-settings">
       <CardHead title="Brew improvement suggestions" info={<>

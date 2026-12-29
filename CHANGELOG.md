@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.27.0
+
+- **Photos of your gear.** Add a photo to a grinder, brewer or filter in its editor. It shows on its card in Gear, and large with a tap when the card is open. Like bag
+  photos, it's seen by whoever can see the gear, and kept with *Keep a copy of photos* and in exports with photos (#11).
+- **Accessories.** A new tab in Gear for your kettle, scale, server, storage and puck prep tools, or any type of your own: photo, brand, link, notes and care reminders
+  (a kettle can remind you to descale it) (#12).
+- **Date acquired, price and No longer used** for grinders, brewers and accessories. What you no longer use is folded away in Gear and isn't offered for new recipes and brews;
+  the ones that have it keep it. Exports leave these out unless you include personal details.
+- **What your gear cost** in Insights → Setup, by type, with the total on Overview. Overview's spending chart can show coffee, gear or both.
+- The assistant sees all of your gear and can add or change any of it. With web search on, ask it to look up prices for everything you own; *Apply all* saves several changes at once.
+- Text fields are the same height with the same corners everywhere, and in a form every field, picker and switch is the same width too, and a photo in an editor fills its card, with a × in its corner to take it off, and shows as soon as it's added.
+- In Insights, a chart beside a taller card fills its own card instead of leaving a gap under it.
+- The ⋯ and + menus look like iOS's own: rounded, see-through, with lines only between groups. A long one no longer runs behind the tab bar.
+- *Filters it takes* on a brewer is a plain list of shapes, with no grind category beside each.
+- Fields that belong together, such as a picker and your own text for *Custom…*, share one box.
+- On iPhone, removing a care reminder or a filter no longer opens the picker next to it.
+- Forms are easier to follow: a unit sits inside its box (also elevation's two, bag size, prices and care intervals), a × in the corner of a step, additive, blend component or care reminder takes it off, *+ Add …* reads the same everywhere,
+  and settings you rarely need fold away. Edit bag starts with the photo, and a grinder's scale settings are next to its units.
+- The quick ratios suit the brew: espresso, AeroPress, Rapid Brewer, moka pot, Turkish and cold brew each have their own, from a 1:3.6 soup shot to a 1:16 AeroPress; the rest have 1:13 to 1:17.
+  The ratio calculator has a switch for filter, AeroPress, Rapid Brewer and espresso.
+- Bitterness is said as none, a little, moderate, fairly bitter or very bitter.
+- The flavor profile on a brew's page fits the "Extraction balance" beside it, Water cards have their ⋯ at the top like other cards, and every dialog has the page's background.
+- The gear editor shows how many settings a grinder's step, min and max make, and refuses fewer than five. Steps count from the min: a dial from 1 to 9 by 2
+  is set at 1, 3, 5, 7 and 9.
+- Even spacing on every screen: the same room at the top and bottom of cards, rows and forms, dividers that stop short of both edges, and menus, tables and buttons that line up with the text.
+- A notes box grows with what's in it instead of cutting a line in half, and an ⓘ in a card's title opens under the title instead of squeezing it.
+- Brew setup no longer links to the ratio calculator, since its own ratio card does the same; the calculator is still a page of its own. The recipe editor no longer repeats the target time under its field.
+- On the narrowest screens dates are no longer cut short, and a photo leaves room for the gear's name.
+- Scrolling the page closes an open ⋯ menu. Changing the currency also asks when only your gear has prices.
+
 ## 0.26.2
 
 - Menus (⋯ and +), suggestion lists and the column picker are lighter than the page in dark mode and have an outline, so they're easier to see (#10).

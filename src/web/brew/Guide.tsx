@@ -1,3 +1,4 @@
+import { inUse } from "../../shared/gear";
 import { useEffect, useRef, useState } from "react";
 import { useData, usePref, CardHead } from "../ui";
 import { GrindInput } from "./GrindInput";
@@ -6,6 +7,7 @@ import { isBlade } from "../../shared/blade";
 import { sizeLabel, sizeRange } from "../../shared/grindsize";
 import { useBrewVocab } from "./Advice";
 import { METHODS, METHOD_LABELS, recommend, convertSetting, conversionSourceError, fmtDialReference, fmtGrindNumber, valueToDial, effectiveRanges, rangeFor, missingRange, canGrind, NO_DATA_MESSAGE, DRAFT_NOTE, type Method } from "../../shared/grind";
+import { Seg } from "../parts";
 
 /** "20–35 clicks": the unit once when both ends have the same one. */
 const rangeWords = (low: string, high: string) => {
@@ -14,20 +16,17 @@ const rangeWords = (low: string, high: string) => {
 };
 
 export function Guide({ onEditGrinder }: { onEditGrinder: (id: string) => void }) {
-  const all = useGrinders(), grinders = useDialGrinders(), blades = all.filter(isBlade);
+  const all = useGrinders(), grinders = useDialGrinders().filter(inUse), blades = all.filter(isBlade);
   const words = useBrewVocab();
   const [view, setView] = usePref<"grinders" | "compare">("guide.view", "grinders");
   return (
     <div className="stack">
       {grinders.length > 0 ? <Converter onEditGrinder={onEditGrinder} /> : !blades.length && <section className="card" data-testid="converter-start">
         <h2>Grind-size converter</h2><p>Add a grinder to convert settings and see where to start.</p>
-        <div className="row"><a className="button primary" href="#/brew/gear/grinders">Add a grinder</a></div>
+        <div className="row"><a className="button primary soft" href="#/brew/gear/grinders">Add a grinder</a></div>
       </section>}
-      <CardHead title="Grind guide" info={<>{DRAFT_NOTE} — means the grinder can't do that method.</>} />
-      <div><div className="seg big" role="group" aria-label="Grind guide view">
-        <button type="button" className={view !== "compare" ? "on" : ""} aria-pressed={view !== "compare"} onClick={() => setView("grinders")}>By grinder</button>
-        <button type="button" className={view === "compare" ? "on" : ""} aria-pressed={view === "compare"} onClick={() => setView("compare")}>Compare grinders</button>
-      </div></div>
+      {all.length > 0 && <><CardHead title="Grind guide" info={<>{DRAFT_NOTE} — means the grinder can't do that method.</>} />
+      <div><Seg big label="Grind guide view" value={view === "compare" ? "compare" : "grinders"} onChange={setView} options={[["grinders", "By grinder"], ["compare", "Compare grinders"]]} /></div></>}
       {view === "compare" ? (grinders.length ? <section className="card" data-testid="guide-comparison">
         <CardHead title="Compare grind ranges" level={3} info={<>Starting ranges in each grinder’s own units; estimated ranges are marked “est.” Scroll sideways to see more grinders. — means the grinder can’t do that method; “No range” means no data yet.</>} />
         <div className="guide-comparison-wrap" role="region" aria-label="Grind range comparison, scroll horizontally" tabIndex={0}>

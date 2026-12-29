@@ -289,6 +289,9 @@ try {
     await d.getByTestId("chart-rating-trend").waitFor();
     const boxes = await d.locator(".insights-grid > .insight-card").evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { id: e.dataset.testid, x: r.x, y: r.y, w: r.width, h: r.height }; }));
     assert.deepEqual(boxes.map((b) => b.id), ["chart-timeline", "chart-when", "chart-cum-grams", "chart-cum-spend", "chart-cost", "chart-rating-trend", "chart-ratings", "chart-ratios"]);
+    // Beside a taller card, a chart grows to the end of its own.
+    const under = await d.getByTestId("chart-rating-trend").evaluate((e) => { e.previousElementSibling.style.minHeight = "420px"; return new Promise((r) => setTimeout(() => r(e.getBoundingClientRect().bottom - e.querySelector(".chart > svg").getBoundingClientRect().bottom), 200)); });
+    assert.ok(under < 24, `the rating chart fills its card (${under}px under it)`);
     const grid = await d.locator(".insights-grid").boundingBox();
     for (let i = 0; i < 8; i += 2) {
       const [a, b] = [boxes[i], boxes[i + 1]];

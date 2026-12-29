@@ -42,3 +42,15 @@ export interface PriceFrom { amount: number; currency: string; rate: number; dat
 /** "US$22.00 at the European Central Bank's rate of 24 Dec 2026" */
 export const priceFromWords = (f: PriceFrom, fmtDate: (d: string) => string = (d) => d) =>
   `${fmtMoney(f.amount, f.currency, { named: true })}, converted at the European Central Bank's rate for ${fmtDate(f.date)}`;
+
+/** Whether a text says this amount ("$1,299", "1.299,00 €", "49,95", "1.2k"): commas and dots are read both ways, as the text doesn't say which it uses. */
+export function saysAmount(text: string, amount: number): boolean {
+  for (const [, digits, k] of text.matchAll(/(\d+(?:[.,'’\u00a0\u202f ]\d{3}(?!\d))*(?:[.,]\d+)?|[.,]\d+)\s?(k\b)?/gi)) {
+    const t = digits.replace(/['’\s]/g, ""), last = Math.max(t.lastIndexOf("."), t.lastIndexOf(","));
+    const reads = [Number(t.replace(/[.,]/g, "")), ...(last >= 0 ? [Number(`${t.slice(0, last).replace(/[.,]/g, "")}.${t.slice(last + 1)}`)] : [])];
+    // "40 299" may be two numbers too.
+    if (/\s/.test(digits)) reads.push(...digits.split(/\s/).map((x) => Number(x.replace(",", "."))));
+    if (reads.some((n) => Math.abs(n * (k ? 1000 : 1) - amount) < 0.005)) return true;
+  }
+  return false;
+}

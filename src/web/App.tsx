@@ -530,7 +530,7 @@ function Gate({ children }: { children: ReactNode }) {
   const { setup } = useData();
   const { me } = useMe();
   usePushUpkeep();
-  if (!setup) return <div className="shell"><main><p className="muted" style={{ padding: 24 }}>Loading…</p></main></div>;
+  if (!setup) return <div className="shell"><main><p className="muted page-wait">Loading…</p></main></div>;
   if (!setup.onboarded) return <Setup />;
   // Someone new to the household: their own short welcome, once.
   if (me.signin && me.account && !me.account.welcomed && !setup.demo) return <Setup member />;

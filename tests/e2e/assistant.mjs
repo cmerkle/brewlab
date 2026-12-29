@@ -153,7 +153,7 @@ try {
   const gearCount = (await get("gear")).length;
   await send("Add a library grinder", "Review as custom gear");
   // It opens the editor with the library entry and its cited source filled in; nothing is added until Save.
-  await page.getByRole("button", { name: `Review ${libGrinder.name} from the library →` }).click();
+  await page.getByRole("button", { name: `Review ${libGrinder.name} from the library` }).click();
   await page.getByRole("heading", { name: `Add ${libGrinder.name}` }).waitFor();
   assert.equal(await page.locator("#ge-name").inputValue(), libGrinder.name);
   assert.match(await page.getByTestId("ai-draft-note").innerText(), /filled in from the Brewlab library/, "the draft's note comes with the library entry");
@@ -165,7 +165,7 @@ try {
   // An edit made before Back is still saved after reopening (the editor reopens with it).
   await page.locator("#ge-name").fill("Assistant library grinder");
   await page.getByRole("button", { name: "Back", exact: true }).last().click();
-  await page.getByRole("button", { name: `Review ${libGrinder.name} from the library →` }).click();
+  await page.getByRole("button", { name: `Review ${libGrinder.name} from the library` }).click();
   assert.equal(await page.locator("#ge-name").inputValue(), "Assistant library grinder");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await page.getByRole("heading", { name: `Add ${libGrinder.name}` }).waitFor({ state: "detached" });

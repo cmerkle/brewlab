@@ -188,8 +188,9 @@ function OpenCoffeeJson({ doc, added, onClose, onBack, onRead, onOpenRecipe, onA
             </Field>
           </div>
           <div className="group">
-            <Field label="File" htmlFor="cj-file">
-              <input ref={file} id="cj-file" type="file" accept=".json,.coffeejson,application/json,application/vnd.coffeejson+json" disabled={busy} onChange={(e) => fromFile(e.target.files?.[0])} />
+            <Field label="File">
+              <button type="button" className="link" disabled={busy} onClick={() => file.current?.click()}>Choose…</button>
+              <input ref={file} id="cj-file" hidden aria-label="CoffeeJSON file" type="file" accept=".json,.coffeejson,application/json,application/vnd.coffeejson+json" disabled={busy} onChange={(e) => fromFile(e.target.files?.[0])} />
             </Field>
           </div>
         </>)}

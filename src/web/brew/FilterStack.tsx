@@ -7,6 +7,7 @@ import { asksPlace, type FiltersUsed, type UsedFilter } from "../../shared/coffe
 import type { Method } from "../../shared/grind";
 import { methodOf } from "../grindui";
 import { useBrewVocab } from "./Advice";
+import { RemoveButton } from "../parts";
 
 type Look = Pick<CoffeeFilter, "material" | "color">;
 /** The filter's own look; one that's gone (or isn't shared with you) is drawn as white paper. */
@@ -151,7 +152,7 @@ export function FilterStack({ id, lines, onChange, onRemove, name }: { id: strin
         <Grip /><FilterArt look={lookOf(x.f, all)} />
       </button>
       <div className="stack-name">{name(x.i)}</div>
-      <button type="button" className="row-x" aria-label={`Remove ${x.f.name}`} onClick={() => onRemove(x.i)}>×</button>
+      <RemoveButton label={`Remove ${x.f.name}`} onClick={() => onRemove(x.i)} />
     </li>
   );
   return (

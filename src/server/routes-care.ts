@@ -6,6 +6,7 @@ import { getSettings } from "./settings.js";
 import { visibleRow, visibleRows } from "./sharing.js";
 import { uidOf } from "./auth.js";
 import { loadGearCare } from "./catalog.js";
+import { inUse } from "../shared/gear.js";
 import { careInterval, careProgress, careTasksFor, isOff, type CareItem, type GearCare } from "../shared/care.js";
 
 const DAY = 86_400_000;
@@ -27,6 +28,7 @@ export function careItems(db: DB, uid: number, now = new Date()): CareItem[] {
   const history = db.prepare("SELECT id, doneAt FROM gear_care WHERE gearId=? AND task=? ORDER BY doneAt DESC, id DESC LIMIT ?");
   const out: CareItem[] = [];
   for (const g of visibleRows<any>(db, uid, "gear", { order: "name COLLATE NOCASE" })) {
+    if (!inUse(g)) continue; // put away: nothing to look after
     const own = ownCare(g.care);
     for (const t of careTasksFor(g, own, tasks)) {
       const interval = careInterval(t, own, gearCare.intervals);

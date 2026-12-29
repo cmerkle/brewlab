@@ -40,9 +40,11 @@ export function FlavourRadar({ scores, roasterNoteScore }: { scores?: Record<str
       labelY: CY + dy * labelRadius, anchor: dx < -0.25 ? "end" as const : dx > 0.25 ? "start" as const : "middle" as const };
   });
 
+  // "Extraction balance" is the longest name: beside the chart (not above or below it) it needs more room.
+  const wide = axes.some((a) => a.id === "extraction" && a.anchor !== "middle");
   return (
-    <svg className="flavour-radar" viewBox="-40 -10 400 254" role="img" aria-labelledby={titleId} data-testid="flavour-radar">
-      <title id={titleId}>Flavour profile. {axes.map(({ id, label, value }) => {
+    <svg className="flavour-radar" viewBox={wide ? "-65 -10 450 254" : "-40 -10 400 254"} role="img" aria-labelledby={titleId} data-testid="flavour-radar">
+      <title id={titleId}>Flavor profile. {axes.map(({ id, label, value }) => {
         const def = defs.find((d) => d.id === id);
         const name = id === ROASTER_NOTE_SCALE.id ? ROASTER_NOTE_SCALE.label : def?.named ? def.label : label;
         return `${name}: ${value == null ? "not rated" : `${displayScore(value)} of 5`}`;

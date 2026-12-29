@@ -67,6 +67,7 @@ try {
     "More epsom": { ...empty, waters: [{ editId: water.id, name: null, baseId: null, volume: null, volumeUnit: null, notes: null, additives: [{ concentrateId: null, additiveId: "epsom-salt", name: "Epsom salt", amount: 0.2, unit: "g" }] }] },
     "Use distilled": { ...empty, waters: [{ editId: tapWater.id, name: null, baseId: "distilled", volume: null, volumeUnit: null, notes: null, additives: [] }] },
     "Describe the grinder": { ...empty, gear: [{ ...noGear, editId: myGrinder.id, details: "Cleaned monthly" }] },
+    "Price my gear": { ...empty, gear: [{ ...noGear, editId: myGrinder.id, price: 199, warnings: ["Price found at example.com: change it if you paid something else."] }, { ...noGear, editId: blade.id, price: 25 }] },
     "It is the second version": { ...empty, gear: [{ ...noGear, editId: myGrinder.id, variants: ["Test Gen 2"] }] },
     "A new grinder with a version": { ...empty, gear: [{ ...noGear, editId: null, name: "Example Unlisted Mill", type: "grinder", variants: ["Gen 2"] }] },
   };
@@ -169,6 +170,18 @@ try {
   await applyEach("Use the blade grinder", "Recipe changed", "recipes", recipe.id, ["grinderId", "grinderName", "grindSetting", "grindSize"], (a) => assert.deepEqual(ground(a), [blade.id, null, "medium_fine", null]), [/Grind size: .*→ Medium-fine/]);
   await applyEach("Grind it 12 seconds", "Recipe changed", "recipes", recipe.id, ["grindTimeSec"], (a) => assert.deepEqual(ground(a), [blade.id, null, "medium_fine", 12]), ["Grind time: — → 0:12"]);
   await applyEach("I used the blade grinder", "Brew changed", "brews", brew.id, ["grinderId", "grinderName", "grindSetting", "grindSize", "grindTimeSec", "drinkers"], (a) => assert.deepEqual(ground(a), [blade.id, null, "medium", 14]), ["Grind time: — → 0:14"]);
+  await page.setViewportSize({ width: 466, height: 678 });
+  // Several at once: one tap saves what every line says, and nothing else.
+  { const before = [await find("gear", myGrinder.id), await find("gear", blade.id)];
+    await ask("Price my gear");
+    await page.getByText("Price found at example.com").last().waitFor();
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/assistant-apply-all.png` });
+    await page.getByRole("button", { name: "Apply all 2 changes" }).click();
+    await page.getByText("2 changes saved").waitFor();
+    const after = [await find("gear", myGrinder.id), await find("gear", blade.id)];
+    assert.deepEqual(after.map((g) => g.price), [199, 25]);
+    after.forEach((g, n) => sameExcept(before[n], g, ["price"], "Apply all")); }
+  await page.setViewportSize(devices["iPhone SE"].viewport);
   await applyEach("Describe the grinder", "Gear changed", "gear", myGrinder.id, ["details"], (a) => assert.equal(a.details, "Cleaned monthly"));
   await applyEach("It is the second version", "Gear changed", "gear", myGrinder.id, ["variants"], (a) => assert.deepEqual(a.variants, ["Test Gen 2"]), [/Version or sizes: .*→ Test Gen 2/]);
   // A new grinder's draft, and a change opened in the editor, both fill in Version.

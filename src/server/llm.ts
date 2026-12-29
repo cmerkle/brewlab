@@ -365,7 +365,11 @@ const RecipeDraftOut = z.object({ editId: editId("recipe"), name: z.string().max
   filters: UsedFiltersOut, noFilter: NoFilterOut,
   notes: z.string().max(5000).nullable(), steps: z.array(z.object({ label: z.string().max(200), detail: z.string().max(500).nullable(), atSec: z.number().min(0).max(36000).nullable(), targetWaterG: z.number().min(0).max(5000).nullable() })).max(50) ,
   aidenProfile: AidenDraftOut.nullable().describe("for every new recipe whose brewer takesAidenProfiles; else null") });
-const GearDraftOut = z.object({ editId: z.string().max(100).nullable().describe("id of the person's gear to change (only the fields to change are filled), or null for new gear"), name: z.string().max(200).nullable(), type: z.enum(["grinder", "brewer", "other"]).nullable(), brand: z.string().max(200).nullable(), details: z.string().max(2000).nullable(), units: z.string().max(50).nullable(), burrs: z.string().max(200).nullable(),
+const GearDraftOut = z.object({ editId: z.string().max(100).nullable().describe("id of the person's gear to change (only the fields to change are filled), or null for new gear"), name: z.string().max(200).nullable(), type: z.enum(["grinder", "brewer", "other"]).nullable().describe("other = an accessory: a kettle, scale, server, storage, puck prep tool or anything else that isn't a grinder, brewer or filter"),
+  kind: z.string().max(60).nullable().default(null).describe("accessories only: what it is, one of accessoryKinds in the snapshot or the person's own word"), url: z.string().max(2000).nullable().default(null).describe("accessories only: its product page"),
+  acquiredDate: z.string().max(10).nullable().default(null).describe("the day the person got it, YYYY-MM-DD; only when stated"), price: z.number().min(0).max(100_000_000).nullable().default(null).describe("what the person paid, when stated; or, only when they ask for prices to be looked up, the price on a page the search found"), priceCurrency: z.string().max(10).nullable().default(null),
+  priceSource: z.string().max(2000).nullable().default(null).describe("the https page a looked-up price came from; null for a price the person stated"),
+  retiredDate: z.string().max(10).nullable().default(null).describe("the day the person stopped using it, YYYY-MM-DD; null while it's in use"), brand: z.string().max(200).nullable(), details: z.string().max(2000).nullable(), units: z.string().max(50).nullable(), burrs: z.string().max(200).nullable(),
   variants: z.array(z.string().max(60)).max(10).nullable().default(null).describe("a grinder's version as its maker names it (Gen 2), or a brewer's sizes; only when stated, else null"), defaultMethod: z.enum(METHODS).nullable(),
   automatic: z.boolean().nullable().default(null).describe("brewers only: true for a drip machine that brews by itself once started, false when the person pours or presses; null for other gear or when unknown"),
   blade: z.boolean().nullable().default(null).describe("grinders only: true for a blade grinder (a spinning blade, no size setting), false for a burr grinder; null for other gear or when unknown") });
@@ -480,6 +484,8 @@ class Found {
   evidence(): SearchEvidence { return { urls: [...this.urls], sources: this.grounded.size ? [...this.grounded.values()] : null }; }
 }
 /** Lookup rounds before the model must answer, calls per reply, and the largest result passed back. */
+/** Web searches in one reply: enough for a list ("the price of all my gear"). */
+const ASSISTANT_SEARCHES = 15;
 export const TOOL_LIMITS = { rounds: 6, calls: 12, resultChars: 40_000 };
 
 const toolSchema = (t: AssistantTool) => {
@@ -619,7 +625,7 @@ function anthropicAdapter(c: LlmConfig, key: string | undefined): Adapter {
         ...FALLBACK, model: c.model!, max_tokens: 32000,
         output_config: { effort: "medium", format: betaZodOutputFormat(AssistantOut) },
         tools: [...tools.map((t) => ({ name: t.name, description: t.description, input_schema: toolSchema(t) })),
-          ...(web ? [{ type: "web_search_20260209", name: "web_search", max_uses: 5 }] : [])],
+          ...(web ? [{ type: "web_search_20260209", name: "web_search", max_uses: ASSISTANT_SEARCHES }] : [])],
         messages: [{ role: "user", content: prompt }] as Anthropic.Beta.BetaMessageParam[],
       };
       for (let round = 0; round < TOOL_LIMITS.rounds + 4; round++) {

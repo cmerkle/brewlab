@@ -4,6 +4,7 @@ import { api } from "./api";
 import { Switch, copyText, useData, useDemo, fmtDate, Field, type Sharing, CardHead } from "./ui";
 import { useMe, signOut, Avatar, SESSION_CHOICES, fmtSessionLength, type Person } from "./Auth";
 import { AvatarCrop } from "./AvatarCrop";
+import { Seg } from "./parts";
 
 interface Member extends Person { hasPassword: boolean; ldapOnly: boolean; links?: ("oidc" | "ldap")[]; createdAt: string; sessions: number; apiTokens: number; authSource: "oidc" | "ldap" | null; email: string | null; invited: boolean }
 interface Device { id: string; device: string; createdAt: string; lastSeenAt: string; current: boolean }
@@ -343,11 +344,7 @@ function RolePicker({ value, onChange }: { value: "admin" | "member"; onChange: 
   return (
     <div className="field">
       <span className="label-row"><label>Role</label></span>
-      <div className="seg big" role="group" aria-label="Role">
-        {(["member", "admin"] as const).map((r) => (
-          <button type="button" key={r} className={value === r ? "on" : ""} aria-pressed={value === r} onClick={() => onChange(r)}>{r === "admin" ? "Admin" : "Member"}</button>
-        ))}
-      </div>
+      <Seg big label="Role" value={value} onChange={onChange} options={[["member", "Member"], ["admin", "Admin"]]} />
       <div className="hint">Admins also manage the household, backups, the AI provider, metrics and updates.</div>
     </div>
   );
@@ -422,7 +419,7 @@ function TokensCard() {
       {made && (
         <div className="ok-note small stack" data-testid="new-token">
           <span><strong>{made.name}</strong>: copy it now. It won't be shown again. {made.expiresAt ? `It stops working on ${fmtDate(made.expiresAt)}.` : "It never expires."}</span>
-          <code className="cmd" style={{ userSelect: "all" }}>{made.token}</code>
+          <code className="cmd whole">{made.token}</code>
           <span>For example:</span>
           <code className="cmd">curl -XPOST -H "Authorization: Bearer {made.token}" {origin}/api/backups</code>
           <button className="small-btn" onClick={() => { copyText(made.token); }}>Copy token</button>
@@ -463,20 +460,17 @@ function SessionsCard() {
   const m = settings.sessions.minutes;
   return (
     <section className="card stack" data-testid="sessions-card">
-      <h2>Sign-in sessions</h2>
+      <CardHead title="Sign-in sessions" info={<>Counted from the last use on each phone or computer; using Brewlab starts it again. When it runs out, that device has to
+        sign in again, even with the app left open, so a short time suits a shared device like a kitchen tablet. Never during a brew: an
+        unsaved brew keeps you signed in. A shorter time applies to devices already signed in. API tokens (scripts, Prometheus)
+        aren't affected.</>} />
       <div className="pref-row">
         <label htmlFor="sess-minutes">Sign out after no use for</label>
-        <select id="sess-minutes" value={m} onChange={(e) => act(() => saveSettings({ sessions: { minutes: Number(e.target.value) } }), "Saved")}>
+        <select id="sess-minutes" className="pref-select" value={m} onChange={(e) => act(() => saveSettings({ sessions: { minutes: Number(e.target.value) } }), "Saved")}>
           {SESSION_CHOICES.map((v) => <option key={v} value={v}>{fmtSessionLength(v)}</option>)}
           {!SESSION_CHOICES.includes(m) && <option value={m}>{fmtSessionLength(m)}</option>}
         </select>
       </div>
-      <p className="hint">
-        Counted from the last use on each phone or computer; using Brewlab starts it again. When it runs out, that device has to
-        sign in again, even with the app left open, so a short time suits a shared device like a kitchen tablet. Never during a brew: an
-        unsaved brew keeps you signed in. A shorter time applies to devices already signed in. API tokens (scripts, Prometheus)
-        aren't affected.
-      </p>
     </section>
   );
 }
@@ -490,12 +484,8 @@ function SharingCard() {
   const onOff = (key: "gear" | "stash" | "water", label: string, what: string) => (
     <div className="stack tight" key={key}>
       <div className="pref-row">
-        <h3>{label}</h3>
-        <div className="seg" role="group" aria-label={`Share ${what}`}>
-          {[true, false].map((v) => (
-            <button key={String(v)} className={sh[key] === v ? "on" : ""} aria-pressed={sh[key] === v} onClick={() => set({ [key]: v })}>{v ? "Shared" : "Each their own"}</button>
-          ))}
-        </div>
+        <span>{label}</span>
+        <Seg label={`Share ${what}`} value={Boolean(sh[key])} onChange={(v) => set({ [key]: v })} options={[[true, "Shared"], [false, "Each their own"]]} />
       </div>
     </div>
   );
@@ -506,30 +496,18 @@ function SharingCard() {
       {onOff("stash", "Stash", "the stash")}
       {onOff("water", "Water", "water recipes")}
       <div className="stack tight">
-        <CardHead title="Recipes" level={3} info={<>{sh.recipes === "off" ? "Everyone's recipes are their own." : sh.recipes === "all" ? "Everyone sees everyone's recipes." : "Each person chooses which of their recipes to share (Share with household on the recipe)."} Others can brew from or copy a shared recipe; only its owner edits it.</>}>
-          <div className="seg" role="group" aria-label="Share recipes">
-            {([["off", "Private"], ["per-recipe", "Recipe by recipe"], ["all", "All"]] as const).map(([v, l]) => (
-              <button key={v} className={sh.recipes === v ? "on" : ""} aria-pressed={sh.recipes === v} onClick={() => set({ recipes: v })}>{l}</button>
-            ))}
-          </div>
+        <CardHead title="Recipes" level={3} plain info={<>{sh.recipes === "off" ? "Everyone's recipes are their own." : sh.recipes === "all" ? "Everyone sees everyone's recipes." : "Each person chooses which of their recipes to share (Share with household on the recipe)."} Others can brew from or copy a shared recipe; only its owner edits it.</>}>
+          <Seg label="Share recipes" value={sh.recipes} onChange={(recipes) => set({ recipes })} options={[["off", "Private"], ["per-recipe", "Recipe by recipe"], ["all", "All"]]} />
         </CardHead>
       </div>
       <div className="stack tight">
-        <CardHead title="Insights and brew logs" level={3} info={<>Shared: Insights can show the household's brews added up, or one person's. Ratings, Discover and settings always stay each person's own.</>}>
-          <div className="seg" role="group" aria-label="Share Insights">
-            {[true, false].map((v) => (
-              <button key={String(v)} className={sh.insights === v ? "on" : ""} aria-pressed={sh.insights === v} onClick={() => set({ insights: v })}>{v ? "Shared" : "Private"}</button>
-            ))}
-          </div>
+        <CardHead title="Insights and brew logs" level={3} plain info={<>Shared: Insights can show the household's brews added up, or one person's. Ratings, Discover and settings always stay each person's own.</>}>
+          <Seg label="Share Insights" value={sh.insights} onChange={(insights) => set({ insights })} options={[[true, "Shared"], [false, "Private"]]} />
         </CardHead>
       </div>
       <div className="stack tight">
-        <CardHead title="Your AI key" level={3} info={<>Shared: people without their own key use the household's (Settings → AI &amp; Discover) for bag photos and their weekly Discover research, on your account's bill.</>}>
-          <div className="seg" role="group" aria-label="Share the AI key">
-            {[true, false].map((v) => (
-              <button key={String(v)} className={sh.ai === v ? "on" : ""} aria-pressed={sh.ai === v} onClick={() => set({ ai: v })}>{v ? "Shared" : "Admins only"}</button>
-            ))}
-          </div>
+        <CardHead title="Your AI key" level={3} plain info={<>Shared: people without their own key use the household's (Settings → AI &amp; Discover) for bag photos and their weekly Discover research, on your account's bill.</>}>
+          <Seg label="Share the AI key" value={sh.ai} onChange={(ai) => set({ ai })} options={[[true, "Shared"], [false, "Admins only"]]} />
         </CardHead>
       </div>
     </section>
@@ -609,7 +587,7 @@ function OidcForm({ v, onSaved }: { v: SsoView; onSaved: (v: SsoView) => void })
   const redirect = `${base}/api/auth/oidc/callback`;
   const copy = (label: string, value: string, testid: string) => (
     <>
-      <code className="cmd" style={{ userSelect: "all" }} data-testid={testid}>{value}</code>
+      <code className="cmd whole" data-testid={testid}>{value}</code>
       <div className="row"><button type="button" className="small-btn" onClick={async () => { if (await copyText(value)) toast(`${label} copied`); else toast("Couldn't copy. Select the text instead.", "err"); }}>Copy {label.toLowerCase()}</button></div>
     </>
   );
@@ -704,14 +682,14 @@ function LdapForm({ v, onSaved }: { v: SsoView; onSaved: (v: SsoView) => void })
         <form className="stack" onSubmit={(e) => { e.preventDefault(); act(async () => { onSaved(await api.put<SsoView>("/api/auth/sso/ldap", { ...f, linkExisting, allowInsecure, bindTimeoutSeconds: Number(bindTimeout) })); setOpen(false); }, "Saved"); }}>
           <p className="hint">People sign in on Brewlab's usual form with their directory username and password. In authentik: an LDAP provider and outpost, and a service account that can search.</p>
           {field("url", "Address", "ldap://authentik-ldap:389, or ldaps://…:636")}
-          {field("bindDn", "Service account DN", "authentik: cn=<service account>,ou=users,dc=ldap,dc=goauthentik,dc=io. Empty: search anonymously.")}
+          {field("bindDn", "Service account DN", "For authentik: cn=<service account>, ou=users, dc=ldap, dc=goauthentik, dc=io. Empty: search anonymously.")}
           {field("bindPassword", "Service account password", l?.hasBindPassword ? "Saved. Leave empty to keep it." : undefined, "password")}
           {field("baseDn", "Base DN", "Where people are.")}
           {field("userFilter", "User filter", "{username} is what's typed. authentik: (cn={username}).")}
           {field("adminGroup", "Admin group", `${groupHint} A name or a full DN.`)}
           {field("allowedGroup", "Allowed group", allowHint)}
           {field("recoveryUrl", "Password recovery link", "Optional. Shown on the sign-in screen for people who use this directory.", "url")}
-          <Field label="Sign-in timeout (seconds)" htmlFor="ldap-bind-timeout" info="Time to approve a directory MFA request. Default 120 seconds; 10–300."><input id="ldap-bind-timeout" type="number" min={10} max={300} step={1} required value={bindTimeout} onChange={(e) => setBindTimeout(e.target.value)} /></Field>
+          <Field label="Sign-in timeout" htmlFor="ldap-bind-timeout" info="Time to approve a directory MFA request. Default 120 seconds; 10–300."><span className="with-suffix unit-box"><input id="ldap-bind-timeout" type="number" min={10} max={300} step={1} required aria-describedby="ldap-bind-timeout-unit" value={bindTimeout} onChange={(e) => setBindTimeout(e.target.value)} /><span className="suffix" id="ldap-bind-timeout-unit">seconds</span></span></Field>
           <label className="toggle-row"><Switch checked={linkExisting} onChange={(v) => setLinkExisting(v)} /><span>Link existing accounts with the same directory username</span></label>
           <p className="hint">Only enable this if you trust the directory to control usernames. Matching accounts keep their Brewlab role and data.</p>
           <label className="toggle-row"><Switch checked={f.tlsInsecure} onChange={(v) => setF({ ...f, tlsInsecure: v })} /><span>Accept a self-signed certificate (LDAPS or StartTLS)</span></label>

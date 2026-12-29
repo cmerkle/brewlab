@@ -4,12 +4,13 @@ import { httpUrl } from "../../shared/url";
 import { exportItem } from "../ItemsTransfer";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type WaterCatalog, type WaterRecipe, type WaterTemplate } from "../api";
-import { AutoTextarea, Switch, useData, Field, FullScreen, ErrorBox, NumInput, useAction, Info, useInfo, useShared, Menu, useDiscardGuard } from "../ui";
+import { AutoTextarea, Switch, useData, Field, FullScreen, ErrorBox, NumInput, UnitInput, useAction, Info, useInfo, useShared, Menu, useDiscardGuard } from "../ui";
 import { AiDraftNote, AI_EDIT_NOTE, useReportEdits, type DraftProps } from "./AiDraft";
 import {
   AMOUNT_UNITS, CONCENTRATE_UNITS, VOLUME_UNITS, VOLUME_LABELS, hardness, unitsFor, fmtPpm, fmtAmount, fmtVolume,
   type AmountUnit, type ConcentrateMap, type Hardness, type VolumeUnit, type WaterLine,
 } from "../../shared/water";
+import { ItemHead } from "../parts";
 
 /* ---------- the library (bases, additives, recipes), fetched once ---------- */
 
@@ -64,7 +65,7 @@ export function Water() {
       <div className="inline-info"><span className="eyebrow">Water recipes</span><Info about="water recipes">Pick a water recipe when you brew, or set one on a recipe. Water recipes specify a base water, volume and additives. Insights → What you rate highest compares how each water rated. Hardness (GH) and alkalinity (KH) are in ppm as CaCO₃.</Info></div>
       {loaded && water.length === 0 && (
         <section className="card">
-          <p>No water recipes yet.</p>
+          <h2>No water recipes yet</h2>
           <div className="row wrap">
             <button className="primary" onClick={() => setAdding(true)}>Add from the library</button>
             <button onClick={() => setEditing("new")}>Make your own</button>
@@ -77,6 +78,7 @@ export function Water() {
           <header>
             <h3>{w.name}</h3>
             {w.concentrate ? <span className="tag">concentrate</span> : w.catalogId && <span className="tag">library</span>}
+            <Menu label={`More actions for ${w.name}`} items={[{ label: "Export Brewlab JSON…", onClick: () => exportItem("waters", w.id), testId: "export-json" }]} />
           </header>
           <dl className="rows">
             <div><dt>Base</dt><dd>{fmtVolume(w.volume, w.volumeUnit)} {w.baseName ?? "water"}</dd></div>
@@ -93,7 +95,6 @@ export function Water() {
           <div className="row wrap card-actions">
             <button onClick={() => setEditing(w)}>Edit</button>
             {httpUrl(w.source) && <a className="small" href={httpUrl(w.source)!} target="_blank" rel="noreferrer">Source</a>}
-            <Menu label={`More actions for ${w.name}`} items={[{ label: "Export Brewlab JSON…", onClick: () => exportItem("waters", w.id), testId: "export-json" }]} />
           </div>
         </section>
       ))}
@@ -254,10 +255,11 @@ export function WaterEditor({ water, onClose, draft, onSaved, resume, onEdit, wa
         </div>
         <div className="group">
           <Field label="Base water" htmlFor="wr-base" info={base?.info}>
-            <select id="wr-base" value={f.baseId ?? ""} onChange={(e) => { baseTouched.current = true; set("baseId", e.target.value || null); }}>
+            <div className="joined"><select id="wr-base" value={f.baseId ?? ""} onChange={(e) => { baseTouched.current = true; set("baseId", e.target.value || null); }}>
               {cat?.bases.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
               <option value="">Other…</option>
             </select>
+            {!f.baseId && <input id="wr-basename" aria-label="Base water name" value={f.baseName} onChange={(e) => set("baseName", e.target.value)} placeholder="e.g. Brita-filtered tap" />}</div>
           </Field>
           <div className="cols cols-2">
             <Field label="Volume" htmlFor="wr-volume" info="All of it, additives included."><NumInput id="wr-volume" value={f.volume} onChange={(n) => set("volume", n)} min={0} max={100000} decimals={3} /></Field>
@@ -267,12 +269,11 @@ export function WaterEditor({ water, onClose, draft, onSaved, resume, onEdit, wa
               </select>
             </Field>
           </div>
-        {!f.baseId && <Field label="Base water name" htmlFor="wr-basename"><input id="wr-basename" value={f.baseName} onChange={(e) => set("baseName", e.target.value)} placeholder="e.g. Brita-filtered tap" /></Field>}
         {base?.note && <div className="hint">{base.note}</div>}
         {baseUnknown && (
           <div className="cols cols-2">
-            <Field label="Base hardness (GH, ppm)" htmlFor="wr-basegh"><NumInput id="wr-basegh" value={f.baseGh} onChange={(n) => set("baseGh", n)} min={0} max={5000} decimals={1} /></Field>
-            <Field label="Base alkalinity (KH, ppm)" htmlFor="wr-basekh"><NumInput id="wr-basekh" value={f.baseKh} onChange={(n) => set("baseKh", n)} min={0} max={5000} decimals={1} /></Field>
+            <Field label="Base hardness (GH)" htmlFor="wr-basegh"><UnitInput unit="ppm" id="wr-basegh" value={f.baseGh} onChange={(n) => set("baseGh", n)} min={0} max={5000} decimals={1} /></Field>
+            <Field label="Base alkalinity (KH)" htmlFor="wr-basekh"><UnitInput unit="ppm" id="wr-basekh" value={f.baseKh} onChange={(n) => set("baseKh", n)} min={0} max={5000} decimals={1} /></Field>
           </div>
         )}
         </div>
@@ -285,8 +286,9 @@ export function WaterEditor({ water, onClose, draft, onSaved, resume, onEdit, wa
           const units = a ? unitsFor(a) : conc ? CONCENTRATE_UNITS : AMOUNT_UNITS;
           return (
             <div key={l.key} className="group step-edit" data-testid={`water-line-${i}`}>
-              <Field label={`Additive ${i + 1}`} htmlFor={`wr-add-${i}`}>
-                <select id={`wr-add-${i}`} value={l.additiveId ?? (conc ? `c:${l.concentrateId}` : CUSTOM)} onChange={(e) => pickAdditive(l, e.target.value)}>
+              <ItemHead title={`Additive ${i + 1}`} removeLabel={`Remove additive ${i + 1}`} onRemove={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} />
+              <Field label="Additive" htmlFor={`wr-add-${i}`}>
+                <div className="joined"><select id={`wr-add-${i}`} value={l.additiveId ?? (conc ? `c:${l.concentrateId}` : CUSTOM)} onChange={(e) => pickAdditive(l, e.target.value)}>
                   {groups.map(([label, list]) => list.length > 0 && (
                     <optgroup key={label} label={label}>{list.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</optgroup>
                   ))}
@@ -298,8 +300,8 @@ export function WaterEditor({ water, onClose, draft, onSaved, resume, onEdit, wa
                   )}
                   <option value={CUSTOM}>Your own…</option>
                 </select>
+                {!l.additiveId && !conc && <input id={`wr-lname-${i}`} aria-label={`Additive ${i + 1} name`} value={l.name} onChange={(e) => setLine(l.key, { name: e.target.value })} placeholder="e.g. Apax Lab Jamaica" />}</div>
               </Field>
-              {!l.additiveId && !conc && <Field label="Name" htmlFor={`wr-lname-${i}`}><input id={`wr-lname-${i}`} value={l.name} onChange={(e) => setLine(l.key, { name: e.target.value })} placeholder="e.g. Apax Lab Jamaica" /></Field>}
               <div className="cols cols-2">
                 <Field label="Amount" htmlFor={`wr-amt-${i}`}><NumInput id={`wr-amt-${i}`} value={l.amount || null} onChange={(n) => setLine(l.key, { amount: n ?? 0 })} min={0} max={100000} decimals={3} /></Field>
                 <Field label="Unit" htmlFor={`wr-unit-${i}`}>
@@ -310,12 +312,11 @@ export function WaterEditor({ water, onClose, draft, onSaved, resume, onEdit, wa
               </div>
               {!l.additiveId && !conc && (
                 <div className="cols cols-2">
-                  <Field label="Adds GH (ppm), if known" htmlFor={`wr-lgh-${i}`}><NumInput id={`wr-lgh-${i}`} value={l.gh ?? null} onChange={(n) => setLine(l.key, { gh: n })} min={0} max={5000} decimals={1} /></Field>
-                  <Field label="Adds KH (ppm), if known" htmlFor={`wr-lkh-${i}`}><NumInput id={`wr-lkh-${i}`} value={l.kh ?? null} onChange={(n) => setLine(l.key, { kh: n })} min={0} max={5000} decimals={1} /></Field>
+                  <Field label="Adds GH, if known" htmlFor={`wr-lgh-${i}`}><UnitInput unit="ppm" id={`wr-lgh-${i}`} value={l.gh ?? null} onChange={(n) => setLine(l.key, { gh: n })} min={0} max={5000} decimals={1} /></Field>
+                  <Field label="Adds KH, if known" htmlFor={`wr-lkh-${i}`}><UnitInput unit="ppm" id={`wr-lkh-${i}`} value={l.kh ?? null} onChange={(n) => setLine(l.key, { kh: n })} min={0} max={5000} decimals={1} /></Field>
                 </div>
               )}
               {a?.note && <div className="hint">{a.note}{httpUrl(a.source) && <> <a href={httpUrl(a.source)!} target="_blank" rel="noreferrer">Source</a></>}</div>}
-              <button type="button" className="link danger" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}>Remove additive</button>
             </div>
           );
         })}
@@ -329,7 +330,7 @@ export function WaterEditor({ water, onClose, draft, onSaved, resume, onEdit, wa
         )}
         <div className="group">
         <Field label="Notes" htmlFor="wr-notes"><textarea id="wr-notes" rows={3} value={f.notes} onChange={(e) => set("notes", e.target.value)} /></Field>
-        <Field label="Source (link)" htmlFor="wr-source"><input id="wr-source" type="url" inputMode="url" value={f.source} onChange={(e) => set("source", e.target.value)} placeholder="https://…" /></Field>
+        <Field label="Source link" htmlFor="wr-source"><input id="wr-source" type="url" inputMode="url" value={f.source} onChange={(e) => set("source", e.target.value)} placeholder="https://…" /></Field>
         </div>
         <ErrorBox error={error} />
       </div>

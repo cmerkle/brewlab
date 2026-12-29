@@ -29,7 +29,7 @@ try {
   await pick.selectOption("GBP"); await page.getByText("Prices are now in GBP").waitFor(); assert.equal(await pick.inputValue(), "GBP");
 
   await open();
-  assert.equal(await page.getByLabel("Price (GBP)").count(), 1);
+  assert.equal(await page.locator("#bf-price-unit").textContent(), "GBP");
   draft = { price: 25, priceCurrency: "KWD" }; await fetchIt(); await note(/no exchange rate/); assert.equal(await price(), "");
   draft = { price: 25 }; await fetchIt(); await note(/doesn't say in which currency/); assert.equal(await price(), "");
   draft = { price: 18.75, priceCurrency: "GBP", priceFrom: { amount: 25, currency: "USD", rate: 0.75, date: "2026-12-24" } };
@@ -40,6 +40,6 @@ try {
   // Every place a price shows.
   await page.goto(`${base}/#/brew/insights/overview`); await page.reload();
   await page.getByText("£").first().waitFor(); assert.equal(await page.getByText("$", { exact: false }).count(), 0, "no dollar signs left");
-  await settings("JPY"); await open(); await page.getByLabel("Price (JPY)").waitFor();
+  await settings("JPY"); await open(); await page.locator("#bf-price-unit").getByText("JPY").waitFor();
   console.log("Currency: the setting asks and relabels, imports convert or say why not, and Insights follows it.");
 } finally { await settings("USD").catch(() => {}); await browser.close(); }

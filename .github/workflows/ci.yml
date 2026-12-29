@@ -19,3 +19,25 @@ jobs:
       - name: Check the gear & recipe library
         run: node scripts/check-catalog.mjs
       - run: npm test
+
+  # Every page, dialog and form measured on phone, foldable and desktop sizes, with pictures of them all (CLAUDE.md, "Every UI change is checked").
+  ui:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm install && npx playwright install --with-deps chromium
+        working-directory: tests/e2e
+      - run: npm run check:ui
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-check
+          path: .ui-check/
+          include-hidden-files: true
+          retention-days: 7

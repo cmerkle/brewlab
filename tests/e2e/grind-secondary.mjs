@@ -56,7 +56,7 @@ try {
   await page.evaluate(() => localStorage.removeItem("brewlab.activeBrew"));
   await page.goto(`${base}/#/brew/gear/grinders`);
   await page.getByTestId(`gear-${grinders[0].id}`).getByRole("button", { name: "Edit" }).click();
-  assert.equal(await page.getByRole("switch", { name: "This grinder has a separate secondary adjustment" }).isChecked(), true);
+  assert.equal(await page.getByRole("switch", { name: "Secondary adjustment" }).isChecked(), true);
   assert.equal(await page.locator("#ge-secondary-label").inputValue(), "Micro setting");
   console.log("The grinder editor exposes the configured adjustment name.");
   await page.getByRole("button", { name: "Back", exact: true }).click();

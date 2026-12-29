@@ -155,7 +155,7 @@ function BrewView({ b }: { b: Brew }) {
             that.day != null ? `Day ${Math.floor(that.day)}` : null,
             that.open != null ? `${that.day == null ? "Open" : "open"} ${days(that.open)}` : null,
           ].filter(Boolean).join(" · ")}</p>
-          <a className="link small" href={`#/brew/stash/bag-${bag.id}`}>{bag.name} ›</a>
+          <div><a className="link small" href={`#/brew/stash/bag-${bag.id}`}>{bag.name} ›</a></div>
         </section>
       )}
 
@@ -170,7 +170,7 @@ function TagRow({ label, tags }: { label: string; tags: string[] }) {
   return (
     <div className="tag-row">
       <span className="eyebrow quiet">{label}</span>
-      <div className="row wrap" style={{ gap: 6 }}>{tags.map((t) => <span key={t} className="tag-pill">{t}</span>)}</div>
+      <div className="row wrap pill-row">{tags.map((t) => <span key={t} className="tag-pill">{t}</span>)}</div>
     </div>
   );
 }

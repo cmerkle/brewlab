@@ -94,16 +94,21 @@ try {
   const aiden = await (await fetch(`${base}/api/gear/from-catalog`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ catalogId: "fellow-aiden" }) })).json();
   await page.reload(); await page.getByTestId("gear-tab-brewers").click();
   await page.getByTestId(`gear-${aiden.id}`).getByTestId("gear-toggle").click();
-  assert.match(await page.getByTestId(`gear-${aiden.id}`).getByTestId("takes-filters").innerText(), /Wedge #2 \(102\) · Pour-over\n+Basket, 8–12 cups · Drip coffee maker/);
+  assert.match(await page.getByTestId(`gear-${aiden.id}`).getByTestId("takes-filters").innerText(), /Wedge #2 \(102\)\n+Basket, 8–12 cups/);
   await page.getByTestId(`gear-${v60.id}`).getByRole("button", { name: "Edit" }).click();
   assert.equal(await page.locator("#ge-fits-0").inputValue(), "cone-02");
   const width = page.viewportSize().width;
   for (const el of await page.getByTestId("ge-fits").locator("select, button").all()) { const r = await el.boundingBox(); assert.ok(r.x >= 0 && r.x + r.width <= width - 8, `runs off the screen: ${JSON.stringify(r)}`); }
   await page.selectOption("#ge-fits-0", "cone-03");
-  await page.selectOption("#ge-fits-0-method", "pourover");
+  assert.equal(await page.locator("#ge-fits-0-method").count(), 0, "a brewer only lists its shapes");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await page.locator("#ge-name").waitFor({ state: "detached" });
-  assert.deepEqual((await get("/gear")).find((g) => g.id === v60.id).filterFits, [{ fit: "cone-03", methods: ["pourover"] }]);
+  assert.deepEqual((await get("/gear")).find((g) => g.id === v60.id).filterFits, [{ fit: "cone-03" }]);
+  await page.getByTestId(`gear-${aiden.id}`).getByRole("button", { name: "Edit" }).click();
+  assert.equal(await page.getByTestId("ge-fits").locator("select").count(), 2, "the Aiden's is a plain list too");
+  await page.getByTestId("ge-fits").scrollIntoViewIfNeeded(); if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/fits-aiden.png` });
+  await page.locator("#ge-details").fill("Edited"); await page.getByRole("button", { name: "Save", exact: true }).click(); await page.locator("#ge-name").waitFor({ state: "detached" });
+  assert.deepEqual((await get("/gear")).find((g) => g.id === aiden.id).filterFits, [{ fit: "wedge-2", methods: ["pourover"] }, { fit: "basket-8-12", methods: ["batch"] }], "an edit keeps what the library knows");
   await page.getByTestId("gear-tab-filters").click();
   await card.waitFor();
   assert.doesNotMatch(await card.innerText(), /Hario V60 02/);

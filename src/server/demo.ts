@@ -26,7 +26,7 @@ const ID_RE = /^[A-Za-z0-9_-]{24}$/;
 const BLOCKED: [method: string, re: RegExp][] = [
   ["*", /^\/api\/import\//], // bag photos (shared disk, OCR), link import and AI lookup (outbound)
   ["POST", /^\/api\/inventory\/[^/]+\/recommend-brew$/], // AI calls are unavailable in the public demo
-  ["POST", /^\/api\/brew-photos$/],
+  ["POST", /^\/api\/(brew|gear)-photos$/],
   ["POST", /^\/api\/assistant$/], // no external AI calls from the public demo
   ["*", /^\/api\/ai(\/|$)/], // the AI key lives in a shared file
   ["*", /^\/api\/aiden\//], // Fellow's service (outbound) and the Fellow account (a shared file)

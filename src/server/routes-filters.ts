@@ -3,7 +3,7 @@
 import express, { type Response } from "express";
 import { uidOf } from "./auth.js";
 import { visibleRow, visibleRows } from "./sharing.js";
-import { markEdited } from "./routes-brew.js";
+import { markEdited, mayUsePhoto, photoRefused, removeUpload } from "./routes-brew.js";
 import { type DB, nowIso } from "./db.js";
 import { FilterSchema, FilterPackSchema, firstError, PastBrewsSchema } from "./schemas.js";
 import { loadBrewVocab, loadFilterCatalog, filterFromCatalog } from "./catalog.js";
@@ -77,7 +77,7 @@ export function filterRouter(db: DB) {
     return { row: {
       name: d.name, brand: d.brand?.trim() || null, material: d.material, color: colorOf(d), size: d.size?.trim() || null, fits: JSON.stringify([...new Set(d.fits)]),
       packSize: d.packSize ?? null, notes: d.notes?.trim() || null, source: d.source?.trim() || null,
-    }, stock: !countable(d) ? { stockCount: null, stockFrom: null } : d.count === undefined ? {} : { stockCount: d.count, stockFrom: d.count == null ? null : nowIso() } };
+    }, photo: d.photo === undefined ? {} : { photo: d.photo }, stock: !countable(d) ? { stockCount: null, stockFrom: null } : d.count === undefined ? {} : { stockCount: d.count, stockFrom: d.count == null ? null : nowIso() } };
   };
   const insert = (row: Record<string, unknown>, uid: number) => {
     const all = { catalogId: null, catalogSize: null, catalogVersion: null, ...row, ownerId: uid, createdAt: nowIso(), updatedAt: nowIso() };
@@ -88,7 +88,8 @@ export function filterRouter(db: DB) {
   r.post("/filters", (req, res) => {
     const v = values(req.body);
     if (!v.row) return bad(res, v.error);
-    res.json(insert({ ...v.row, ...v.stock }, uidOf(req)));
+    if (v.photo.photo && !mayUsePhoto(db, uidOf(req), v.photo.photo)) return bad(res, photoRefused, 403);
+    res.json(insert({ ...v.row, ...v.stock, ...v.photo }, uidOf(req)));
   });
 
   /** Add one size of a library filter as your own editable copy. */
@@ -108,11 +109,13 @@ export function filterRouter(db: DB) {
     if (!was) return bad(res, "Filter not found", 404);
     const v = values(req.body);
     if (!v.row) return bad(res, v.error);
-    const all = { ...v.row, ...v.stock };
+    if (v.photo.photo && v.photo.photo !== was.photo && !mayUsePhoto(db, uidOf(req), v.photo.photo)) return bad(res, photoRefused, 403);
+    const all = { ...v.row, ...v.stock, ...v.photo };
     db.transaction(() => {
     db.prepare(`UPDATE coffee_filters SET ${Object.keys(all).map((k) => `${k}=@${k}`).join(", ")}, updatedAt=@t WHERE id=@id`).run({ ...all, t: nowIso(), id: was.id });
     if (v.row.name !== was.name) relink(db, was.id, v.row.name);
     })();
+    if (was.photo && v.photo.photo !== undefined && v.photo.photo !== was.photo) removeUpload(db, was.photo);
     res.json(get(was.id));
   });
 
@@ -162,6 +165,7 @@ export function filterRouter(db: DB) {
     const was = mine(req);
     if (!was) return bad(res, "Filter not found", 404);
     db.transaction(() => { relink(db, was.id); db.prepare("DELETE FROM coffee_filters WHERE id=?").run(was.id); })();
+    if (was.photo) removeUpload(db, was.photo);
     res.json({ ok: true });
   });
 

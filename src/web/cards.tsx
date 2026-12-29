@@ -20,6 +20,12 @@ const TILE_ICONS = {
   cost: "M3.5 4.5h8l9 9-7 7-9-9v-7ZM8 9h.01",
   recipe: "M5 4h14v16H5zM8 8h8M8 12h8M8 16h5",
   cup: "M4 5h13v6a6.5 6.5 0 0 1-13 0V5ZM17 6h3v3a3 3 0 0 1-3 3M3 20h16",
+  filter: "M3 5h18l-6.5 14h-5L3 5ZM3 5l6.5 3.5h5L21 5",
+  kettle: "M6 9h9l1.5 11h-12L6 9ZM8 9a2.5 2.5 0 0 1 5 0M15.5 13l3-1.5L20 6h2M6 11H3.5v6H5",
+  scale: "M4 6h16v13H4zM4 14.5h16M8 17h3M7 6V4h10v2",
+  server: "M8 3h8M9 3v4L5.5 15a4 4 0 0 0 3.7 5.5h5.6a4 4 0 0 0 3.7-5.5L15 7V3M6.5 13h11",
+  storage: "M6 7h12v13H6zM5 3.5h14V7H5zM6 13h12",
+  tool: "M9 3h6v4.5l-1.5 2V14h-3V9.5L9 7.5V3ZM6 14h12v3.5H6zM7.5 20.5h9",
   caffeine: "M13 2 5 14h6l-1 8 9-13h-6l1-7Z",
   time: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 7.5V12l3 2",
   rating: "M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9L12 3Z",
@@ -165,7 +171,7 @@ export function BrewNumbers({ b }: { b: Brew }) {
 export function brewCaffeineMetric(b: Brew): Metric | null {
   if (b.caffeineMg == null) return null;
   return {
-    key: "caffeine", label: "Estimated caffeine", value: Math.round(caffeineShareMg(b)).toLocaleString(), unit: "mg", testId: "brew-caffeine", action: <CaffeineInfo />,
+    key: "caffeine", label: "Est. caffeine", value: Math.round(caffeineShareMg(b)).toLocaleString(), unit: "mg", testId: "brew-caffeine", action: <CaffeineInfo />,
     sub: (b.drankShare ?? b.share ?? 1) < 0.995 ? `${Math.round(b.caffeineMg).toLocaleString()} mg in the full brew` : undefined,
   };
 }
@@ -317,7 +323,7 @@ export function StepList({ steps, active, follow, times, poured, recorded, onEdi
           );
         })}
       </ol>
-      {onAdd && <button type="button" className="step-add" data-testid="step-add" onClick={onAdd}><Glyph name="plus" size={18} /> Add step</button>}
+      {onAdd && <button type="button" className="small-btn step-add" data-testid="step-add" onClick={onAdd}>+ Add step</button>}
     </>
   );
 }

@@ -14,7 +14,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode; resetKey?: s
     let kept = false;
     try { kept = Boolean(this.props.activeBrew) && (localStorage.getItem("brewlab.activeBrew") ?? "null") !== "null"; } catch { /* no storage */ }
     return (
-      <section className="card stack" role="alert" data-testid="page-error" style={{ margin: 16 }}>
+      <section className="card stack page-error" role="alert" data-testid="page-error">
         <h2>Something went wrong here</h2>
         <p>Brewlab couldn't show this page. Your saved data isn't affected.</p>
         <p className="muted small">{this.state.error.message}</p>

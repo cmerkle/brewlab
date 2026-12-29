@@ -14,6 +14,22 @@ function PhotoImage({ fallback, onError, ...props }: ImgHTMLAttributes<HTMLImage
   return <img {...props} onError={(e) => { setMissing(true); onError?.(e); }} />;
 }
 
+/** A photo opened large, over the page. */
+export function LargePhoto({ title, src, alt, testId, onClose }: { title: string; src: string; alt: string; testId: string; onClose: () => void }) {
+  return <FullScreen title={title} onClose={onClose}><Photo className="photo-large" src={src} alt={alt} data-testid={testId} /></FullScreen>;
+}
+
+/** A photo in an editor, with the × that takes it off in its corner. */
+export function RemovablePhoto({ src, alt, className, label = "Remove photo", onRemove, disabled }: { src: string; alt: string; className?: string; label?: string; onRemove: () => void; disabled?: boolean }) {
+  // Until it's loaded the box keeps its place, so the × has something to sit on.
+  const [ready, setReady] = useState<string | null>(null);
+  const done = () => setReady(src);
+  return <div className={`photo-box ${ready === src ? "" : "loading"}`}>
+    <Photo className={className} src={src} alt={alt} onLoad={done} onError={done} />
+    <button type="button" className="photo-x" aria-label={label} onClick={onRemove} disabled={disabled}><span aria-hidden="true">×</span></button>
+  </div>;
+}
+
 export function BrewPhotoFields({ id, photos, onChange, onProcessing, disabled }: {
   id: string; photos: string[]; onChange: (photos: string[]) => void;
   onProcessing: (busy: boolean) => void; disabled: boolean;
@@ -23,9 +39,8 @@ export function BrewPhotoFields({ id, photos, onChange, onProcessing, disabled }
   return (
     <section className="group stack" aria-label="Brew photos">
       {photos.length > 0 && <ul className="plain brew-photos" data-testid="brew-photo-fields">
-        {photos.map((photo, i) => <li key={photo} className="stack tight">
-          <Photo src={photo} alt={`Brew photo ${i + 1}`} />
-          <button type="button" className="link danger small" aria-label={`Remove photo ${i + 1}`} onClick={() => onChange(photos.filter((p) => p !== photo))} disabled={disabled}>Remove</button>
+        {photos.map((photo, i) => <li key={photo}>
+          <RemovablePhoto src={photo} alt={`Brew photo ${i + 1}`} label={`Remove photo ${i + 1}`} onRemove={() => onChange(photos.filter((p) => p !== photo))} disabled={disabled} />
         </li>)}
       </ul>}
       {photos.length < MAX_BREW_PHOTOS && <ImagePicker id={id} label={photos.length ? "Add another photo" : "Add photos"}
@@ -55,9 +70,7 @@ export function BrewPhotos({ photos }: { photos: string[] | undefined }) {
             </button>}
         </li>)}
       </ul>
-      {photo && <FullScreen title={photos.length === 1 ? "Brew photo" : `Photo ${open! + 1} of ${photos.length}`} onClose={() => setOpen(null)}>
-        <Photo src={photo} className="photo-large" alt={`Brew photo ${open! + 1}`} data-testid="brew-photo-large" />
-      </FullScreen>}
+      {photo && <LargePhoto title={photos.length === 1 ? "Brew photo" : `Photo ${open! + 1} of ${photos.length}`} src={photo} alt={`Brew photo ${open! + 1}`} testId="brew-photo-large" onClose={() => setOpen(null)} />}
     </section>
   );
 }

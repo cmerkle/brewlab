@@ -49,6 +49,8 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   writing those as 5.1 / 5.2 (`notation: "thirds"`) is gone (owner's choice 2026-12-27). `dropThirdsNotation` (startup, restore, seed; before
   `syncGearWithLibrary`) converts what was saved, once; `fromThirds` also reads older items files, unfinished brews (`grindUnitVersion` < 3), queued
   brews (`exactGrind`) and text like "5.1" for such a grinder. Legacy text is converted by `normalizeGrindSettings` (startup, seed, restore) and the API schema.
+- **Steps count from the dial's min** (owner's choice 2026-12-29, `stepOffset` in grind.ts): 1 to 9 by 2 is 1, 3, 5, 7, 9. Everything that rounds a setting goes
+  through `valueToDial`, `withinDial`, `stepDial` or `safeRecommendedDial`, and the editor's `settingCount` counts the same ones; a move (`fmtGrindMove`) rounds to whole steps.
 - **Entering a grind** is always `GrindInput` (owner's choice 2026-12-27; Brew setup, the log, Log a brew / Edit brew, the recipe editor, the converter):
   − / + (`dial-btn`: plain and muted like `row-x`, owner's choice 2026-12-28) move one step (`stepDial`; hold to repeat, ↑/↓ too), typing goes to the nearest step inside the physical min/max (`snapDial`), as you type, so a
   Save straight from the field has it. `grindRanges.stepless` (gear editor *Stepless*, library data; missing = stepped, filled in by
@@ -108,7 +110,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   card, `RatioFields`) one of coffee, water and ratio is always **locked** (a lock inside each box, `RatioLockButton`, `ratioEdit`; owner's choices
   2026-12-15): the **ratio** to start with (not remembered); tapping another lock moves it, tapping the lit one does nothing. The locked field is
   read-only and editing one of the other two moves the third. Ratio locked: typing coffee moves the water and the other way round; the quick
-  ratios (1:13–1:17 plus 1:2) still change it, holding whichever of coffee/water was edited last (coffee by default). Coffee or water locked: the
+  ratios (by method, owner's choice 2026-12-29: `quickRatios` in brew-vocab.json, espresso, aeropress, rapid, moka, turkish and coldbrew have their own; the rest 1:13–1:17; no method known: those plus 1:2; the calculator has a Filter / AeroPress / Rapid / Espresso switch, pref `ratio.for`) still change it, holding whichever of coffee/water was edited last (coffee by default). Coffee or water locked: the
   quick ratios move the unlocked amount.
 - **Target time** (`src/shared/target.ts`; owner's choice 2026-12-16: one number, not a range, with a margin): recipes and brews have
   `targetSec` (when the whole brew should finish; a recipe PUT without it keeps the recipe's). Within `settings.targetMarginPct` % of the target
@@ -368,6 +370,15 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   The viewer follows the photo (brew + file), not its place in the list, and reopens after a reload (`useKeepForReload("photo")`, owner's
   choice 2026-12-21); short landscape puts the photo beside its caption.
   `tests/e2e/photo-library.mjs`.
+- **Accessories** (`src/shared/gear.ts`, `Accessories.tsx`, `GearOwned.tsx`; owner's choices 2026-12-28): `gear_items` of `type = "other"` with a `kind` (types are data: `accessories` in
+  catalog/brew-vocab.json, matched by alias on save, else your own text; `group` = one heading for several), `url` and notes (`details`). A record only: never in recipes, brews or their
+  charts, no library, no rating. Care counts days only. An old "Other" item without a kind can still be made a grinder or brewer; one with a kind can't change type. Grinders, brewers and
+  accessories (not filters) have `acquiredDate`, `price` (household currency) and `retiredDate`: a PUT without them keeps them, items files carry them only with personal details.
+  Retired gear (`inUse`) is folded away in Gear, has no care reminders and isn't offered for anything new (`offered(list, …picked)` keeps the one already picked); a new gear picker uses it.
+  Insights: `gearCost` (Setup: gear in use, any period) and `gearSpendEvents` (Overview's spending chart: Coffee / Gear / both, retired included, by date acquired); without a price or date =
+  left out and counted. The assistant sees and drafts all of it (`accessoryKinds` in the snapshot); a price it looked up needs `priceSource`, a page the search returned, else it's dropped (as is one with no page unless the person wrote the amount: `saysAmount`), and the draft says
+  it isn't what was paid. *Apply all* (Assistant.tsx `applicable`) saves every change Apply would, one per item. What a reply offers is cards under its bubble
+  (`.assistant-offers`, owner's choice 2026-12-28): one each with short Review / Apply / Confirm buttons side by side along the bottom, whose `aria-label` says the rest; one filled button per card, or only *Apply all* when it shows. `tests/accessories.test.mjs`, `tests/e2e/accessories.mjs`.
 - **Milk drinks** (`src/shared/drinks.ts`, `DrinkFields` in Drink.tsx; owner-approved scope 2026-12-21: drink + milk amount + milk type, no
   steaming timer, foam scales or latte-art scores): recipes and brews have `drink`, `milkG`, `milkType` (text). The words are data
   (`catalog/brew-vocab.json` `drinks` (label, aliases, `milk`, a typical `milkG` shown only as a hint, never filled in), `milkTypes`,
@@ -573,7 +584,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
     `BASE=… node household.mjs`, `BASE=… node advice.mjs`, `BASE=… node keyboard.mjs` (dialogs and menus
     by keyboard), and Recommend a brew / timing (they stub the AI): `recommend-brew.mjs`,
     `recommend-brew-without-saving.mjs`, `recommend-cancel.mjs`, `recommend-layout.mjs`, `recommend-audit.mjs`,
-    `gear-tabs.mjs`, `filters.mjs`, `filters-used.mjs`, `filter-stock.mjs`, `filter-insights.mjs`, `assistant-filters.mjs`, `time-nudge.mjs`, `aiden-brew.mjs`, `aiden-log.mjs`, `aiden-fixes.mjs` (server set up as for `aiden.mjs`), `machine-brew.mjs`, `log-without-timer.mjs`, `trial-paths.mjs` (a worse trial → Go back next time, a trial for another coffee, Save to recipe for a water trial, caffeine after saving, the photo-backup toggle), `coffee-page.mjs`, `items.mjs`, `stash-picker-reload.mjs`, `unsaved-edits.mjs` (Gear and Water ask before edits are dropped; Back from an editor opened from a library), `brew-adjust.mjs` (ratio locks, the timer's − / +, steps as brewed), `setup-steps.mjs`, `menus.mjs` (⋯ menus on screen and above other cards), `library-recipes.mjs`, `keyboard-tabbar.mjs` (the tab bar stays behind the keyboard), `gear-fields.mjs` (the gear editor's size and version lists), `reload-back.mjs` (Back after a reload with a dialog open), `fold-swipe.mjs` (a fold or rotation mid-touch isn't the Back swipe), `taste-insights.mjs`, `photo-library.mjs`, `card-rows.mjs` (cards side by side, donuts), `milk-drinks.mjs`, `aiden.mjs` (server started with `FELLOW_API_URL=http://127.0.0.1:3196/v1`; it runs the Fellow stand-in there), `coffeejson.mjs` (open a link and a file, convert, save, share; a roaster's bag into the Stash, its recipe linked, the bag shared) and `coffeejson-scan.mjs` (QR codes: live via Chromium's fake camera, photo, hosted/other codes refused). The layout audit also covers the signed-in screens (it turns sign-in on and off
+    `gear-tabs.mjs`, `filters.mjs`, `filters-used.mjs`, `filter-stock.mjs`, `filter-insights.mjs`, `assistant-filters.mjs`, `time-nudge.mjs`, `aiden-brew.mjs`, `aiden-log.mjs`, `aiden-fixes.mjs` (server set up as for `aiden.mjs`), `machine-brew.mjs`, `log-without-timer.mjs`, `trial-paths.mjs` (a worse trial → Go back next time, a trial for another coffee, Save to recipe for a water trial, caffeine after saving, the photo-backup toggle), `coffee-page.mjs`, `items.mjs`, `stash-picker-reload.mjs`, `unsaved-edits.mjs` (Gear and Water ask before edits are dropped; Back from an editor opened from a library), `brew-adjust.mjs` (ratio locks, the timer's − / +, steps as brewed), `setup-steps.mjs`, `menus.mjs` (⋯ menus on screen and above other cards), `library-recipes.mjs`, `keyboard-tabbar.mjs` (the tab bar stays behind the keyboard), `gear-fields.mjs` (the gear editor's size and version lists), `reload-back.mjs` (Back after a reload with a dialog open), `fold-swipe.mjs` (a fold or rotation mid-touch isn't the Back swipe), `taste-insights.mjs`, `review-027.mjs` (empty install: gear cost before a brew, 320 px, ratios per brewer), `photo-library.mjs`, `card-rows.mjs` (cards side by side, donuts), `milk-drinks.mjs`, `aiden.mjs` (server started with `FELLOW_API_URL=http://127.0.0.1:3196/v1`; it runs the Fellow stand-in there), `coffeejson.mjs` (open a link and a file, convert, save, share; a roaster's bag into the Stash, its recipe linked, the bag shared) and `coffeejson-scan.mjs` (QR codes: live via Chromium's fake camera, photo, hosted/other codes refused). The layout audit also covers the signed-in screens (it turns sign-in on and off
     again itself; `NO_AUTH=1` skips them).
   - layout audit on an install with demo data (`POST /api/setup/demo` then
     `POST /api/setup/complete`), one viewport per process to avoid OOM kills:
@@ -604,8 +615,8 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   side safe-area insets and caps the bottom inset at 34px. After a resize (fold, rotate) `useRelayoutOnResize` forces a layout and gives `<main>` its own layer for
   one frame (`html.repaint`): a layout alone left stale tiles of the old frame on screen. Print (`@media print`, end of styles.css) undoes the shell so the document flows (Safari's Print/PDF only takes the document's own height), hides bars and buttons, and keeps cards whole; `beforeprint`/`afterprint` (ui.tsx) switch to the light colours while printing.
 - **More** (`#/more`, `More` in More.tsx) and the main tabs (owner's choice 2026-12-18): the tabs, in order, are Recipes, Stash, Log,
-  Gear, Water, Insights, Discover (when on), Guide, Ratio Calculator (`#/brew/ratio`, the calculator as a page; Brew setup still opens
-  it as a dialog) and Settings (`#/more/settings/<tab>`, `Settings`, every preference card in tabs: Brewing (a list of pages), AI & Discover, Account,
+  Gear, Water, Insights, Discover (when on), Guide, Ratio Calculator (`#/brew/ratio`, the calculator as a page; Brew setup's own
+  ratio card is the same thing, so it has no link to it: owner, 2026-12-29) and Settings (`#/more/settings/<tab>`, `Settings`, every preference card in tabs: Brewing (a list of pages), AI & Discover, Account,
   Household, Data, App). On every device `MainNav` (App.tsx) keeps that order and moves the last tabs that don't fit into More, which
   then comes last; when everything fits there's no More tab. Desktop measures a hidden copy of every tab; the touch tab bar gives each
   tab `--tab-min` (styles.css: 60px, 76px from 600px wide, 96px in short landscape), so a phone shows about five and More. The More
@@ -665,7 +676,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   Type and cards (owner-approved card design, 2026-12-18): one type scale as `--fs-*` variables (styles.css "Foundations"); small
   capitals only for metric-card labels and month/date group headings (section headings and quiet-row labels are sentence case);
   metric cards (`MetricCards`, cards.tsx) sit on a 12-track grid: each card's span per container width keeps rows even (a short row is shared) and a card alone in its row is a strip, label left and number right (owner's choice 2026-12-18; Insights' Overview = a hero group of three with Brews made leading, then six); card tiers plain (`--surface`) / raised (`--surface-2`, nested or selected) / featured (`--card-gradient`: page headers and metric
-  cards only), no shadows in dark mode. What opens over a page (`.menu-pop`, suggestions, the column picker) uses `--pop` with a `--pop-line` outline, lighter than any card (theme.test.mjs). Selection uses the person's accent (segmented controls, tabs, switches, checkboxes, the
+  cards only), no shadows in dark mode. ⋯ and + menus (`.menu-pop`) are glass like iOS's (owner, 2026-12-29): `--menu-tint` over `--menu-glass`, `--card-radius`, a line only between `part`s; nothing they sit in may have its own `backdrop-filter` (the title bar's is on `.top::before`), or the page shows through sharp. What opens over a page (`.menu-pop`, suggestions, the column picker) uses `--pop` with a `--pop-line` outline, lighter than any card (theme.test.mjs). Selection uses the person's accent (segmented controls, tabs, switches, checkboxes, the
   favourite star; `--sel` behind `--sel-text`, a stronger tint in light mode, contrast held by theme.test.mjs); static text stays neutral; ratings stay gold.
 - **Pre-ground coffee** (`src/shared/grindsize.ts`, `src/web/brew/GrindFields.tsx`; owner's choices 2026-12-25): bags have `preGround` + optional `grindSize`
   (seven sizes = CoffeeJSON's `grind.size`; labels, what each suits and `sizesFor` per method are cited data in `catalog/brew-vocab.json`). Brews
@@ -708,7 +719,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
 - **Coffee filters**: own table `coffee_filters`
   (`routes-filters.ts`, `Filters.tsx`, shared helpers in `src/shared/coffeefilter.ts`; `filters.ts`/`brewfilter.ts` are the *search* filters), sharing area
   `filters` = the household's **gear** switch. Shapes are data (`catalog/filter-fits.json`); a filter has one (`fits` holds at most one; owner: a filter is one shape however many brewers take it), a brewer `filterFits`
-  (`[{fit, methods?}]`; NULL = follow the library, filled by `fillGearFilterFits`; `[]` = none, kept). A mismatch only affects order, never blocks. Library:
+  (`[{fit, methods?}]`; NULL = follow the library, filled by `fillGearFilterFits`; `[]` = none, kept). A mismatch only affects order, never blocks. A brewer's editor and card show a plain list of shapes (owner, 2026-12-29: nothing about grind categories); `methods` is library-only knowledge of the Aiden's two baskets, kept through edits until that shape is changed. Library:
   `catalog/filters/<id>.json`, one per product line with `sizes`, every entry sourced from the **maker's own page** (retailer listings disagree). A
   maker's speed claim is never used in a calculation. Saving uses the server's answer (`setFilters`), never a reload that can fail and invite a second tap;
   whether you have a size comes from your own list. Seed: `filters.json` (`{id, library, size}` or written out); a reseed keeps a brewer's own `filterFits`. `color` is for paper only (`colorOf`; owner, 2026-12-27) and is white / natural, not bleached: several makers call their white paper bleach-free.
@@ -791,6 +802,8 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   bag photos per `visibleRow`, unreferenced photos only for their uploader (`bag-u<uid>-<random>`).
   Attaching a photo to a bag (create/edit) uses the same rule (`mayUsePhoto`), so a known photo URL
   can't be "borrowed" onto your own bag to open it.
+  A grinder, brewer or coffee filter has one photo (`gear_items.photo`, `coffee_filters.photo`; `GearPhotoField`, shown by `FoldCard`; `POST /api/gear-photos` → `gear-u<uid>-<random>`, `GEAR_PHOTO_PATH`) under the same rule with the item's visibility;
+  a PUT without `photo` keeps it, null removes it, and its file goes when replaced, removed or deleted. Not in items files, library entries or prompts. `tests/e2e/gear-photo.mjs`.
   Brew photos are uploaded to `POST /api/brew-photos` under uploader-owned filenames. Only the brewer
   can attach them. Attached photos follow log access (brewer, drinkers and, with Insights sharing,
   the household). The upload sweeper removes unreferenced photos.
@@ -829,6 +842,22 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   shows. Settings → Brewing is a list whose groups open their own page (`BREWING_GROUPS`, `#/more/settings/brewing-<id>`, ‹ Settings): a new brewing setting goes in a group, not on the list.
   Bag photos are 64px on Stash cards; once one bag has a photo, those without get a plain tile. Dialing in's best cup sits on the card itself (no panel inside a card
   except Next cup). Insights keeps a full chart even for a single value (owner: symmetry).
+- **Every UI change is checked by eye and by measure** (owner, 2026-12-29: "detailed visual checks like this every time we change the UI"). Any change to a page, dialog, form,
+  component or style, however small, isn't done until all of this is:
+  1. While working: `npm run build && npm run check:ui -- --page "<screen>"` (names in `tests/e2e/layout-audit.mjs`; under a minute) and look at its sheets.
+  2. Before committing: `npm run check:ui`. It starts its own throwaway servers, measures every page, tab, dialog and form with every ⓘ and fold open on five sizes (`--all`: every
+     size; `--light`: the light theme) and puts full-length pictures on sheets in `.ui-check/`. Findings are fixed in the style or component, never by widening a
+     tolerance, adding to `known` or dropping a screen. `npm run check:ui -- --verify` says whether the UI as it is now has passed; CI runs the check too.
+  3. **Open the sheets** of what changed, and of every screen that uses a shared piece you changed. The measures can't see wrong emphasis, a cramped heading, a button that doesn't look like
+     one, or fields in an odd order. Look for: even space on all four sides, one left edge, numbers and labels lined up across a row, the same thing looking the same on every
+     screen, nothing cut or squeezed, tied fields grouped. A finding by eye that could be measured becomes a rule in `spacing.mjs`.
+  4. A new page, tab, dialog, form or state gets its own entry in `layout-audit.mjs` in the same commit (`tests/style.test.mjs` fails on a dialog without one; one that only
+     another test can open is measured there with `checkSpacing`).
+- **Shared pieces** (owner, 2026-12-29: "structured to maximize reuse of visual elements"): pages are put together from components, and `tests/style.test.mjs` fails on a hand-built copy.
+  `parts.tsx`: `Seg` (segmented control), `RemoveButton` (×), `ItemHead` (an item being edited, with its ×), `Fold` (a folded part of a form). `ui.tsx`: `FullScreen`, `CardHead`,
+  `Field`, `Info`/`useInfo`, `Switch`, `Menu`, `NumInput`, `UnitInput`, `TimeInput`, `TempInput`, `DateInput` (`always`: no ×), `ListFields`, `TagInput`, `SearchInput`, `Stars`, `Glyph`.
+  `cards.tsx`: `MetricCards`, `StepList`, `FreshnessBar`. `brew/`: `FoldCard`, `LargePhoto`, `RemovablePhoto`. Need something they don't do? Add an option to the component. Markup or
+  styling needed in a second place becomes a component then, not at the third. A class is styled in one rule: a second rule with the same selector and property fails the test.
 - **Styling rules** (owner, 2026-12-26: no drift; `tests/style.test.mjs` fails on most of these, and the fix is to use the token or component, not to widen the test):
   - A page's section tabs (Insights, Settings, Discover, Gear: `nav.tabs` with `useTabRow`) are one row that scrolls sideways on every device, never wrapped: the open tab stays in view and a mouse
     wheel scrolls the row (owner's choice 2026-12-26; `tests/e2e/section-tabs.mjs`). Chips and the small in-page tabs wrap when there's a mouse.
@@ -837,8 +866,22 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   - **Boxes in a card** (owner, 2026-12-27): every card on the page has `--card-radius`. A box in a grouped form's row sits `--box-inset` (8px) from the
     card's side, top and bottom, with the corner that follows the card's (22 - 8 = 14px, `--radius`); its label and plain values stay 16px in. Rows that
     bring their own padding don't add it to the card's at the top or bottom. The layout audit measures both on every screen.
+  - **Spacing scale** (2026-12-29): padding, margins and gaps are 1, 2, 3, 4, 6, 8, 10, 12, 14, 16, 20 or 24px (more only to leave room for something), better a token (`--gap-*`, `--box-inset`), and
+    never in `style={{…}}`, which is only for what's worked out while it runs (a position, a bar's width, a person's colour).
   - **Text sizes** `--fs-*` only; weights 400–700; card titles `--fs-card-title` whatever the heading level. **Corners** `--radius-small` (badges),
-    `-control` (fields, thumbnails), `--radius` (panels, menus), `--card-radius`, `--radius-pill` (buttons, chips, segmented controls, search boxes and `pill-select`; owner's choice 2026-12-26). **Colours** are tokens, never hex in a component.
+    `-control` (thumbnails), `--radius` (text fields, panels, menus), `--card-radius`, `--radius-pill` (buttons, chips, segmented controls, search boxes and `pill-select`; owner's choice 2026-12-26). **Colours** are tokens, never hex in a component.
+  - **Text fields** (owner, 2026-12-28): one height (`--field-h`, 44px) and one corner (`--radius`), set once in the base rule for `input, select, textarea`; never per form. In a grouped form every box, picker and switch
+    fills one column (`--box-w`, 62% of the row; the label wraps in the rest), whatever it holds: never a width per kind of field. Moving the focus to a field from code goes through `focusField` (ui.tsx): iOS opens a picker that gets the focus. Two fields where one only makes sense with the other (a picker and its *Custom…* text, the coffee picker and a custom name) go in one `.joined` box, a line between them and any × beside the whole (owner, 2026-12-29). A date's × is inside its box; a one-line `AutoTextarea` is a row like any other.
+    A **photo in an editor** is `RemovablePhoto` in a `.photo-card`: as wide as the card (owner, 2026-12-28), a × in its corner, no button beside it.
+  - **Under a field** (2026-12-29): an ⓘ panel is as wide as the boxes, and it, a hint or a converted grind has `--box-inset` above and below: never a margin of its own. A label over its box sits close to it, the pair evenly between the dividers, which are inset 16px on both sides.
+  - **Spacing is measured** (owner, 2026-12-29: "I really want all of these issues found"): the layout audit runs `tests/e2e/spacing.mjs` on every screen, as it
+    opens and with every ⓘ and fold open: even space above and below in cards and rows, dividers inset alike, things in a row one height and centred, edges that
+    line up, form boxes all `--field-h` high, switches between words too with the same room above as beside, words between cards starting where the cards' words do, words at least 10px from a row's edge, no label wrapping while there's room, date boxes wide enough for an iPhone's long dates (this browser writes shorter ones, and so does Playwright's WebKit), the account picture in line with the cards, no split words, nothing touching, no ⓘ panel squeezed beside a title. Fix the style, don't widen the tolerance; what's meant to differ is listed in
+    its `known`. An ⓘ, ⋯ or text button's tap area is made with negative margins or `::before`, never with height that moves what's around it. It can't judge
+    taste: `SPACING=<file> SHOTS=<dir>` also saves every screen full length with everything open, to look at.
+  - **Shared inputs** (2026-12-28): a number with a unit is `UnitInput` (the unit inside the box, never beside it or in the label; only "Coffee (g)" beside a ratio lock has no room for it; owner, 2026-12-29), a date is `DateInput` (its × clears it). An item in a list being edited (a step, additive, component,
+    reminder) has a small heading with a `row-x` at its right, and the list ends in "+ Add a …" (a step: "+ Add step"). Settings few people need are a `details.fold-group`. App text is US spelling (color, flavor, meters).
+  - A scale whose stops need their own words lists five `steps` in `catalog/brew-vocab.json` (bitterness), used by `stepWord`.
   - **Spacing in cards** (2026-12-26): `--gap-lines` (4px) between lines that belong together (a bar and its words, a name and its details), `--gap-parts` (12px) between a card's parts, `--gap-cards` (12px)
     between cards in a list; a width worked out from a gap uses the token too (`calc((100% - var(--gap-cards)) / 2)`), or a pair of cards wraps. **Icons** are `Glyph` or `Icon` (icons.tsx sets the line weight), never typed characters like ⋯ or ↑.
   - **Freshness card** (coffee page; owner, 2026-12-27: less text): the bar and at most two short lines, like the Stash card (day and state, days open); the window, days to go, best cup and explanations go in its ⓘ.
@@ -924,4 +967,4 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
 ## Definition of done
 
 `npm run typecheck`, `npm test`, the onboarding e2e on an empty install and the layout audit all
-pass. For UI changes, run the audit on the phone and foldable viewports in both orientations.
+pass. For UI changes, `npm run check:ui` passes (`-- --verify`) and you have looked at its sheets.

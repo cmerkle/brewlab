@@ -1,4 +1,4 @@
-// The ratio card's locks (Brew setup, the ratio calculator) and the brew timer's − / + for what was actually poured.
+// The ratio card's locks (Brew setup, the ratio calculator page) and the brew timer's − / + for what was actually poured.
 // Run against a disposable install with demo data: BASE=… node brew-adjust.mjs
 import assert from "node:assert/strict";
 import { chromium, devices } from "playwright";
@@ -27,6 +27,14 @@ try {
   await page.locator(`[data-testid="recipe-${made.id}"] [data-testid="recipe-brew"]`).click();
   await page.locator("#sd-dose").waitFor();
 
+  await step("the ratio calculator page has the same locks", async () => {
+    const calc = await browser.newPage();
+    await calc.goto(`${base}/#/brew/ratio`);
+    await calc.getByTestId("lock-water").click();
+    await calc.locator("#rc-dose").fill("16");
+    await calc.waitForFunction(() => document.querySelector("#rc-water").value === "320" && document.querySelector("#rc-ratio").value === "20");
+    await calc.close();
+  });
   await step("the ratio is locked to start with: read-only, and the amounts move together", async () => {
     assert.deepEqual(await Promise.all(["dose", "water", "ratio"].map((f) => page.getByTestId(`lock-${f}`).getAttribute("aria-pressed"))), ["false", "false", "true"]);
     assert.equal(await page.locator("#sd-ratio").getAttribute("readonly"), "");
@@ -64,17 +72,6 @@ try {
     await page.getByTestId("lock-dose").click();
     await page.locator("#sd-water").fill("500");
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "Brew setup fits the phone");
-  });
-  await step("the ratio calculator has the same locks", async () => {
-    await page.getByRole("button", { name: "Ratio calculator" }).click();
-    await page.locator("#rc-dose").waitFor();
-    await page.locator('[data-testid="lock-water"]').last().click();
-    await page.locator("#rc-dose").fill("25");
-    await eqv("#rc-water", "500");
-    await eqv("#rc-ratio", "20");
-    await page.getByRole("button", { name: "Back" }).last().click();
-    await page.locator("#rc-dose").waitFor({ state: "detached" });
-    await eqv("#sd-dose", "30", "the calculator doesn't touch Brew setup");
   });
   await step("timer: − / + record the pour on the step, in the setting's steps", async () => {
     await page.getByRole("button", { name: "Ready to brew" }).click();

@@ -25,6 +25,23 @@ export function useWidth<T extends HTMLElement>() {
   return [ref, w] as const;
 }
 
+/** A chart's size: `height`, or more when its card is stretched to match a taller one beside it (.chart.fill). */
+function useChartSize(height: number) {
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  const ro = useRef<ResizeObserver | null>(null);
+  const ref = useCallback((el: HTMLDivElement | null) => {
+    ro.current?.disconnect();
+    ro.current = null;
+    if (!el) return;
+    const read = (r: { width: number; height: number }) => setSize({ w: Math.floor(r.width), h: Math.floor(r.height) });
+    read(el.getBoundingClientRect());
+    ro.current = new ResizeObserver(([e]) => read(e.contentRect));
+    ro.current.observe(el);
+  }, []);
+  useEffect(() => () => ro.current?.disconnect(), []);
+  return [ref, size.w, Math.max(height, size.h)] as const;
+}
+
 type OpenMark = () => void;
 
 function markProps(label: string, open?: OpenMark) {
@@ -118,7 +135,7 @@ export function rateColor(r: number): string {
   return f < 0.01 ? `var(--rate-${i})` : `color-mix(in oklab, var(--rate-${i}) ${Math.round((1 - f) * 100)}%, var(--rate-${i + 1}))`;
 }
 
-export function ColumnChart({ data, unit, height = 190, ariaLabel, labelGap = 56, top: fixedTop, format = fmt, tickFormat, reference }: {
+export function ColumnChart({ data, unit, height: least = 190, ariaLabel, labelGap = 56, top: fixedTop, format = fmt, tickFormat, reference }: {
   /** `color`: this column's fill (rating charts); `none`: shown instead of the value for an empty column ("No rated brews"). */
   data: { label: string; value: number; detail?: string; color?: string; none?: string; open?: OpenMark }[]; unit: [string, string]; height?: number; ariaLabel: string;
   /** Minimum room per x label (px): dates need ~56, "5★" far less. */
@@ -131,7 +148,7 @@ export function ColumnChart({ data, unit, height = 190, ariaLabel, labelGap = 56
   reference?: { value: number; label: string };
 }) {
   const fmt = format;
-  const [ref, W] = useWidth<HTMLDivElement>();
+  const [ref, W, height] = useChartSize(least);
   const [hover, setHover] = useState<number | null>(null);
   const n = data.length;
   const max = Math.max(0, ...data.map((d) => d.value));
@@ -156,7 +173,7 @@ export function ColumnChart({ data, unit, height = 190, ariaLabel, labelGap = 56
     return <path d={`M${x},${padT + plotH} V${y + r} Q${x},${y} ${x + r},${y} H${x + barW - r} Q${x + barW},${y} ${x + barW},${y + r} V${padT + plotH} Z`} className={`col${hover === i ? " hot" : ""}`} style={d.color ? { fill: d.color } : undefined} />;
   };
   return (
-    <div className="chart" ref={ref}>
+    <div className="chart fill" ref={ref} style={{ minHeight: least }}>
       {W > 0 && (
         <svg width={W} height={height} role="group" aria-label={ariaLabel}>
           {ticks.map((t) => (
@@ -276,10 +293,10 @@ export function StatTile({ label, value, delta, testId }: { label: string; value
  * A running total over time: a 2px line with a light area wash, the total labelled at the end,
  * and a crosshair that snaps to the nearest day (pointer, or ←/→ once focused).
  */
-export function LineChart({ data, format, ariaLabel, height = 190, dayWord = "that day" }: {
+export function LineChart({ data, format, ariaLabel, height: least = 190, dayWord = "that day" }: {
   data: { label: string; value: number; day: number; open?: OpenMark }[]; format: (n: number) => string; ariaLabel: string; height?: number; dayWord?: string;
 }) {
-  const [ref, W] = useWidth<HTMLDivElement>();
+  const [ref, W, height] = useChartSize(least);
   const [hover, setHover] = useState<number | null>(null);
   const n = data.length;
   const max = Math.max(0, ...data.map((d) => d.value));
@@ -292,7 +309,7 @@ export function LineChart({ data, format, ariaLabel, height = 190, dayWord = "th
   const yOf = (v: number) => padT + plotH - (top ? (v / top) * plotH : 0);
   const line = data.map((d, i) => `${i ? "L" : "M"}${xOf(i).toFixed(1)},${yOf(d.value).toFixed(1)}`).join(" ");
   const area = n ? `${line} L${xOf(n - 1).toFixed(1)},${padT + plotH} L${xOf(0).toFixed(1)},${padT + plotH} Z` : "";
-  const labels = Math.max(2, Math.min(6, Math.floor(plotW / 70)));
+  const labels = Math.max(2, Math.min(6, Math.floor(plotW / (data.some((d) => d.label.length > 7) ? 95 : 70))));
   const labelIdx = n > 1 ? [...new Set(Array.from({ length: labels }, (_, k) => Math.round((k / (labels - 1)) * (n - 1))))] : [0];
   const indexAt = (clientX: number, el: Element) => {
     const x = clientX - el.getBoundingClientRect().left;
@@ -301,7 +318,7 @@ export function LineChart({ data, format, ariaLabel, height = 190, dayWord = "th
   const h = hover != null && hover < n ? hover : null;
   const canOpen = data.some((d) => d.open);
   return (
-    <div className="chart" ref={ref}>
+    <div className="chart fill" ref={ref} style={{ minHeight: least }}>
       {W > 0 && n > 0 && (
         <svg width={W} height={height} role={canOpen ? "button" : "img"} tabIndex={0} aria-label={`${ariaLabel}: ${endLabel} by ${data[n - 1].label}${canOpen ? ". Use arrow keys to choose a day and Enter or Space to open its details" : ""}`}
           onPointerMove={(e) => setHover(indexAt(e.clientX, e.currentTarget))} onPointerDown={(e) => setHover(indexAt(e.clientX, e.currentTarget))} onPointerLeave={() => setHover(null)}
