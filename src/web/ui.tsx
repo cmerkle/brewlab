@@ -1240,7 +1240,9 @@ export function Menu({ items, label = "More actions", icon, primary }: { items: 
     else {
       // Fits neither side: slide it up over its own button, as far as needed (scrolling inside only if taller than the view).
       const y = Math.max(top, bottom - need);
-      setPlace({ up: false, max: bottom - y, top: y - at.top });
+      // Taller than the view: it ends halfway down a row, so it's plain that there's more to scroll to.
+      const rows = need > bottom - y ? itemEls().map((el) => el.offsetTop + el.offsetHeight / 2).filter((mid) => mid <= bottom - y) : [];
+      setPlace({ up: false, max: rows.length ? rows[rows.length - 1] : bottom - y, top: y - at.top });
     }
   }, [open, items.length]);
   const placed = place != null;

@@ -38,6 +38,13 @@ try {
       assert.ok(await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest(".menu-pop"), [x, y]), `${name}: another card's ⋯ shows through the open menu at ${Math.round(x)},${Math.round(y)}`);
     const main = await page.locator("main").boundingBox();
     assert.ok(box.y >= main.y && box.y + box.height <= main.y + main.height + 1, `${name}: a long menu stays between the title bar and the tab bar (${Math.round(box.y)}…${Math.round(box.y + box.height)} of ${Math.round(main.y)}…${Math.round(main.y + main.height)})`);
+    // One taller than the view ends partway down a row, never neatly between two.
+    const cut = await pop.evaluate((el) => {
+      const end = el.getBoundingClientRect().bottom, more = el.scrollHeight > el.clientHeight + 2;
+      return { more, row: [...el.querySelectorAll("button")].some((b) => { const r = b.getBoundingClientRect(); return r.top + 12 < end && r.bottom - 12 > end; }) };
+    });
+    assert.ok(!cut.more || cut.row, `${name}: a menu that scrolls shows part of the next row`);
+    if (name === "iPhone SE") assert.ok(cut.more, "the longest menu scrolls on an iPhone SE");
     console.log(`  ${name}: ${covered.length} other ⋯ under the open menu, all covered`);
     n++;
   }
