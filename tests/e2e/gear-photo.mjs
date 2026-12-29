@@ -17,8 +17,13 @@ try {
   const png = Buffer.from((await page.evaluate(() => { const c = document.createElement("canvas"); c.width = 900; c.height = 600; const x = c.getContext("2d"); x.fillStyle = "#7a8a94"; x.fillRect(0, 0, 900, 600); x.fillStyle = "#222"; x.fillRect(350, 120, 200, 400); x.fillStyle = "#d9b38c"; x.beginPath(); x.arc(450, 200, 70, 0, 7); x.fill(); return c.toDataURL("image/png").split(",")[1]; })), "base64");
   await card.getByRole("button", { name: "Edit" }).click();
   await page.getByTestId("ge-photo-picker").waitFor(); await shot("empty");
+  // On a slow connection: the photo just added is there at once, and one that has to load keeps its place.
+  const slow = (route) => setTimeout(() => route.continue().catch(() => {}), 1500);
+  await page.route("**/uploads/**", slow);
   await page.locator("#ge-photo-choose").setInputFiles({ name: "grinder.png", mimeType: "image/png", buffer: png });
-  await page.getByTestId("ge-photo-row").waitFor(); await page.getByTestId("ge-photo-row").scrollIntoViewIfNeeded(); await shot("editor");
+  await page.getByTestId("ge-photo-row").waitFor();
+  await page.waitForFunction(() => document.querySelector('[data-testid="ge-photo-row"] img')?.naturalWidth > 0, null, { timeout: 1000 });
+  ok((await page.getByTestId("ge-photo-row").boundingBox()).height > 150, "a photo just added shows without downloading it back"); await page.getByTestId("ge-photo-row").scrollIntoViewIfNeeded(); await shot("editor");
   await page.getByRole("button", { name: "Save", exact: true }).click(); await page.getByRole("dialog").waitFor({ state: "detached" });
   const photo = (await gear()).find((x) => x.id === g.id).photo;
   assert.match(photo, /^\/uploads\/gear-u1-/);
@@ -31,6 +36,10 @@ try {
   await page.getByRole("button", { name: "Back", exact: true }).click(); await page.getByTestId("gear-photo-large").waitFor({ state: "detached" });
   ok(await card.getByTestId("gear-toggle").getAttribute("aria-expanded") === "true", "a tap shows it large, and Back returns to the open card");
   // Another edit keeps it; Remove takes it off, and the file with it.
+  await page.reload(); await card.getByRole("button", { name: "Edit" }).click(); await page.getByTestId("ge-photo-row").waitFor();
+  const [box, x] = [await page.getByTestId("ge-photo-row").boundingBox(), await page.getByRole("button", { name: "Remove photo" }).boundingBox()];
+  ok(box.height > 200 && x.y >= box.y && x.y + x.height <= box.y + box.height, "a saved photo's card keeps its place while it loads"); await shot("loading");
+  await page.getByRole("button", { name: "Back", exact: true }).click(); await page.unroute("**/uploads/**", slow);
   await card.getByRole("button", { name: "Edit" }).click(); await page.locator("#ge-details").fill("With a photo");
   await page.getByRole("button", { name: "Save", exact: true }).click(); await page.getByRole("dialog").waitFor({ state: "detached" });
   ok((await gear()).find((x) => x.id === g.id).photo === photo, "editing something else keeps the photo");

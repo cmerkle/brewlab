@@ -10,7 +10,7 @@
   the ones that have it keep it. Exports leave these out unless you include personal details.
 - **What your gear cost** in Insights → Setup, by type. Overview's spending chart can show coffee, gear or both.
 - The assistant sees all of your gear and can add or change any of it. With web search on, ask it to look up prices for everything you own; *Apply all* saves several changes at once.
-- Text fields are the same height with the same corners everywhere, and in a form every field, picker and switch is the same width too, and a photo in an editor fills its card, with a × in its corner to take it off.
+- Text fields are the same height with the same corners everywhere, and in a form every field, picker and switch is the same width too, and a photo in an editor fills its card, with a × in its corner to take it off, and shows as soon as it's added.
 - On iPhone, removing a care reminder or a filter no longer opens the picker next to it.
 - The gear editor shows how many settings a grinder's step, min and max make, and refuses fewer than five.
 

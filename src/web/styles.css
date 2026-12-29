@@ -1168,6 +1168,7 @@ div.group > .hint, div.group > .note { padding-top: 8px; padding-bottom: 10px; f
 /* The photo fills its card, as far from the edge as a field's box; a tall one shows its middle instead of filling the screen. */
 .grouped > .photo-card { padding: 8px; }
 .photo-card > .photo-box { display: block; width: 100%; }
+.photo-card > .photo-box.loading { min-height: 240px; background: var(--fill); border-radius: var(--radius); }
 .photo-card .bag-photo { display: block; width: 100%; max-width: none; height: auto; max-height: min(440px, 60vh); object-position: center; border-radius: var(--radius); }
 .fs-body > .ratio-calculator { width: 100%; max-width: 540px; }
 .grouped > .panel { background: var(--surface); border-radius: var(--card-radius); padding: 12px 16px; }

@@ -16,8 +16,11 @@ function PhotoImage({ fallback, onError, ...props }: ImgHTMLAttributes<HTMLImage
 
 /** A photo in an editor, with the × that takes it off in its corner. */
 export function RemovablePhoto({ src, alt, className, label = "Remove photo", onRemove, disabled }: { src: string; alt: string; className?: string; label?: string; onRemove: () => void; disabled?: boolean }) {
-  return <div className="photo-box">
-    <Photo className={className} src={src} alt={alt} />
+  // Until it's loaded the box keeps its place, so the × has something to sit on.
+  const [ready, setReady] = useState<string | null>(null);
+  const done = () => setReady(src);
+  return <div className={`photo-box ${ready === src ? "" : "loading"}`}>
+    <Photo className={className} src={src} alt={alt} onLoad={done} onError={done} />
     <button type="button" className="photo-x" aria-label={label} onClick={onRemove} disabled={disabled}><span aria-hidden="true">×</span></button>
   </div>;
 }
