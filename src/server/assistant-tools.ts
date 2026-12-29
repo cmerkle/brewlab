@@ -10,7 +10,11 @@ import { fmtTarget, scaleTarget, targetWords } from "../shared/target.js";
 import { z } from "zod";
 import type { DB } from "./db.js";
 import { localDayOf, todayLocal } from "./db.js";
-import type { AssistantTool } from "./llm.js";
+import fs from "node:fs";
+import path from "node:path";
+import { UPLOAD_DIR } from "./db.js";
+import { imageKind } from "./auth.js";
+import type { AssistantImage, AssistantTool } from "./llm.js";
 import type { Settings } from "./settings.js";
 import { visibleRow, visibleRows, recipeScope } from "./sharing.js";
 import { brewCount, brewLog, gearRow, inventoryRow, recipeRow } from "./routes-brew.js";
@@ -46,6 +50,9 @@ import { AIDEN_PROFILES, BASKETS, BASKET_METHOD, aidenPours, basketTemp, basketW
 import { aidenRatios, asAidenRecipe } from "../shared/aidenfit.js";
 import { blendWords } from "../shared/composition.js";
 const parseJson = (x: unknown) => { try { return typeof x === "string" ? JSON.parse(x) : null; } catch { return null; } };
+
+/** Brew photos the assistant looks at in one lookup, and the largest file sent (providers take about 5 MB, encoded). */
+const MAX_VIEWED = 6, MAX_VIEWED_BYTES = 3_500_000;
 
 /** Stash order: open, then unopened, then finished; newest first. */
 export const STASH_ORDER = `CASE WHEN finishedDate IS NOT NULL THEN 2 WHEN openedDate IS NOT NULL THEN 0 ELSE 1 END, COALESCE(openedDate, purchaseDate, createdAt) DESC`;
@@ -169,7 +176,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
     grinderName: b.grinderName, method: b.method, doseG: b.doseG, waterG: b.waterG, tempC: b.tempC, grindSetting: b.grindSetting, ...(b.preGround ? { preGround: true, grindSize: b.grindSize ?? null } : bladeFields(b)), rating: b.rating, tasteTags: b.tasteTags,
     ...(scaleWords(b.sliders) ? { scales: scaleWords(b.sliders) } : {}), processTags: b.processTags, notes: clip(b.notes, 300), totalTimeSec: b.totalTimeSec,
     ...(b.targetSec != null ? { targetSec: b.targetSec, ...(b.totalTimeSec != null ? { againstTarget: targetWords(b.totalTimeSec, b.targetSec, settings.targetMarginPct) } : {}) } : {}), waterName: b.waterName ?? null, ...usedFilters(b), ...(b.brewedBy ? { brewedBy: b.brewedBy } : {}),
-    ...(b.drink || b.milkG != null || b.milkType ? { drink: b.drink ?? null, milkG: b.milkG ?? null, milkType: b.milkType ?? null } : {}), ...(b.drankMl != null ? { drankMl: b.drankMl } : {}),
+    ...(b.photos?.length ? { photoCount: b.photos.length } : {}), ...(b.drink || b.milkG != null || b.milkType ? { drink: b.drink ?? null, milkG: b.milkG ?? null, milkType: b.milkType ?? null } : {}), ...(b.drankMl != null ? { drankMl: b.drankMl } : {}),
     // Steps that went differently from the plan (over/under-poured, started late/early); get_brew has every step.
     ...(timelineDiffs(b.timeline, b.steps).length ? { offPlan: timelineDiffs(b.timeline, b.steps) } : {}) });
   const recipeBrief = (r: any) => ({ id: r.id, name: r.name, brewerName: r.brewerName, grinderName: r.grinderName, method: r.method, coffee: r.coffee, bagId: r.inventoryId,
@@ -285,6 +292,32 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
       },
     },
     {
+      name: "view_brew_photos",
+      description: `Look at the photos on brews this person made, such as their latte art (search_brews and get_brew say how many photos a brew has). Without brewIds: their latest milk drinks with a photo. At most ${MAX_VIEWED} photos at once, given oldest first. Only call it when the question is about how a cup or brew looked.`,
+      input: z.object({ brewIds: z.array(z.number().int()).max(MAX_VIEWED).optional(), limit: z.number().int().min(1).max(MAX_VIEWED).default(1).describe("without brewIds: how many brews; more than 1 only to compare them over time") }),
+      run: (a) => {
+        const milky = new Set((loadBrewVocab().vocab.drinks ?? []).filter((d: any) => d.milk).map((d) => d.label));
+        const withPhotos = ownBrews().filter((b: any) => b.photos?.length && (a.brewIds?.length ? a.brewIds.includes(b.id) : b.milkG > 0 || b.milkType || milky.has(b.drink)))
+          .slice(0, a.brewIds?.length ? MAX_VIEWED : a.limit).reverse();
+        const each = Math.max(1, Math.floor(MAX_VIEWED / Math.max(1, withPhotos.length)));
+        const images: AssistantImage[] = [], shown: { photo: string; brewId: number }[] = [], items: unknown[] = [];
+        for (const b of withPhotos) {
+          const numbers: number[] = [];
+          for (const photo of b.photos.slice(0, each)) {
+            let data: Buffer;
+            try { const file = path.join(UPLOAD_DIR, path.basename(photo)); if (fs.statSync(file).size > MAX_VIEWED_BYTES) continue; data = fs.readFileSync(file); } catch { continue; }
+            const kind = imageKind(data);
+            if (!kind) continue;
+            images.push({ data, type: kind === "jpg" ? "image/jpeg" : `image/${kind}`, caption: `Brew photo ${images.length + 1}: brew ${b.id} of ${localDayOf(b.brewedAt)}` });
+            numbers.push(images.length); shown.push({ photo, brewId: b.id });
+          }
+          items.push({ ...brewBrief(b), brewPhotos: numbers, ...(numbers.length < b.photos.length ? { photosLeftOut: b.photos.length - numbers.length } : {}) });
+        }
+        return { label: images.length === 1 ? "a brew photo" : images.length ? `${images.length} brew photos` : "your brew photos", images, shown,
+          result: images.length ? { items } : { items, note: a.brewIds?.length ? "No photo to look at on those brews (only brews this person made can be looked at)." : "None of the milk drinks this person made has a photo yet. One can be added to a brew in the Brew Log." } };
+      },
+    },
+    {
       name: "search_recipes",
       description: "Search the recipes this person can see (their own and any the household shares). Every word of query must match the name, coffee, brewer, grinder, coffee filter, method, drink, milk or notes.",
       input: z.object({ query: z.string().max(200).optional(), method: z.enum(METHODS).optional(), brewerId: z.string().max(100).optional(), bagId: z.number().int().optional(), limit: limit(20), offset }),
@@ -337,13 +370,13 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
     },
     {
       name: "brew_stats",
-      description: "Insights over a period: brews made, coffee drunk (the person’s share), Use coffee taps, average rating for cups drunk, average ratio for brews made, bags finished and what was spent on bags (spent) and on gear (gearSpent: by the day acquired; gear without a price or date is left out). Coffee groups give counts of brews made, grams drunk or taken with Use coffee, and ratings of cups drunk. Gear, recipe and filter groups use brews made and their full doses. Best-rated groups use cups drunk.",
+      description: "Insights over a period: brews made, coffee drunk (the person’s share), Use coffee taps, average rating for cups drunk, average ratio for brews made, bags finished and what was spent on bags (spent) and on gear and coffee filters (gearSpent: by the day acquired; gear without a price or date is left out). Coffee groups give counts of brews made, grams drunk or taken with Use coffee, and ratings of cups drunk. Gear, recipe and filter groups use brews made and their full doses. Best-rated groups use cups drunk.",
       input: z.object({ period: z.enum(Object.keys(PERIODS) as [Period, ...Period[]]).default("30d"), from: day.optional().describe("overrides period"), to: day.optional().describe("inclusive; alone: the period ending that day"),
         groupBy: z.enum(["coffee", "roaster", "origin", "processMethod", "roastLevel", "brewer", "grinder", "recipe", "method", "filter"]).default("coffee").describe("filter = coffee filter: a brew with two counts under each, and brews that don't say theirs are left out") }),
       run: (a) => {
         const brews = allBrews(), all = bags(), byId = new Map(all.map((b: any) => [b.id, b]));
         const uses = db.prepare("SELECT inventoryId, grams, usedAt FROM coffee_uses WHERE userId=?").all(uid) as InsightUse[];
-        const gearSpend = gearSpendEvents(gearRows as any[]).events;
+        const gearSpend = gearSpendEvents([...gearRows, ...filters()] as any[]).events;
         const first = [...brews.map((b) => brewDate(b.brewedAt)), ...uses.map((u) => new Date(u.usedAt))]
           .reduce<Date | null>((min, date) => min == null || date < min ? date : min, null);
         // from (+ to, else through today); to alone: the period ending that day; neither: the period ending today.
@@ -459,7 +492,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
         const cat = loadFilterCatalog();
         const items = filters().filter((f) => matches(a.query, f.name, f.brand)).slice(0, 60).map((f) => {
           const rated = drank.filter((b) => has(b, f.id)), uses = made.filter((b: any) => has(b, f.id));
-          return { ...filterBrief(f), packSize: f.packSize, notes: clip(f.notes, 500), brews: uses.length, ...(uses.length ? { lastUsedOn: localDayOf(uses[0].brewedAt) } : {}),
+          return { ...filterBrief(f), packSize: f.packSize, ...(f.price != null ? { pricePaid: f.price } : {}), ...(f.acquiredDate ? { acquiredOn: f.acquiredDate } : {}), notes: clip(f.notes, 500), brews: uses.length, ...(uses.length ? { lastUsedOn: localDayOf(uses[0].brewedAt) } : {}),
             ratedCups: rated.length, avgRating: rated.length ? Math.round((rated.reduce((t, b) => t + b.rating!, 0) / rated.length) * 10) / 10 : null };
         });
         const clock = (v: number) => `${Math.floor(v / 60)}:${String(Math.round(v % 60)).padStart(2, "0")}`;

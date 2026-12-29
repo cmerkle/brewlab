@@ -110,6 +110,8 @@ export function spacingInPage({ isDialog }) {
   // A switch between words sits as far from its card's top as from its side.
   for (const s of scope.querySelectorAll("div.group > .field > .seg")) if (shown(s)) { const r = s.getBoundingClientRect(), f = s.parentElement.getBoundingClientRect(), top = r.top - f.top, right = f.right - r.right; if (Math.abs(top - right) > 1.5 && r.top - f.top < 20) add("switch inset", s, `${Math.round(top)} above, ${Math.round(right)} beside`); }
   // A number is whole in its box.
+  // A settings picker that dropped under its label fills the row; beside it, it keeps its own width.
+  for (const s of scope.querySelectorAll(".pref-row > .seg, .card-head > .seg")) if (shown(s) && s.previousElementSibling && shown(s.previousElementSibling)) { const r = s.getBoundingClientRect(), a = s.previousElementSibling.getBoundingClientRect(), h = s.parentElement.getBoundingClientRect(); if (r.top >= a.bottom - 2) { if (h.width - r.width > 2) add("picker row", s, `${Math.round(r.width)} of ${Math.round(h.width)} on its own line`); if (r.top - a.bottom < 7) add("picker row", s, `${Math.round(r.top - a.bottom)} under its label`); } }
   for (const f of scope.querySelectorAll("input.num")) if (shown(f) && f.value && f.scrollWidth > f.clientWidth + 1) add("number cut", f, `${f.scrollWidth} in ${f.clientWidth}`);
   // The labels over fields side by side are on one line (their last lines, when one wraps).
   for (const row of scope.querySelectorAll("div.group > .cols")) if (shown(row)) {

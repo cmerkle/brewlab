@@ -8,7 +8,7 @@ import { DECAFFEINATION_METHODS, type Decaffeination } from "../../shared/decaff
 import { blendWords } from "../../shared/composition";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { api, opId, type Bag, type Gear, type Recipe } from "../api";
-import { ErrorBox, FullScreen, confirmDiscard, fmtDate, useData, useTemp, useElevation, useMoney } from "../ui";
+import { ErrorBox, FullScreen, Glyph, confirmDiscard, fmtDate, useData, useTemp, useElevation, useMoney } from "../ui";
 import { localDay } from "../../shared/filters";
 import type { Method } from "../../shared/grind";
 import { hasUnscaledQuantities, scaleSteps, validateBrewPlan, type Step } from "../../shared/brew";
@@ -23,11 +23,13 @@ import { COLOR_LABELS, MATERIAL_LABELS, filterFitsBrewer, filtersKey, filtersWor
 import { WaterEditor, type AssistantWaterDraft } from "./Water";
 import { ScaleDialog, type BrewPlan } from "./ScaleDialog";
 import { InsideAssistant, type AskFocus } from "./askAssistant";
-import { ACTION_TTL_MS, forgetConversation, loadConversation, saveConversation } from "./assistantStore";
+import { ACTION_TTL_MS, forgetConversation, loadConversation, loadPhotos, saveConversation, savePhotos, type ChatPhoto } from "./assistantStore";
+import { ChatPhotos, readChatPhoto, sentPhotoFile } from "./ChatPhotos";
+import { MAX_BREW_PHOTOS, MAX_CHAT_PHOTOS } from "../../shared/brew-photos";
 import { useMe } from "../Auth";
 import { httpUrl } from "../../shared/url";
 import { PagePhotoChoices, findPagePhotos, pagePhotoFile, uploadPhoto } from "./PagePhotos";
-import { Photo } from "./BrewPhotos";
+import { Photo, RemovablePhoto } from "./BrewPhotos";
 import { plainText } from "../../shared/assistant";
 import { grindFor, methodOf } from "../grindui";
 import { AIDEN_PROFILES, type AidenProfile } from "../../shared/aiden";
@@ -52,8 +54,8 @@ const forModel = ({ opId: _, ...a }: Action) => a;
 type Done = { label: string; value: unknown };
 type Source = { title: string; url: string };
 /** `at`: when a reply arrived (its action buttons are dropped from a kept conversation after `ACTION_TTL_MS`). */
-type Message = { role: "user" | "assistant"; text: string; at?: number; drafts?: Drafts; actions?: Action[]; warnings?: string[]; sources?: Source[]; lookups?: string[]; done?: Record<string, Done> };
-type Reply = Partial<Drafts> & { answer: string; warnings?: string[]; sources?: Source[]; lookups?: string[]; actions?: Action[] };
+type Message = { role: "user" | "assistant"; text: string; /** Sent with it (previews; the pictures are in `pictures`). */ photos?: ChatPhoto[]; /** Brew photos the reply looked at. */ viewed?: { photo: string; brewId: number }[]; at?: number; drafts?: Drafts; actions?: Action[]; warnings?: string[]; sources?: Source[]; lookups?: string[]; done?: Record<string, Done> };
+type Reply = Partial<Drafts> & { answer: string; photos?: { photo: string; brewId: number }[]; warnings?: string[]; sources?: Source[]; lookups?: string[]; actions?: Action[] };
 /** `template`: a gear draft opened as the library entry it names (its cited ranges filled in), saved from the library. */
 type Editing = { kind: Kind; index: number; item: number; template?: Gear };
 const NOUN: Record<Kind, string> = { brews: "brew", recipes: "recipe", gear: "gear", bags: "coffee", waters: "water", filters: "filter" };
@@ -61,7 +63,7 @@ const SAVED: Record<Kind, string> = { brews: "Brew saved", recipes: "Recipe save
 const APPLIED: Record<Kind, string> = { brews: "Brew changed", recipes: "Recipe changed", gear: "Gear changed", bags: "Coffee changed", waters: "Water changed", filters: "Filter changed" };
 /** What a change to each kind reloads. */
 const RELOADS: Record<Kind, Parameters<ReturnType<typeof useData>["reload"]>[0]> = { brews: ["brews", "bags", "water"], recipes: ["recipes", "water"], gear: ["gear", "recipes", "brews"], bags: ["bags", "recipes", "brews"], waters: ["water", "recipes", "brews"], filters: ["filters", "recipes", "brews"] };
-const EXAMPLES = ["Log a brew", "Create a recipe", "Add coffee to my Stash", "Why was my last brew sour?"];
+const EXAMPLES = ["Log a brew", "Create a recipe", "Add coffee to my Stash", "How's my latte art?", "Why was my last brew sour?"];
 /** Enter sends only with a hardware keyboard; on a touch keyboard Enter is a new line and Send is the button. */
 const enterSends = () => typeof matchMedia === "function" && matchMedia("(hover: hover) and (pointer: fine)").matches;
 const keyOf = (kind: Kind | "action", item: number) => `${kind}:${item}`;
@@ -79,12 +81,14 @@ const FIELDS: Record<Kind, [key: string, label: string, unit?: "size" | "kind" |
   bags: [["name", "Name"], ["roaster", "Roaster"], ["origin", "Origin"], ["processMethod", "Process"], ["decaffeination", "Decaffeination", "decaf"], ["variety", "Variety"], ["producer", "Producer"], ["elevationLow", "Elevation", "elev"], ["elevationHigh", "Elevation (top of the range)", "elev"], ["species", "Species"], ["components", "Blend", "blend"], ["roastLevel", "Roast"], ["preGround", "Pre-ground", "yesno"], ["grindSize", "Grind size", "size"], ["roastDate", "Roasted"], ["purchaseDate", "Bought"],
     ["tastingNotes", "Tasting notes"], ["amountG", "Bag size", "g"], ["price", "Price", "money"], ["url", "Link", "text"], ["notes", "Notes", "text"]],
   waters: [["name", "Name"], ["volume", "Volume"], ["volumeUnit", "Volume unit"], ["notes", "Notes", "text"]],
-  filters: [["name", "Name"], ["brand", "Brand"], ["material", "Material", "material"], ["color", "Color", "color"], ["size", "Size"], ["packSize", "Filters in a pack"], ["notes", "Notes", "text"]],
+  filters: [["name", "Name"], ["brand", "Brand"], ["material", "Material", "material"], ["color", "Color", "color"], ["size", "Size"], ["packSize", "Filters in a pack"], ["acquiredDate", "Date acquired", "date"], ["price", "Price", "money"], ["notes", "Notes", "text"]],
 };
 /** A draft's photo from its product page: what was found, and the one picked (the first until another is tapped). */
 type Found = { state: "loading" | "ready" | "none"; photos: string[]; picked: string | null; /** Pages not read yet. */ rest: string[]; message?: string; /** A shop was only busy. */ again?: boolean };
 /** Photos are looked up by themselves for replies this fresh; an older card asks with a button, so reopening the assistant doesn't visit every shop again. */
 const FRESH_MS = 60 * 60_000;
+/** Photos of the conversation sent with a message (the server takes as many). */
+const CHAT_PHOTOS_SENT = 6;
 /** Pages read at once, to go easy on the shops. */
 const PAGES_AT_ONCE = 2;
 let reading = 0;
@@ -117,7 +121,7 @@ export function libraryMatch(draft: AssistantGearDraft, items: LibGear[]): LibGe
 function contextOf(m: Message): string {
   const open = m.drafts ? Object.fromEntries(KINDS.map((k) => [k, m.drafts![k].filter((_, i) => !m.done?.[keyOf(k, i)])]).filter(([, v]) => (v as unknown[]).length)) : {};
   const actions = (m.actions ?? []).filter((_, i) => !m.done?.[keyOf("action", i)]).map(forModel);
-  const parts = [m.text.trim() || "(no text)"];
+  const parts = [m.text.trim() || (m.photos?.length ? "(a photo, no text)" : "(no text)")];
   if (Object.keys(open).length || actions.length) parts.push(`Drafts for context: ${JSON.stringify({ ...open, ...(actions.length ? { actions } : {}) })}`);
   for (const d of Object.values(m.done ?? {})) parts.push(`Done in Brewlab (${d.label}): ${JSON.stringify(d.value)}`);
   if (m.sources?.length) parts.push(`Sources: ${m.sources.map((x) => x.url).join(" ")}`);
@@ -125,7 +129,8 @@ function contextOf(m: Message): string {
 }
 
 /** A draft's photo on its card: the one it would get, beside the item's own when it has one, and the page's others to pick from. */
-function DraftPhoto({ name, old, photo, page, disabled, onFind, onPick, onNone }: { name: string; old: string | null; photo: string | null; page?: Found; disabled: boolean; onFind: () => void; onPick: (token: string) => void; onNone: () => void }) {
+function DraftPhoto({ name, old, photo, gone, page, disabled, onFind, onPick, onNone }: { name: string; old: string | null; photo: string | null; /** A photo sent in a visit that's over: only its preview is left. */ gone: boolean; page?: Found; disabled: boolean; onFind: () => void; onPick: (token: string) => void; onNone: () => void }) {
+  if (gone) return <p className="muted small" data-testid="assistant-photo-gone">Send the photo again to use it.</p>;
   if (!photo && !page) return <div><button type="button" className="small-btn" onClick={onFind} data-testid="assistant-find-photo">Show photos</button></div>;
   if (!photo && page!.state === "loading") return <p className="muted small" role="status">Finding photos…</p>;
   if (!photo && page!.state === "none") return <div className="draft-photo"><p className="muted small" data-testid="assistant-no-photo">{page!.message}</p>
@@ -150,18 +155,26 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
     if (keepDays <= 0) { forgetConversation(uid); return null; }
     const c = loadConversation<Message, AskFocus>(uid, keepDays);
     if (!c) return null;
-    let messages = c.messages, text = c.text ?? "";
+    let messages = c.messages, text = c.text ?? "", attached = c.attached ?? [];
     // A message sent just before the app closed, with no reply: back into the box to send again.
-    if (messages.at(-1)?.role === "user") { text = text || messages.at(-1)!.text; messages = messages.slice(0, -1); }
+    if (messages.at(-1)?.role === "user") { text = text || messages.at(-1)!.text; attached = attached.length ? attached : messages.at(-1)!.photos ?? []; messages = messages.slice(0, -1); }
     // Kept by an older version: kinds of draft added since are empty.
     messages = messages.map((m) => (m.drafts ? { ...m, drafts: Object.fromEntries(KINDS.map((k) => [k, m.drafts![k] ?? []])) as Drafts } : m));
     // Action buttons only while a retry can't apply them twice.
     messages = messages.map((m) => (m.actions?.length && Date.now() - (m.at ?? 0) > ACTION_TTL_MS ? { ...m, actions: [] } : m));
-    return { ...c, messages, text };
+    // A photo whose picture is gone (the app was closed) can't be sent any more.
+    const here = loadPhotos(uid);
+    return { ...c, messages, text, attached: attached.filter((p) => here[p.id]) };
   });
   const [continuedFrom] = useState(() => (stored?.messages.length ? stored.savedAt : null));
   const [messages, setMessages] = useState<Message[]>(() => stored?.messages ?? []);
   const [text, setText] = useState(() => stored?.text ?? "");
+  // Photos: what's added to the message, and the pictures themselves by id (this visit only).
+  const [attached, setAttached] = useState<ChatPhoto[]>(() => stored?.attached ?? []);
+  const [pictures, setPictures] = useState<Record<string, string>>(() => loadPhotos(uid));
+  const [adding, setAdding] = useState(false);
+  const photoInput = useRef<HTMLInputElement>(null);
+  useEffect(() => { savePhotos(uid, pictures); }, [pictures, uid]);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -182,13 +195,13 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
   const [editsChanged, setEditsChanged] = useState(0);
   useEffect(() => {
     if (keepDays <= 0) return;
-    const t = setTimeout(() => saveConversation(uid, { messages, edits: edits.current, focus, text }), 300);
+    const t = setTimeout(() => saveConversation(uid, { messages, edits: edits.current, focus, text, attached }), 300);
     return () => clearTimeout(t);
-  }, [messages, focus, text, editsChanged, keepDays, uid]);
+  }, [messages, focus, text, attached, editsChanged, keepDays, uid]);
   /** Action buttons being run (no second tap), and each one's operation id, kept for a retry. */
   const [running, setRunning] = useState<Record<string, boolean>>({});
   const libraryOpening = useRef(false);
-  const before = useRef<{ messages: Message[]; text: string } | null>(null);
+  const before = useRef<{ messages: Message[]; text: string; attached: ChatPhoto[] } | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => () => pending.current?.abort(), []);
@@ -197,39 +210,62 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
   const wantsLibrary = messages.some((m) => m.drafts?.gear.some((g) => g.editId == null));
   useEffect(() => { if (wantsLibrary && !library) api.get<{ gear: LibGear[] }>("/api/catalog").then((c) => setLibrary(c.gear), () => setLibrary([])); }, [wantsLibrary, library]);
 
+  const addPhotos = async (files: Iterable<File>) => {
+    const list = [...files].filter((f) => f.type.startsWith("image/") || /\.hei[cf]$/i.test(f.name)).slice(0, MAX_CHAT_PHOTOS - attached.length);
+    if (!list.length || busy || adding) return;
+    setAdding(true); setError(null);
+    try {
+      for (const f of list) {
+        const p = await readChatPhoto(f);
+        setPictures((all) => ({ ...all, [p.id]: p.data })); setAttached((all) => [...all, { id: p.id, thumb: p.thumb }]);
+      }
+    } catch (e: any) { setError(e.message); }
+    finally { setAdding(false); }
+  };
+  /** The messages as they're sent: the newest photos go with theirs, older ones are only named. */
+  const withPictures = (list: Message[]) => {
+    const sending = new Set(list.flatMap((m) => m.photos ?? []).filter((p) => pictures[p.id]).slice(-CHAT_PHOTOS_SENT).map((p) => p.id));
+    return list.map((m) => {
+      const photos = (m.photos ?? []).filter((p) => sending.has(p.id)).map((p) => ({ id: p.id, data: pictures[p.id] })), gone = (m.photos?.length ?? 0) - photos.length;
+      return { role: m.role, text: `${contextOf(m)}${gone ? `\n(${gone} earlier photo${gone === 1 ? "" : "s"} no longer attached)` : ""}`.slice(0, 4000), ...(photos.length ? { photos } : {}) };
+    });
+  };
   const send = async () => {
     const content = text.trim();
-    if (!content || busy) return;
-    const next: Message[] = [...messages, { role: "user", text: content }];
-    before.current = { messages, text: content };
-    setMessages(next); setText(""); setBusy(true); setStatus(null); setError(null);
+    if ((!content && !attached.length) || busy || adding) return;
+    // Only photos still here go along: after the app was closed just their previews are left.
+    const photos = attached.filter((p) => pictures[p.id]);
+    const next: Message[] = [...messages, { role: "user", text: content, ...(photos.length ? { photos } : {}) }];
+    before.current = { messages, text: content, attached };
+    setMessages(next); setText(""); setAttached([]); setBusy(true); setStatus(null); setError(null);
     const controller = new AbortController(); pending.current = controller;
     try {
       const { label: _l, ...about } = focus ?? ({} as AskFocus);
-      const result = await api.stream<Reply>("/api/assistant", { messages: next.slice(-20).map((m) => ({ role: m.role, text: contextOf(m) })), page: location.hash.slice(0, 200), focus: focus ? about : null },
+      const result = await api.stream<Reply>("/api/assistant", { messages: withPictures(next.slice(-20)), page: location.hash.slice(0, 200), focus: focus ? about : null },
         (e) => { if (e.type === "lookup" && !controller.signal.aborted) setStatus(`Looking at ${e.label}…`); }, controller.signal);
       const drafts = Object.fromEntries(KINDS.map((k) => [k, result[k] ?? []])) as Drafts;
-      if (!controller.signal.aborted) setMessages((current) => [...current, { role: "assistant", text: plainText(result.answer), at: Date.now(), warnings: result.warnings ?? [], sources: result.sources ?? [], lookups: result.lookups ?? [], drafts, actions: (result.actions ?? []).map((a) => ({ ...a, opId: opId() })) }]);
-    } catch (e: any) { if (!controller.signal.aborted) { setError(e.message); setMessages(messages); setText(content); } }
+      if (!controller.signal.aborted) setMessages((current) => [...current, { role: "assistant", text: plainText(result.answer), at: Date.now(), warnings: result.warnings ?? [], sources: result.sources ?? [], viewed: result.photos ?? [], lookups: result.lookups ?? [], drafts, actions: (result.actions ?? []).map((a) => ({ ...a, opId: opId() })) }]);
+    } catch (e: any) { if (!controller.signal.aborted) { setError(e.message); setMessages(messages); setText(content); setAttached(photos); } }
     finally { if (pending.current === controller) pending.current = null; if (!controller.signal.aborted) { setBusy(false); setStatus(null); } }
   };
   /** Stop waiting: the provider call is cancelled and the message goes back into the box, the thread kept. */
   const stop = () => {
     pending.current?.abort(); pending.current = null;
-    if (before.current) { setMessages(before.current.messages); setText(before.current.text); }
+    if (before.current) { setMessages(before.current.messages); setText(before.current.text); setAttached(before.current.attached); }
     setBusy(false); setStatus(null);
     input.current?.focus();
   };
   /** Clear the thread (asks first): the drafts in it go too, saved ones are already in Brewlab. */
   const startOver = () => {
     if (!confirmDiscard(true, "Start a new conversation? This one will be cleared.")) return;
-    setMessages([]); setError(null); setText(""); setFocus(null); edits.current = {}; forgetConversation(uid);
+    setMessages([]); setError(null); setText(""); setAttached([]); setPictures({}); setFocus(null); edits.current = {}; forgetConversation(uid);
     input.current?.focus();
   };
   const close = () => {
     // Kept: closing loses nothing, so it doesn't ask. Not kept (setting off): ask as before.
-    if (keepDays <= 0 && !confirmDiscard(messages.length > 0 || text.trim() !== "", messages.length ? "Close the assistant? This conversation isn't kept." : "Close the assistant? Your message hasn't been sent.")) return;
-    if (keepDays > 0) saveConversation(uid, { messages, edits: edits.current, focus, text });
+    if (keepDays <= 0 && !confirmDiscard(messages.length > 0 || text.trim() !== "" || attached.length > 0, messages.length ? "Close the assistant? This conversation isn't kept." : "Close the assistant? Your message hasn't been sent.")) return;
+    if (keepDays > 0) saveConversation(uid, { messages, edits: edits.current, focus, text, attached });
+    else savePhotos(uid, {});
     pending.current?.abort(); onClose();
   };
   const markDone = (index: number, key: string, done: Done) =>
@@ -262,6 +298,7 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
   };
 
   /* ---------- what each draft is, and how its editor opens ---------- */
+  const brewDay = (id: number) => { const b = brews.find((x) => x.id === id); return b ? new Date(b.brewedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : undefined; };
   const bagName = (id: number | null | undefined) => bags.find((b) => b.id === id)?.name;
   const gearName = (id: string | null | undefined) => gear.find((g) => g.id === id)?.name;
   /** The existing item a change draft is for (null for a new one; undefined when it isn't loaded here). */
@@ -346,6 +383,7 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
       if (d.brewerId != null) f.brewerName = gearName(d.brewerId) ?? null;
       if (d.grinderId != null) f.grinderName = gearName(d.grinderId) ?? null;
       if (d.filters != null) f.filters = d.filters;
+      if (d.photo && !was?.photos?.includes(d.photo)) f.photos = [...(was?.photos ?? []), d.photo].slice(0, MAX_BREW_PHOTOS);
       if (d.scales?.length) f.sliders = { ...(was?.sliders ?? {}), ...Object.fromEntries(d.scales.map((x: any) => [x.id, x.stop])) };
       return { f, ...(d.brewedOn ? { brewedOn: d.brewedOn } : {}) };
     }
@@ -363,7 +401,7 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
     }
     if (kind === "gear") return { f: { ...only(d, ["name", "type", "kind", "url", "acquiredDate", "price", "retiredDate", "brand", "details", "units", "burrs", "variants", "defaultMethod", "automatic", "photo"]), ...(d.blade && !isBlade(was) ? { category: BLADE_GRINDER } : {}) } };
     if (kind === "bags") return { f: only(d, ["name", "roaster", "origin", "processMethod", "decaffeination", "variety", "producer", "elevationLow", "elevationHigh", "species", "components", "roastLevel", "preGround", "grindSize", "roastDate", "purchaseDate", "tastingNotes", "amountG", "price", "url", "notes", "photo"]) };
-    if (kind === "filters") return { f: only(d, ["name", "brand", "material", "color", "size", "shape", "packSize", "notes", "photo"]) };
+    if (kind === "filters") return { f: only(d, ["name", "brand", "material", "color", "size", "shape", "packSize", "acquiredDate", "price", "notes", "photo"]) };
     return { f: only(d, ["name", "baseId", "volume", "volumeUnit", "notes"]), ...(d.additives?.length ? { lines: d.additives.map((l: any) => ({ ...l, concentrateId: l.concentrateId ?? null })) } : {}) };
   };
 
@@ -420,6 +458,7 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
     if (kind === "recipes" && f.steps) lines.push(`Steps: ${was.steps?.length ?? 0} replaced with ${f.steps.length}`);
     else if (kind === "recipes" && stepsFollowWater(f, was)) lines.push("Steps: water targets scaled to the new water");
     if (kind === "recipes" && start.aiden) lines.push("Fellow Aiden: new bloom, pulses and temperatures");
+    if (kind === "brews" && f.photos) lines.push("Photo added");
     if (f.photo && f.photo !== was.photo) lines.push(was.photo ? "New photo" : "Photo added");
     if (kind === "filters" && f.shape && f.shape !== was.fits?.[0]) lines.push(`Shape: ${shapeName(was.fits?.[0])} → ${shapeName(f.shape)}`);
     if (kind === "waters" && start.lines) lines.push(`Minerals: ${was.lines?.length ?? was.additives?.length ?? 0} replaced with ${start.lines.length}`);
@@ -534,13 +573,14 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
   /** The draft with its picked photo copied to Brewlab: kept on the draft, so it's copied once. */
   const withPhoto = async (index: number, item: number, kind: Kind, d: any): Promise<any> => {
     const picked = found[photoKey(index, kind, item)]?.picked;
-    if (d.photo || !picked) return d;
-    const photo = await uploadPhoto(await pagePhotoFile(picked), kind === "bags" ? "bag" : "gear"), next = { ...d, photo };
+    const sent = d.photoId ? pictures[d.photoId] : undefined;
+    if (d.photo || (!picked && !sent)) return d;
+    const photo = await uploadPhoto(sent ? sentPhotoFile(sent) : await pagePhotoFile(picked!), kind === "bags" ? "bag" : kind === "brews" ? "brew" : "gear"), next = { ...d, photo };
     setMessages((all) => all.map((m, i) => (i === index && m.drafts ? { ...m, drafts: { ...m.drafts, [kind]: (m.drafts[kind] as any[]).map((x, j) => (j === item ? next : x)) } } : m)));
     return next;
   };
   /** A photo to save with this draft: copied already, or picked on its card. */
-  const photoReady = (index: number, item: number, kind: Kind, d: any) => Boolean(d.photo || found[photoKey(index, kind, item)]?.picked);
+  const photoReady = (index: number, item: number, kind: Kind, d: any) => Boolean(d.photo || (d.photoId && pictures[d.photoId]) || found[photoKey(index, kind, item)]?.picked);
   /** Opens a draft's editor, its photo filled in. A photo that can't be copied doesn't keep the editor shut. */
   const review = async (key: Editing, open: () => unknown) => {
     const d: any = messages[key.index]?.drafts?.[key.kind][key.item], k = `photo:${key.index}:${key.kind}:${key.item}`;
@@ -583,9 +623,13 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
   } : null;
   const initial: Partial<Recipe> | undefined = editing?.kind === "recipes" && !was && cur ? { name: cur.name ?? "", brewerId: cur.brewerId, grinderId: cur.grinderId, inventoryId: cur.inventoryId, coffee: cur.inventoryId != null ? bagName(cur.inventoryId) ?? null : cur.coffee ?? null, method: cur.method, roastLevel: cur.roastLevel, doseG: cur.doseG ?? undefined, waterG: cur.waterG ?? undefined, tempC: cur.tempC, grindSetting: cur.grindSetting, preGround: cur.preGround ?? null, grindSize: cur.grindSize ?? null, grindTimeSec: cur.grindTimeSec ?? null, targetSec: cur.targetSec ?? null, drink: cur.drink ?? null, milkG: cur.milkG ?? null, milkType: cur.milkType ?? null, filters: cur.filters ?? null, notes: cur.notes, steps: cur.steps } : undefined;
 
-  const privacy = <details className="assistant-privacy small"><summary>What gets sent?</summary><p>Your last 20 messages and a short summary go to your AI provider: your gear (with dates and what you paid) and coffee filters, the bags in your Stash, your recipe names, your 5 latest brews and your Brew setup settings, plus the bag, recipe or brew you asked about. The assistant looks up anything else it needs (only what you can see in Brewlab) and each reply says what it looked at. It can't change anything: drafts are saved only when you choose Save, changes only when you tap Apply or Save, and actions only when you tap them. {keepDays > 0 ? `This conversation is kept on this device for ${keepDays === 1 ? "a day" : `${keepDays} days`} (Settings → AI & Discover), never on the server.` : "Conversations last only while open."} {search ? "When your records don't cover something, the assistant may search the web; pages it used are listed under its answer." : "The assistant does not search the web."}</p></details>;
+  const privacy = <details className="assistant-privacy small"><summary>What gets sent?</summary><p>Your last 20 messages and a short summary go to your AI provider: your gear (with dates and what you paid) and coffee filters, the bags in your Stash, your recipe names, your 5 latest brews and your Brew setup settings, plus the bag, recipe or brew you asked about. The assistant looks up anything else it needs (only what you can see in Brewlab) and each reply says what it looked at. Photos you add go with your messages (the latest six); photos on your own brews go only when you ask about how they look. It can't change anything: drafts are saved only when you choose Save, changes only when you tap Apply or Save, and actions only when you tap them. {keepDays > 0 ? `This conversation is kept on this device for ${keepDays === 1 ? "a day" : `${keepDays} days`} (Settings → AI & Discover), never on the server.` : "Conversations last only while open."} {search ? "When your records don't cover something, the assistant may search the web; pages it used are listed under its answer." : "The assistant does not search the web."}</p></details>;
   return <InsideAssistant.Provider value={true}>
-    <FullScreen title="Brewlab assistant" onClose={close} footer={<div className="assistant-compose"><label className="sr-only" htmlFor="assistant-message">Message</label><textarea ref={input} id="assistant-message" rows={2} maxLength={4000} disabled={busy} enterKeyHint={enterSends() ? "send" : "enter"} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && enterSends()) { e.preventDefault(); void send(); } }} placeholder={focus ? `Ask about ${focus.label}…` : "Ask anything about your coffee…"} />{busy ? <button type="button" onClick={stop}>Stop</button> : <button type="button" className="primary" disabled={!text.trim()} onClick={send}>Send</button>}</div>}>
+    <FullScreen title="Brewlab assistant" onClose={close} footer={<div className="assistant-foot">
+      {attached.length > 0 && <ul className="plain chat-attached" aria-label="Photos to send" data-testid="assistant-attached">{attached.map((p, i) => <li key={p.id}><RemovablePhoto src={p.thumb} alt={`Photo ${i + 1} to send`} label={`Remove photo ${i + 1}`} disabled={busy} onRemove={() => { setAttached((all) => all.filter((x) => x.id !== p.id)); setPictures(({ [p.id]: _, ...rest }) => rest); }} /></li>)}</ul>}
+      <div className="assistant-compose"><button type="button" className="icon-action" aria-label="Add photos" title="Add photos" disabled={busy || adding || attached.length >= MAX_CHAT_PHOTOS} onClick={() => photoInput.current?.click()} data-testid="assistant-add-photo"><Glyph name="camera" /></button>
+      <input ref={photoInput} type="file" accept="image/*" multiple hidden aria-label="Photos to send" data-testid="assistant-photo-input" onChange={(e) => { const files = [...(e.target.files ?? [])]; e.target.value = ""; void addPhotos(files); }} />
+      <label className="sr-only" htmlFor="assistant-message">Message</label><textarea ref={input} id="assistant-message" rows={2} maxLength={4000} disabled={busy} enterKeyHint={enterSends() ? "send" : "enter"} value={text} onChange={(e) => setText(e.target.value)} onPaste={(e) => { const files = [...e.clipboardData.files].filter((f) => f.type.startsWith("image/")); if (files.length) { e.preventDefault(); void addPhotos(files); } }} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && enterSends()) { e.preventDefault(); void send(); } }} placeholder={focus ? `Ask about ${focus.label}…` : "Ask anything about your coffee…"} />{busy ? <button type="button" onClick={stop}>Stop</button> : <button type="button" className="primary" disabled={(!text.trim() && !attached.length) || adding} onClick={send}>Send</button>}</div></div>}>
       <div className="assistant-chat" data-testid="assistant" role="log" aria-live="polite" aria-label="Conversation">
         {continuedFrom != null && messages.length > 0 && <div className="assistant-continued small" data-testid="assistant-continued"><span className="muted">Continuing your conversation from {new Date(continuedFrom).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}.</span> <button type="button" className="link small" disabled={busy} onClick={startOver}>New conversation</button></div>}
         {focus && <div className="assistant-about small" data-testid="assistant-about"><span className="muted">About</span> <strong>{focus.label}</strong><button type="button" className="link small" onClick={() => setFocus(null)} aria-label={`Stop asking about ${focus.label}`}>Clear</button></div>}
@@ -593,7 +637,9 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
         {messages.map((m, i) => {
           const count = m.drafts ? KINDS.reduce((n, k) => n + m.drafts![k].length, 0) : 0;
           return <div className={`assistant-message ${m.role}`} key={i}><span className="assistant-speaker">{m.role === "user" ? "You" : "Brewlab"}</span><div className="assistant-bubble">
-            <div className="as-written">{m.text}</div>
+            {!!m.photos?.length && <ChatPhotos label="Photos you sent" photos={m.photos.map((p) => ({ key: p.id, thumb: p.thumb, full: pictures[p.id] ? `data:image/jpeg;base64,${pictures[p.id]}` : p.thumb }))} />}
+            {m.text && <div className="as-written">{m.text}</div>}
+            {!!m.viewed?.length && <ChatPhotos label="Brew photos it looked at" testId="assistant-viewed" photos={m.viewed.map((p) => ({ key: p.photo, thumb: p.photo, full: p.photo, caption: brewDay(p.brewId) }))} />}
             {!!m.lookups?.length && <p className="assistant-lookups muted small" data-testid="assistant-lookups">Looked at {m.lookups.join(", ")}</p>}
             {!!m.sources?.length && <div className="assistant-sources small"><span className="muted">Sources</span><ul>{m.sources.map((x, j) => { const url = httpUrl(x.url); return url ? <li key={j}><a href={url} target="_blank" rel="noopener noreferrer">{x.title}</a></li> : null; })}</ul></div>}
             {!!m.warnings?.length && <ul className="assistant-warnings muted small">{m.warnings.map((w, j) => <li key={j}>{w}</li>)}</ul>}
@@ -613,14 +659,14 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
               const apply = was && !edits.current[editKey(key)] && !needsReview(k, d, was, photoReady(i, j, k, d));
               const pageKey = photoKey(i, k, j), page = found[pageKey], opening = !!running[`photo:${i}:${k}:${j}`];
               // Nothing but a photo to change, and none found: the editor is where one is added.
-              const noPhoto = was && !lines.length && !apply && !d.photo && (!d.photoPages?.length || page?.state === "none") && !edits.current[editKey(key)];
+              const noPhoto = was && !lines.length && !apply && !d.photo && !d.photoId && (!d.photoPages?.length || page?.state === "none") && !edits.current[editKey(key)];
               const name = k === "brews" ? null : was?.name;
               return <li key={`${k}${j}`}>
                 <div className="assistant-offer">
                   <div className="assistant-offer-text"><strong>{title}</strong>
                     {!was && title !== `New ${NOUN[k]}` && <span className="muted small">New {NOUN[k]}{match ? " · from the library" : ""}{k === "recipes" && d.aidenProfile ? <span data-testid="assistant-aiden"> · for the Fellow Aiden</span> : ""}</span>}
                     {lines.length > 0 && <ul className="assistant-changes small" data-testid="assistant-changes">{lines.map((l, n) => <li key={n}>{l}</li>)}</ul>}
-                    {(d.photoPages?.length > 0 || d.photo) && !edits.current[editKey(key)] && <DraftPhoto name={title} old={was?.photo ?? null} photo={d.photo ?? null} page={page} disabled={opening || !!running[`apply:${i}:${j}:${k}`]}
+                    {(d.photoPages?.length > 0 || d.photo || d.photoId) && !edits.current[editKey(key)] && <DraftPhoto name={title} old={was?.photo ?? null} photo={d.photo ?? (d.photoId && pictures[d.photoId] ? `data:image/jpeg;base64,${pictures[d.photoId]}` : null)} gone={Boolean(d.photoId && !d.photo && !pictures[d.photoId])} page={page} disabled={opening || !!running[`apply:${i}:${j}:${k}`]}
                       onFind={() => findPhotos(pageKey, d.photoPages, true)} onPick={(picked) => setFound((all) => ({ ...all, [pageKey]: { ...all[pageKey], picked } }))}
                       onNone={() => findPhotos(pageKey, page?.rest ?? [], true)} />}
                     {noPhoto && !d.photoPages?.length && !d.warnings?.length && <p className="muted small">No page with its photo was found.</p>}

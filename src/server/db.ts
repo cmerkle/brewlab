@@ -93,6 +93,8 @@ CREATE TABLE IF NOT EXISTS coffee_filters (
   catalogVersion INTEGER,
   stockCount INTEGER, -- how many there were at stockFrom; null = not counted
   stockFrom TEXT,
+  price REAL, -- what a pack cost, in the household's currency
+  acquiredDate TEXT,
   ownerId INTEGER NOT NULL DEFAULT 1,
   createdAt TEXT NOT NULL,
   updatedAt TEXT NOT NULL
@@ -437,6 +439,7 @@ function migrate(db: DB) {
   if (!has("inventory_items", "tastingNotes")) db.exec("ALTER TABLE inventory_items ADD COLUMN tastingNotes TEXT NOT NULL DEFAULT '[]'"); // JSON tags
   if (!has("coffee_filters", "photo")) db.exec("ALTER TABLE coffee_filters ADD COLUMN photo TEXT");
   if (!has("coffee_filters", "stockCount")) db.exec("ALTER TABLE coffee_filters ADD COLUMN stockCount INTEGER; ALTER TABLE coffee_filters ADD COLUMN stockFrom TEXT");
+  for (const [c, type] of [["price", "REAL"], ["acquiredDate", "TEXT"]]) if (!has("coffee_filters", c)) db.exec(`ALTER TABLE coffee_filters ADD COLUMN ${c} ${type}`);
   if (!has("inventory_items", "unloggedG")) db.exec("ALTER TABLE inventory_items ADD COLUMN unloggedG REAL NOT NULL DEFAULT 0");
   if (!has("inventory_items", "frozenPeriods")) db.exec("ALTER TABLE inventory_items ADD COLUMN frozenPeriods TEXT NOT NULL DEFAULT '[]'");
   if (!has("inventory_items", "restWindow")) db.exec("ALTER TABLE inventory_items ADD COLUMN restWindow TEXT");

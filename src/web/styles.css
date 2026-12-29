@@ -120,8 +120,12 @@ p a, .hint a, .small a { text-decoration: underline; text-decoration-color: colo
 .card-title { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .card-head > .card-title > h2, .card-head > .card-title > h3 { margin: 0; overflow-wrap: normal; }
 .card-head > :last-child:not(.card-title) { margin-left: auto; }
-/* A switch with many choices drops below its title when they don't fit side by side. */
-.card-head:has(> .seg.wide) { flex-wrap: wrap; row-gap: 6px; }
+/* A picker with many choices drops below its title when they don't fit side by side, and then fills the row: the title takes the spare
+   width while they share a line (its share is 999 times the picker's), so the picker only grows on a line of its own. */
+.card-head:has(> .seg.wide) { flex-wrap: wrap; row-gap: 10px; }
+.card-head:has(> .seg.wide) > .card-title, .pref-row:has(> .seg) > :first-child:not(.seg) { flex-grow: 999; }
+.card-head > .seg.wide, .pref-row > .seg { flex: 1 0 auto; }
+.card-head > .seg.wide > button, .pref-row > .seg > button { flex: 1 1 auto; }
 /* Text wraps in its own column so the ⓘ stays beside it; the panel opens on its own row. */
 .inline-info { display: grid; grid-template-columns: minmax(0, max-content) 1fr; justify-items: start; align-items: center; column-gap: 2px; color: var(--muted); font-size: var(--fs-secondary); }
 .inline-info > .info-panel { grid-column: 1 / -1; justify-self: stretch; margin-top: 4px; }
@@ -1332,7 +1336,7 @@ img.avatar { background: var(--line); }
 /* Desktop: a tab row (Settings, Discover) lines up with the page content, not the window edge. */
 html:not(.tabbar) .shell > nav.tabs { max-width: 1100px; margin-left: auto; margin-right: auto; width: 100%; box-sizing: border-box; padding-left: 16px; padding-right: 16px; }
 /* A switch never runs past its row; on the narrowest screens (Duo Split View) its buttons tighten up. */
-.pref-row > .seg { max-width: 100%; margin-left: auto; } /* right, also when it wraps under its label */
+.pref-row > .seg { max-width: 100%; }
 @media (max-width: 400px) { .pref-row > .seg.big button { padding: 0 8px; } }
 /* Profile picture crop: the photo moves under a round window; outside the circle is dimmed. */
 .crop-frame { position: relative; width: min(320px, 100%, 55dvh); aspect-ratio: 1; margin: 0 auto; overflow: hidden; border-radius: var(--radius); background: #000;
@@ -1383,6 +1387,14 @@ html:not(.tabbar) .shell > nav.tabs { max-width: 1100px; margin-left: auto; marg
 .assistant-offers .assistant-warnings { margin: 4px 0 0; padding: 0; list-style: none; }
 .assistant-saved { color: var(--muted); font-weight: 600; }
 .assistant-welcome .assistant-privacy { margin-top: 16px; }
+.assistant-foot { display: grid; gap: 10px; width: 100%; max-width: 760px; margin: 0 auto; }
+ul.chat-attached { display: flex; flex-direction: row; flex-wrap: nowrap; gap: 10px; overflow-x: auto; }
+.chat-attached .photo-box > img { width: 72px; height: 72px; object-fit: cover; border-radius: var(--radius-control); }
+ul.chat-photos { display: flex; flex-direction: row; flex-wrap: wrap; gap: 8px; }
+.chat-photos li { display: grid; gap: 2px; width: 84px; }
+.chat-photos .photo-thumb-btn { display: block; width: 84px; height: 84px; overflow: hidden; }
+.chat-photos .photo-thumb-btn img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.assistant-bubble > .chat-photos + .as-written, .assistant-bubble > .as-written + .chat-photos { margin-top: 10px; }
 .assistant-compose { display: flex; align-items: center; gap: 8px; width: 100%; max-width: 760px; margin: 0 auto; }
 .assistant-compose textarea { flex: 1 1 auto; min-width: 0; resize: vertical; max-height: 35vh; }
 .assistant-compose button { flex: none; }
@@ -1418,7 +1430,7 @@ div.group.converter > :is(.muted, .note) { padding-top: 10px; padding-bottom: 14
 
 /* Stars share a row with their label in grouped forms: a little smaller so they fit beside it. */
 div.group > .field > .stars.input .rstar { width: 32px; font-size: var(--fs-glyph); }
-@media (max-width: 380px) { .card-head:has(> .seg) { flex-wrap: wrap; row-gap: 6px; } }
+@media (max-width: 380px) { .card-head:has(> .seg) { flex-wrap: wrap; row-gap: 10px; } }
 
 /* A switch is never wider than its row: on narrow screens a choice wraps between words (flex items never shrink below
    their longest word, so a word isn't split). */
@@ -2285,7 +2297,7 @@ button.th-sort::before { content: ""; position: absolute; inset: -5px 0; }
 .info-btn::before { content: ""; position: absolute; inset: -6px; }
 .brew-open:not(:has(.brew-line)) { padding-block: 6px; margin-block: -6px; }
 /* Settings rows: a long label wraps beside its control instead of pushing it to a line of its own. */
-.pref-row > :is(label, span):first-child:not(:last-child) { flex: 1 1 8em; min-width: 0; }
+.pref-row > :is(label, span):first-child:not(:last-child) { flex: 999 1 8em; min-width: 0; }
 /* Remaining on its own (no freshness to show beside it) takes the row. */
 .coffee-condition > :only-child { max-width: none; }
 

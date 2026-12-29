@@ -100,7 +100,7 @@ export function apiApp(db: ReturnType<typeof openDb>) {
   const json = express.json({ limit: "2mb" });
   app.use((req, res, next) => {
     // Restore has its own parser and size limit after authentication.
-    if (req.method === "POST" && /^\/api\/setup\/restore\/?$/i.test(req.path)) return next();
+    if (req.method === "POST" && /^\/api\/(setup\/restore|assistant)\/?$/i.test(req.path)) return next(); // the assistant's messages can carry photos
     json(req, res, next);
   });
   app.use(authenticate(db)); // req.user on everything below (the admin while sign-in is off)

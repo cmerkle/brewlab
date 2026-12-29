@@ -29,9 +29,11 @@ const TYPES = [
 type GearSection = (typeof TYPES)[number]["id"];
 const GEAR_TAB_PREF = "gear.tab";
 export const gearEditArg = (id: string) => `edit_${id}`;
+export const filterEditArg = (id: number) => `filter_${id}`;
 export const gearTabHref = (t: GearSection) => `#/brew/gear/${TYPES.find((x) => x.id === t)!.slug}`;
 /** What the address says: a tab, or a piece of gear on its own tab (a link from before the tabs has its bare id); else the tab last used on this device. */
-function gearRoute(arg: string, gear: GearT[]): { tab: GearSection; editId: string | null } {
+function gearRoute(arg: string, gear: GearT[]): { tab: GearSection; editId: string | null; filterId?: number } {
+  if (/^filter_\d+$/.test(arg)) return { tab: "filter", editId: null, filterId: Number(arg.slice(7)) }; // one filter (Insights' spending)
   if (arg === "other") arg = "accessories"; // the tab's address before 0.27
   const named = TYPES.find((t) => t.slug === arg);
   // Filters are their own table (Filters.tsx), so `filter` is never a gear item's type.
@@ -68,7 +70,7 @@ export function GearAddMenu({ active, onImport }: { active: string; onImport: ()
 
 export function Gear({ arg }: { arg: string }) {
   const { gear, filters, recipes, settings, refreshCare, loaded } = useData();
-  const { tab, editId } = gearRoute(arg, gear);
+  const { tab, editId, filterId } = gearRoute(arg, gear);
   const shapes = useFilterCatalog();
   useEffect(() => { if (loaded) setPref(GEAR_TAB_PREF, tab); }, [tab, loaded]);
   const [land, setLand] = useState<GearSection | null>(null); // the tab to show once the open dialogs are closed
@@ -114,7 +116,7 @@ export function Gear({ arg }: { arg: string }) {
   };
   return (
     <div className="stack">
-      {tab === "filter" && <FiltersTab />}
+      {tab === "filter" && <FiltersTab openId={filterId} onLeft={() => setLand("filter")} />}
       {tab === "other" && <AccessoriesTab onEdit={setEditing} onAdd={() => setEditing("new")} />}
       {TYPES.filter((t) => t.id === tab && t.id !== "filter" && t.id !== "other").map((t) => {
         const items = gear.filter((g) => g.type === t.id);
@@ -140,7 +142,7 @@ export function Gear({ arg }: { arg: string }) {
 
 type RangeForm = Partial<Record<Method, { low: number | null; high: number | null }>>;
 
-export type AssistantGearDraft = { photo?: string | null; photoPages?: string[]; kind?: string | null; url?: string | null; acquiredDate?: string | null; price?: number | null; retiredDate?: string | null; name: string | null; type: GearT["type"] | null; brand: string | null; details: string | null; units: string | null; burrs: string | null; variants?: string[] | null; defaultMethod: Method | null; automatic?: boolean | null; /** A blade grinder (no dial). */ blade?: boolean | null };
+export type AssistantGearDraft = { photo?: string | null; photoPages?: string[]; photoId?: string | null; kind?: string | null; url?: string | null; acquiredDate?: string | null; price?: number | null; retiredDate?: string | null; name: string | null; type: GearT["type"] | null; brand: string | null; details: string | null; units: string | null; burrs: string | null; variants?: string[] | null; defaultMethod: Method | null; automatic?: boolean | null; /** A blade grinder (no dial). */ blade?: boolean | null };
 /**
  * `template`: a library entry (with `draft`: only its date, price and no longer used) (GET /api/catalog/gear/:id) to start from: its specs, cited ranges and their source are
  * filled in, and Save installs it from the library (linked, so library updates still apply), then saves any changes.

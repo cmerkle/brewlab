@@ -331,6 +331,8 @@ const recipeOutOf = (x: unknown): BrewRecipeOutT =>
  * `editId`, where null/empty fields mean "leave as it is") and one-tap actions. Nothing saves itself.
  */
 const editId = (what: string) => z.number().int().nullable().describe(`id of an existing ${what} to change (only the fields to change are filled; null/empty = unchanged), or null for a new one`);
+/** A photo the person sent, for a draft. */
+const photoNumber = z.number().int().nullable().default(null).describe("the number of a photo the person sent, to use as this item's photo; else null");
 const BrewDraftOut = z.object({
   editId: editId("brew"),
   coffee: z.string().max(200).nullable(), inventoryId: z.number().int().nullable(), recipeId: z.number().int().nullable(),
@@ -339,7 +341,7 @@ const BrewDraftOut = z.object({
   brewerId: z.string().max(100).nullable(), grinderId: z.string().max(100).nullable(),
   doseG: z.number().min(0.1).max(500).nullable(), waterG: z.number().min(1).max(5000).nullable(),
   tempC: z.number().min(0).max(100).nullable(), grindSetting: z.number().min(0).max(10000).nullable(),
-  rating: z.number().min(0.5).max(5).multipleOf(0.5).nullable(),
+  rating: z.number().min(0.5).max(5).multipleOf(0.5).nullable(), photoNumber,
   tasteTags: z.array(z.string().max(60)).max(30), processTags: z.array(z.string().max(60)).max(30), notes: z.string().max(5000).nullable(),
   totalTimeSec: z.number().min(0).max(36000).nullable(),
   drink: z.string().max(60).nullable().default(null).describe("espresso or moka only: what it was made into, in Brewlab's words when one fits (listed in the instructions), else as stated; null when not said"),
@@ -351,8 +353,8 @@ const BrewDraftOut = z.object({
   scales: z.array(z.object({ id: z.string().max(40), stop: z.number().int().min(1).max(5) })).max(10).default([])
     .describe("How it brewed / Flavour scale answers the person gave: scale id and stop 1-5 (3 = the middle); empty when they gave none"),
 });
-/** Where a photo for a draft of gear, a bag or a filter comes from: its product page (Brewlab reads the page itself). */
-const photoFields = { photoPages: z.array(z.string().max(2000)).max(5).default([]).describe("https product pages for this exact item, each on a different site, whose photo could be used, best first; else empty") };
+/** Where a photo for a draft of gear, a bag or a filter comes from: one the person sent, or its product page (Brewlab reads the page itself). */
+const photoFields = { photoNumber, photoPages: z.array(z.string().max(2000)).max(5).default([]).describe("https product pages for this exact item, each on a different site, whose photo could be used, best first; else empty") };
 const NUM = z.number().min(-1000).max(1000);
 /** A Fellow Aiden profile on a recipe draft; loose here, checked against the Aiden's limits by checkAidenProfile. */
 const AidenDraftOut = z.object({
@@ -367,10 +369,14 @@ const RecipeDraftOut = z.object({ editId: editId("recipe"), name: z.string().max
   filters: UsedFiltersOut, noFilter: NoFilterOut,
   notes: z.string().max(5000).nullable(), steps: z.array(z.object({ label: z.string().max(200), detail: z.string().max(500).nullable(), atSec: z.number().min(0).max(36000).nullable(), targetWaterG: z.number().min(0).max(5000).nullable() })).max(50) ,
   aidenProfile: AidenDraftOut.nullable().describe("for every new recipe whose brewer takesAidenProfiles; else null") });
+/** What gear or a pack of filters cost and when it was bought. */
+const ownedOut = {
+  acquiredDate: z.string().max(10).nullable().default(null).describe("the day the person got it, YYYY-MM-DD; only when stated"), price: z.number().min(0).max(100_000_000).nullable().default(null).describe("what the person paid, when stated; or, only when they ask for prices to be looked up, the price on a page the search found"), priceCurrency: z.string().max(10).nullable().default(null),
+  priceSource: z.string().max(2000).nullable().default(null).describe("the https page a looked-up price came from; null for a price the person stated; 'photo' for one read from a photo they sent"),
+};
 const GearDraftOut = z.object({ editId: z.string().max(100).nullable().describe("id of the person's gear to change (only the fields to change are filled), or null for new gear"), name: z.string().max(200).nullable(), type: z.enum(["grinder", "brewer", "other"]).nullable().describe("other = an accessory: a kettle, scale, server, storage, puck prep tool or anything else that isn't a grinder, brewer or filter"),
   kind: z.string().max(60).nullable().default(null).describe("accessories only: what it is, one of accessoryKinds in the snapshot or the person's own word"), url: z.string().max(2000).nullable().default(null).describe("accessories only: its product page"),
-  acquiredDate: z.string().max(10).nullable().default(null).describe("the day the person got it, YYYY-MM-DD; only when stated"), price: z.number().min(0).max(100_000_000).nullable().default(null).describe("what the person paid, when stated; or, only when they ask for prices to be looked up, the price on a page the search found"), priceCurrency: z.string().max(10).nullable().default(null),
-  priceSource: z.string().max(2000).nullable().default(null).describe("the https page a looked-up price came from; null for a price the person stated"),
+  ...ownedOut,
   retiredDate: z.string().max(10).nullable().default(null).describe("the day the person stopped using it, YYYY-MM-DD; null while it's in use"), brand: z.string().max(200).nullable(), details: z.string().max(2000).nullable(), units: z.string().max(50).nullable(), burrs: z.string().max(200).nullable(),
   variants: z.array(z.string().max(60)).max(10).nullable().default(null).describe("a grinder's version as its maker names it (Gen 2), or a brewer's sizes; only when stated, else null"), defaultMethod: z.enum(METHODS).nullable(),
   automatic: z.boolean().nullable().default(null).describe("brewers only: true for a drip machine that brews by itself once started, false when the person pours or presses; null for other gear or when unknown"),
@@ -390,7 +396,7 @@ const WaterDraftOut = z.object({ editId: editId("water recipe"), name: z.string(
 const FilterDraftOut = z.object({ editId: editId("coffee filter"), libraryId: z.string().max(100).nullable().default(null).describe("for a new filter Brewlab's library knows: its libraryId from coffee_filters; else null"),
   name: z.string().max(200).nullable(), brand: z.string().max(200).nullable(), material: z.enum(FILTER_MATERIALS).nullable(), color: z.enum(FILTER_COLORS).nullable().describe("paper only; natural = unbleached"),
   size: z.string().max(100).nullable().describe("the size on the pack, e.g. 02; with libraryId, one of its sizes"), shape: z.string().max(60).nullable().describe("a shape id from coffee_filters' library, only when known"),
-  packSize: z.number().int().min(1).max(100000).nullable().describe("filters in a pack, only when stated"), notes: z.string().max(2000).nullable(), ...photoFields });
+  packSize: z.number().int().min(1).max(100000).nullable().describe("filters in a pack, only when stated"), ...ownedOut, notes: z.string().max(2000).nullable(), ...photoFields });
 export const ACTION_TYPES = ["use_coffee", "set_remaining", "finish_bag", "open_bag", "unopen_bag", "unfinish_bag", "freeze_bag", "thaw_bag"] as const;
 const ActionOut = z.object({ type: z.enum(ACTION_TYPES).describe("use_coffee: take grams from a bag without logging a brew; set_remaining: set how much coffee is left in the bag to grams (the bag size = full again; logged brews stay logged); finish_bag: mark a bag finished; open_bag: mark an unopened bag opened; unopen_bag: an open bag back to unopened (clears its opened date); unfinish_bag: a finished bag back to the Stash; freeze_bag: the bag goes in the freezer now; thaw_bag: a frozen bag comes out now"), bagId: z.number().int(), grams: z.number().min(0).max(10000).nullable().describe("use_coffee: grams used; set_remaining: grams left; else null") });
 /** No cap on how many drafts or buttons one reply carries: the person can ask for many at once (bulk recipes). Only the
@@ -408,12 +414,15 @@ export type AssistantOutT = z.infer<typeof AssistantOut>;
 
 /* ------------------------------ assistant lookups ------------------------------ */
 
+/** A picture for the model to look at. `caption` says which one it is. */
+export interface AssistantImage { data: Buffer; type: "image/jpeg" | "image/png" | "image/webp"; caption: string }
 /** A read-only lookup the assistant may call (assistant-tools.ts). `run` gets validated arguments. */
 export interface AssistantTool {
   name: string;
   description: string;
   input: z.ZodObject<any>;
-  run(args: any): { result: unknown; label: string };
+  /** `images` go to the model with the result; `shown`: the brew photos among them, for the reply to show. */
+  run(args: any): { result: unknown; label: string; images?: AssistantImage[]; shown?: { photo: string; brewId: number }[] };
   /** Arguments to run it with up front when the provider can't call tools. */
   preload?: Record<string, unknown>;
   /** Only preloaded when the question is about this (the snapshot already covers the basics). */
@@ -435,6 +444,10 @@ function withLists(x: unknown): unknown {
   // A newer optional draft field a model may leave out.
   if (Array.isArray(o.recipes)) o.recipes = o.recipes.map((r) => (r && typeof r === "object" && !("aidenProfile" in r) ? { ...r, aidenProfile: null } : r));
   return o;
+}
+/** The provider's model can't take pictures: said as such, instead of a general failure. */
+export class AssistantNoVision extends Error {
+  constructor() { super("Your AI model can't look at photos. Choose one that can in Settings → AI & Discover."); }
 }
 /** A reply cut off at the output limit: said as such, so the person can ask for less at once. */
 export class AssistantTooLong extends Error {
@@ -500,7 +513,13 @@ export class ToolRunner {
   calls = 0;
   lookups: string[] = [];
   constructor(private tools: AssistantTool[]) {}
-  run(name: string, raw: unknown): string {
+  run(name: string, raw: unknown): string { return this.look(name, raw).text; }
+  /** `run` with the pictures the lookup found, for a provider that takes them with the result. */
+  look(name: string, raw: unknown): { text: string; images: AssistantImage[] } {
+    const images: AssistantImage[] = [];
+    return { text: this.result(name, raw, images), images };
+  }
+  private result(name: string, raw: unknown, images: AssistantImage[]): string {
     const t = this.tools.find((x) => x.name === name);
     if (!t) return JSON.stringify({ error: `There is no tool named ${name}.` });
     if (++this.calls > TOOL_LIMITS.calls) return JSON.stringify({ error: "Lookup limit reached for this reply: answer with what you have and say what you couldn't check." });
@@ -511,7 +530,8 @@ export class ToolRunner {
     const p = t.input.safeParse(args ?? {});
     if (!p.success) { const i = p.error.issues[0]; return JSON.stringify({ error: `Invalid arguments: ${i?.path.join(".") || "input"}: ${i?.message ?? "invalid"}` }); }
     try {
-      const { result, label } = t.run(p.data);
+      const { result, label, images: found } = t.run(p.data);
+      images.push(...(found ?? []));
       if (!this.lookups.includes(label)) this.lookups.push(label);
       const s = JSON.stringify(result ?? null);
       return s.length > TOOL_LIMITS.resultChars ? JSON.stringify({ error: "That result is too large: narrow the search or ask for fewer items." }) : s;
@@ -547,10 +567,15 @@ interface Adapter {
   advise(prompt: string): Promise<BrewAdviceOutT>;
   recommendRecipe(prompt: string, signal?: AbortSignal): Promise<BrewRecipeOutT>;
   /** `search`: let the model use the provider's web search (never for openai-compatible); `tools`: read-only lookups. */
-  assistant(prompt: string, signal: AbortSignal | undefined, search: boolean, tools: AssistantTool[]): Promise<AssistantRun>;
+  assistant(prompt: string, signal: AbortSignal | undefined, search: boolean, tools: AssistantTool[], images: AssistantImage[]): Promise<AssistantRun>;
   /** Smallest possible call, for More → Settings → AI provider → Test. */
   ping(): Promise<string>;
 }
+const dataUrl = (i: AssistantImage) => `data:${i.type};base64,${i.data.toString("base64")}`;
+const anthropicImages = (images: AssistantImage[]) => images.flatMap((i) => [{ type: "text", text: i.caption }, { type: "image", source: { type: "base64", media_type: i.type, data: i.data.toString("base64") } }]);
+const responsesImages = (images: AssistantImage[]) => images.flatMap((i) => [{ type: "input_text", text: i.caption }, { type: "input_image", image_url: dataUrl(i), detail: "auto" }]);
+const chatImages = (images: AssistantImage[]) => images.flatMap((i) => [{ type: "text", text: i.caption }, { type: "image_url", image_url: { url: dataUrl(i) } }]);
+const geminiImages = (images: AssistantImage[]) => images.flatMap((i) => [{ text: i.caption }, { inlineData: { mimeType: i.type, data: i.data.toString("base64") } }]);
 const PING = "Reply with the single word OK.";
 
 const TIMEOUT_MS = 10 * 60 * 1000;
@@ -621,14 +646,14 @@ function anthropicAdapter(c: LlmConfig, key: string | undefined): Adapter {
       if (res.stop_reason === "refusal" || !res.parsed_output) throw new Error("The model didn't return a recipe.");
       return recipeOutOf(res.parsed_output);
     },
-    async assistant(prompt, signal, web, tools) {
+    async assistant(prompt, signal, web, tools, images) {
       const runner = new ToolRunner(tools), found = new Found();
       const params: any = {
         ...FALLBACK, model: c.model!, max_tokens: 32000,
         output_config: { effort: "medium", format: betaZodOutputFormat(AssistantOut) },
         tools: [...tools.map((t) => ({ name: t.name, description: t.description, input_schema: toolSchema(t) })),
           ...(web ? [{ type: "web_search_20260209", name: "web_search", max_uses: ASSISTANT_SEARCHES }] : [])],
-        messages: [{ role: "user", content: prompt }] as Anthropic.Beta.BetaMessageParam[],
+        messages: [{ role: "user", content: images.length ? [{ type: "text", text: prompt }, ...anthropicImages(images)] : prompt }] as Anthropic.Beta.BetaMessageParam[],
       };
       for (let round = 0; round < TOOL_LIMITS.rounds + 4; round++) {
         // Past the lookup rounds the model has to answer with what it has.
@@ -639,7 +664,7 @@ function anthropicAdapter(c: LlmConfig, key: string | undefined): Adapter {
         if (msg.stop_reason === "tool_use") {
           const uses = msg.content.filter((b: any) => b.type === "tool_use") as any[];
           params.messages.push({ role: "assistant", content: msg.content },
-            { role: "user", content: uses.map((b) => ({ type: "tool_result", tool_use_id: b.id, content: runner.run(b.name, b.input) })) });
+            { role: "user", content: uses.map((b) => { const got = runner.look(b.name, b.input); return { type: "tool_result", tool_use_id: b.id, content: got.images.length ? [{ type: "text", text: got.text }, ...anthropicImages(got.images)] : got.text }; }) });
           continue;
         }
         if (msg.stop_reason === "refusal") throw new Error("The assistant request was declined by the model.");
@@ -701,13 +726,13 @@ function openaiAdapter(c: LlmConfig, key: string | undefined): Adapter {
       if (!res.output_parsed) throw new Error("The model didn't return a recipe.");
       return recipeOutOf(res.output_parsed);
     },
-    async assistant(prompt, signal, web, tools) {
+    async assistant(prompt, signal, web, tools, images) {
       const runner = new ToolRunner(tools), found = new Found();
       const base: any = {
         model: c.model!, text: { format: zodTextFormat(AssistantOut, "brewlab_assistant") }, ...(web ? { include: ["web_search_call.action.sources"] } : {}),
         tools: [...tools.map((t) => ({ type: "function", name: t.name, description: t.description, parameters: toolSchema(t), strict: false })), ...(web ? [{ type: "web_search" }] : [])],
       };
-      let res: any = await client.responses.parse({ ...base, input: prompt }, { signal });
+      let res: any = await client.responses.parse({ ...base, input: images.length ? [{ role: "user", content: [{ type: "input_text", text: prompt }, ...responsesImages(images)] }] : prompt }, { signal });
       for (let round = 1; ; round++) {
         found.openai(res.output);
         const calls = (res.output ?? []).filter((o: any) => o.type === "function_call");
@@ -715,7 +740,7 @@ function openaiAdapter(c: LlmConfig, key: string | undefined): Adapter {
         if (round > TOOL_LIMITS.rounds + 3) throw new Error("The assistant did not finish its lookups.");
         // The conversation continues server-side from the previous response; only the results are sent.
         res = await client.responses.parse({ ...base, ...(round >= TOOL_LIMITS.rounds ? { tool_choice: "none" } : {}), previous_response_id: res.id,
-          input: calls.map((call: any) => ({ type: "function_call_output", call_id: call.call_id, output: runner.run(call.name, call.arguments) })) }, { signal });
+          input: calls.map((call: any) => { const got = runner.look(call.name, call.arguments); return { type: "function_call_output", call_id: call.call_id, output: got.images.length ? [{ type: "input_text", text: got.text }, ...responsesImages(got.images)] : got.text }; }) }, { signal });
       }
       if (!res.output_parsed) throw new Error("The assistant returned no response.");
       return { out: validated(AssistantOut, res.output_parsed, "Assistant"), lookups: runner.lookups, found: web ? found.evidence() : NO_SEARCH };
@@ -767,12 +792,12 @@ function geminiAdapter(c: LlmConfig, key: string | undefined): Adapter {
       const res = await ai.models.generateContent({ model: c.model!, contents: prompt, config: { responseMimeType: "application/json", responseJsonSchema: z.toJSONSchema(BrewRecipeOut), abortSignal: signal } });
       return recipeOutOf(parseJsonLoose(res.text));
     },
-    async assistant(prompt, signal, web, tools) {
+    async assistant(prompt, signal, web, tools, images) {
       // Function calling, search grounding and a response schema don't all combine on every model:
       // JSON is asked for in the prompt, and a model that refuses search next to lookups answers without search.
       const runner = new ToolRunner(tools), found = new Found();
       const declarations = { functionDeclarations: tools.map((t) => ({ name: t.name, description: t.description, parametersJsonSchema: toolSchema(t) })) };
-      const contents: any[] = [{ role: "user", parts: [{ text: prompt + jsonInstruction(AssistantOut) }] }];
+      const contents: any[] = [{ role: "user", parts: [{ text: prompt + jsonInstruction(AssistantOut) }, ...geminiImages(images)] }];
       let search = web;
       for (let round = 0; round < TOOL_LIMITS.rounds + 4; round++) {
         let res;
@@ -790,7 +815,10 @@ function geminiAdapter(c: LlmConfig, key: string | undefined): Adapter {
         const calls = res.functionCalls ?? [];
         if (!calls.length) return { out: validated(AssistantOut, withLists(parseJsonLoose(res.text)), "Assistant"), lookups: runner.lookups, found: search ? found.evidence() : NO_SEARCH };
         contents.push(res.candidates?.[0]?.content ?? { role: "model", parts: calls.map((fc) => ({ functionCall: fc })) });
-        contents.push({ role: "user", parts: calls.map((fc) => ({ functionResponse: { id: fc.id, name: fc.name, response: { output: JSON.parse(runner.run(fc.name ?? "", fc.args ?? {})) } } })) });
+        const got = calls.map((fc) => runner.look(fc.name ?? "", fc.args ?? {})), pictures = got.flatMap((x) => x.images);
+        contents.push({ role: "user", parts: calls.map((fc, i) => ({ functionResponse: { id: fc.id, name: fc.name, response: { output: JSON.parse(got[i].text) } } })) });
+        // A turn of function responses holds only those, so the pictures follow in their own.
+        if (pictures.length) contents.push({ role: "user", parts: geminiImages(pictures) });
       }
       throw new Error("The assistant did not finish its lookups.");
     },
@@ -829,15 +857,16 @@ function openaiCompatibleAdapter(c: LlmConfig, key: string | undefined): Adapter
       const res = await client.chat.completions.create({ model: c.model!, messages: [{ role: "user", content: prompt + jsonInstruction(BrewRecipeOut) }] }, { signal });
       return recipeOutOf(parseJsonLoose(res.choices[0]?.message?.content));
     },
-    async assistant(prompt, signal, _web, tools) {
-      const runner = new ToolRunner(tools);
+    async assistant(prompt, signal, _web, tools, images) {
+      const runner = new ToolRunner(tools), seen = [...images];
+      const withImages = (text: string): any => (seen.length ? [{ type: "text", text }, ...chatImages(seen)] : text);
       const fns = tools.map((t) => ({ type: "function" as const, function: { name: t.name, description: t.description, parameters: toolSchema(t) } }));
-      const messages: any[] = [{ role: "user", content: prompt + jsonInstruction(AssistantOut) }];
+      const messages: any[] = [{ role: "user", content: withImages(prompt + jsonInstruction(AssistantOut)) }];
       // Past the lookup rounds the model must answer. Servers that reject tool_choice, or ignore it and keep calling
       // lookups, get one plain request instead: the prompt plus the lookup results so far, without tools.
       const answerNow = async () => {
         const results = messages.filter((m) => m.role === "tool").map((m) => m.content).join("\n").slice(0, 60_000);
-        const plain = await client.chat.completions.create({ model: c.model!, messages: [{ role: "user", content: `${prompt}\n\nLookup results so far (no more lookups are possible; answer from these):\n${results}${jsonInstruction(AssistantOut)}` }] }, { signal });
+        const plain = await client.chat.completions.create({ model: c.model!, messages: [{ role: "user", content: withImages(`${prompt}\n\nLookup results so far (no more lookups are possible; answer from these):\n${results}${jsonInstruction(AssistantOut)}`) }] }, { signal });
         return { out: validated(AssistantOut, withLists(parseJsonLoose(plain.choices[0]?.message?.content)), "Assistant"), lookups: runner.lookups, found: NO_SEARCH };
       };
       for (let round = 0; round < TOOL_LIMITS.rounds + 4; round++) {
@@ -850,7 +879,7 @@ function openaiCompatibleAdapter(c: LlmConfig, key: string | undefined): Adapter
           // Many local models and servers can't call tools: run the main lookups up front instead. Only for a
           // refusal of tools themselves: auth, rate-limit and server errors go back as they are, sending nothing more.
           if (round > 0 || !fns.length || !toolsRefused(e) || signal?.aborted) throw e;
-          const plain = await client.chat.completions.create({ model: c.model!, messages: [{ role: "user", content: prompt + NO_TOOLS_NOTE + runner.preloaded() + jsonInstruction(AssistantOut) }] }, { signal });
+          const plain = await client.chat.completions.create({ model: c.model!, messages: [{ role: "user", content: withImages(prompt + NO_TOOLS_NOTE + runner.preloaded() + jsonInstruction(AssistantOut)) }] }, { signal });
           return { out: validated(AssistantOut, withLists(parseJsonLoose(plain.choices[0]?.message?.content)), "Assistant"), lookups: runner.lookups, found: NO_SEARCH };
         }
         const msg = res.choices[0]?.message;
@@ -858,7 +887,10 @@ function openaiCompatibleAdapter(c: LlmConfig, key: string | undefined): Adapter
         if (!calls.length) return { out: validated(AssistantOut, withLists(parseJsonLoose(msg?.content)), "Assistant"), lookups: runner.lookups, found: NO_SEARCH };
         if (forced) return answerNow();
         messages.push(msg);
-        for (const call of calls) messages.push({ role: "tool", tool_call_id: call.id, content: runner.run(call.function.name, call.function.arguments) });
+        const pictures: AssistantImage[] = [];
+        for (const call of calls) { const got = runner.look(call.function.name, call.function.arguments); pictures.push(...got.images); messages.push({ role: "tool", tool_call_id: call.id, content: got.text }); }
+        // Tool messages are text only here: the pictures follow as the user's.
+        if (pictures.length) { seen.push(...pictures); messages.push({ role: "user", content: [{ type: "text", text: "The photos from that lookup:" }, ...chatImages(pictures)] }); }
       }
       throw new Error("The assistant did not finish its lookups.");
     },
@@ -896,4 +928,13 @@ export const adviseBrew = async (prompt: string) => adapter().advise(prompt);
 export const llmModel = () => llmConfig().model ?? null;
 
 export const recommendRecipe = async (prompt: string, signal?: AbortSignal) => adapter().recommendRecipe(prompt, signal);
-export const askAssistant = async (prompt: string, signal?: AbortSignal, search = false, tools: AssistantTool[] = []) => adapter().assistant(prompt, signal, search && researchSupported(), tools);
+export const askAssistant = async (prompt: string, signal?: AbortSignal, search = false, tools: AssistantTool[] = [], images: AssistantImage[] = []) => {
+  let sent = images.length > 0;
+  const watched = tools.map((t) => ({ ...t, run: (a: any) => { const r = t.run(a); if (r.images?.length) sent = true; return r; } }));
+  try { return await adapter().assistant(prompt, signal, search && researchSupported(), watched, images); }
+  catch (e: any) {
+    // A refusal of the pictures themselves (a text-only model), only when some were sent.
+    if (sent && e?.status >= 400 && e.status < 500 && ![401, 403, 408, 413, 429].includes(e.status) && /\b(images?|image_url|vision|multi-?modal|modalit(y|ies))\b/i.test(String(e.message))) throw new AssistantNoVision();
+    throw e;
+  }
+};

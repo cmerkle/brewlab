@@ -164,7 +164,7 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
       const v = line && size ? { ...filterFromCatalog(line, size), ...(x.name ? { name: x.name } : {}) } : { ...p!.data!, fits: JSON.stringify(p!.data!.fits) };
       upsert(db, "coffee_filters", {
         id: x.id, name: v.name, brand: v.brand ?? null, material: v.material, color: colorOf(v), size: v.size ?? null, fits: v.fits, packSize: v.packSize ?? null,
-        notes: v.notes ?? null, source: v.source ?? null, catalogId: line?.id ?? null, catalogSize: size?.label ?? null, catalogVersion: line?.version ?? null,
+        notes: v.notes ?? null, source: v.source ?? null, price: x.price ?? null, acquiredDate: x.acquiredDate ?? null, catalogId: line?.id ?? null, catalogSize: size?.label ?? null, catalogVersion: line?.version ?? null,
         createdAt: x.createdAt ?? t, updatedAt: x.updatedAt ?? t,
       });
       report.filters++;

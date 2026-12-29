@@ -1,8 +1,9 @@
 // Gear → Filters: your coffee filters, the library's, and their editor. Also the list of shapes a brewer or a filter names.
+import { OwnedFields, ownedBody, ownedForm, useOwnedRows } from "./GearOwned";
 import { exportItem } from "../ItemsTransfer";
 import { FoldCard } from "./GearCard";
 import { GearPhotoField } from "./GearPhoto";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AI_EDIT_NOTE, AiDraftNote, useReportEdits, type DraftProps } from "./AiDraft";
 import { api, type CoffeeFilter, type FilterCatalog, type Gear, type LibraryFilter } from "../api";
 import { AutoTextarea, asSuggestions, ErrorBox, Field, FullScreen, ListTextInput, Menu, NumInput, SearchInput, Switch, useAction, useData, useDiscardGuard, useInfo, useShared, useUsedValues } from "../ui";
@@ -19,12 +20,15 @@ export const useFilterCatalog = () => useShared<FilterCatalog>("/api/filters/cat
 export const withFilter = (list: CoffeeFilter[], f: CoffeeFilter) =>
   [...list.filter((x) => x.id !== f.id), f].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) || a.id - b.id);
 
-export function FiltersTab() {
+/** `openId`: opened by a link to one filter (`onLeft` once its editor closes). */
+export function FiltersTab({ openId = null, onLeft }: { openId?: number | null; onLeft?: () => void }) {
   const { filters, gear, loaded, brews, settings } = useData();
   const cat = useFilterCatalog();
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<CoffeeFilter | "new" | null>(null);
   const [stock, setStock] = useState<{ filter: CoffeeFilter; what: "add" | "past" } | null>(null);
+  useEffect(() => { const f = openId == null ? null : filters.find((x) => x.id === openId); if (f) setEditing(f); }, [openId, loaded]);
+  const ownedRows = useOwnedRows();
   useAction("add-gear", () => setAdding(true));
   useAction("add-custom-gear", () => setEditing("new"));
   const shape = (id: string) => cat?.shapes.find((s) => s.id === id)?.label ?? id;
@@ -54,6 +58,7 @@ export function FiltersTab() {
                 {takes.length > 0 && <div><dt>Fits your</dt><dd>{takes.map((g) => takerWords(g, f.fits)).join(", ")}</dd></div>}
                 {used > 0 && <div><dt>Used in</dt><dd>{used} brew{used === 1 ? "" : "s"}</dd></div>}
                 {f.packSize != null && <div><dt>Pack</dt><dd>{f.packSize}</dd></div>}
+                {ownedRows(f).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
               </dl>
               {httpUrl(f.source) && <a className="link small" href={httpUrl(f.source)!} target="_blank" rel="noreferrer">Source</a>}
             </FoldCard>
@@ -61,7 +66,7 @@ export function FiltersTab() {
         })}
       </div>
       {adding && <FilterLibrary onClose={() => setAdding(false)} onCustom={() => { setAdding(false); setEditing("new"); }} />}
-      {editing && <FilterEditor item={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
+      {editing && <FilterEditor item={editing === "new" ? null : editing} onClose={() => { setEditing(null); if (openId != null) onLeft?.(); }} />}
       {stock && (stock.what === "past" ? <PastBrews filter={stock.filter} onClose={() => setStock(null)} />
         : <AddPack filter={filters.find((f) => f.id === stock.filter.id) ?? stock.filter} onClose={() => setStock(null)} />)}
     </section>
@@ -220,7 +225,7 @@ export function FitFields({ id, label, info, values, onChange }: {
 }
 
 /** A new filter from the assistant. `libraryId` + `size`: a library filter, saved from the library with anything edited here. */
-export type AssistantFilterDraft = { photo?: string | null; photoPages?: string[]; libraryId?: string | null; name: string | null; brand: string | null; material: CoffeeFilter["material"] | null; color: CoffeeFilter["color"]; size: string | null; shape: string | null; packSize: number | null; notes: string | null };
+export type AssistantFilterDraft = { photo?: string | null; photoPages?: string[]; photoId?: string | null; libraryId?: string | null; name: string | null; brand: string | null; material: CoffeeFilter["material"] | null; color: CoffeeFilter["color"]; size: string | null; shape: string | null; packSize: number | null; price?: number | null; acquiredDate?: string | null; notes: string | null };
 export function FilterEditor({ item, onClose, onSaved, draft, resume, onEdit, warnings, aiEdit, changes, onDiscard, savedId }: { item: CoffeeFilter | null; onClose: () => void; onSaved?: (f: CoffeeFilter) => void; draft?: AssistantFilterDraft } & DraftProps) {
   const { setFilters, reload, toast, act } = useData();
   const used = useUsedValues();
@@ -229,7 +234,7 @@ export function FilterEditor({ item, onClose, onSaved, draft, resume, onEdit, wa
   const [f, setF] = useState({
     name: item?.name ?? draft?.name ?? "", brand: item?.brand ?? draft?.brand ?? "", material: item?.material ?? draft?.material ?? "paper", color: item?.color ?? draft?.color ?? null, size: item?.size ?? draft?.size ?? "",
     shape: item?.fits[0] ?? draft?.shape ?? "", packSize: item?.packSize ?? draft?.packSize ?? null, notes: item?.notes ?? draft?.notes ?? "", source: item?.source ?? "", photo: item?.photo ?? draft?.photo ?? null as string | null,
-    counting: shownLeft != null, count: shownLeft,
+    counting: shownLeft != null, count: shownLeft, ...ownedForm(item ?? draft),
     ...((resume?.f ?? {}) as {}),
   });
   useReportEdits(onEdit, { f });
@@ -245,13 +250,13 @@ export function FilterEditor({ item, onClose, onSaved, draft, resume, onEdit, wa
     if (saving) return;
     setError(null);
     if (!f.name.trim()) { setError("Give the filter a name."); nameBox.current?.focus(); return; }
-    const { counting, count, shape, photo, ...rest } = f, counted = counting && countable(f);
+    const { counting, count, shape, photo, price: _p, acquiredDate: _a, retiredDate: _r, ...rest } = f, counted = counting && countable(f);
     if (counted && count == null) { setError("Enter how many you have."); document.getElementById("fe-count")?.focus(); return; }
     setSaving(true);
     try {
       // The count goes along only when it was changed: brews logged while this was open still come off it.
       const now = counted ? count : null;
-      const body = { ...rest, ...(now !== shownLeft ? { count: now } : {}), ...(photo !== (item?.photo ?? null) ? { photo } : {}), brand: f.brand || null, size: f.size || null, fits: shape ? [shape] : [], notes: f.notes || null, source: f.source.trim() || null };
+      const body = { ...rest, ...ownedBody(f, item), ...(now !== shownLeft ? { count: now } : {}), ...(photo !== (item?.photo ?? null) ? { photo } : {}), brand: f.brand || null, size: f.size || null, fits: shape ? [shape] : [], notes: f.notes || null, source: f.source.trim() || null };
       const fromLibrary = !item && added.current == null && draft?.libraryId ? cat?.filters.find((x) => x.id === draft.libraryId)?.sizes.find((x) => x.label === f.size) : null;
       if (fromLibrary) {
         const copy = await api.post<CoffeeFilter>("/api/filters/from-catalog", { catalogId: draft!.libraryId, size: fromLibrary.label });
@@ -303,6 +308,7 @@ export function FilterEditor({ item, onClose, onSaved, draft, resume, onEdit, wa
           <Field label="Filters in a pack" htmlFor="fe-pack"><NumInput id="fe-pack" value={f.packSize} onChange={(n) => set("packSize", n)} min={1} max={100000} decimals={0} /></Field>
         </div>
         <GearPhotoField id="fe-photo" name={f.name || "this filter"} photo={f.photo} onChange={(p) => set("photo", p)} disabled={saving || uploading} onProcessing={setUploading} />
+        <OwnedFields retire={false} value={f} onChange={(p) => setF((x) => ({ ...x, ...p }))} />
         {countable(f) && <div className="group">
           <Field label="Count what's left" htmlFor="fe-counting" info="Every brew with this filter takes off as many as it used. Editing or deleting a brew corrects the number.">
             <Switch id="fe-counting" checked={f.counting} onChange={(on) => setF((x) => ({ ...x, counting: on, count: on ? x.count ?? x.packSize : x.count }))} />

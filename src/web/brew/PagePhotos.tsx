@@ -16,10 +16,10 @@ export async function pagePhotoFile(token: string): Promise<File> {
 }
 
 /** Uploads a photo for a kind of item and gives its address. */
-export async function uploadPhoto(file: File, kind: "bag" | "gear"): Promise<string> {
+export async function uploadPhoto(file: File, kind: "bag" | "gear" | "brew"): Promise<string> {
   const form = new FormData();
   form.append("photo", file);
-  return (await api.post<{ photo: string }>(kind === "bag" ? "/api/import/photo?read=0" : "/api/gear-photos", form)).photo;
+  return (await api.post<{ photo: string }>(kind === "bag" ? "/api/import/photo?read=0" : kind === "brew" ? "/api/brew-photos" : "/api/gear-photos", form)).photo;
 }
 
 /** The pictures as tappable tiles; one that can't be loaded isn't offered (`onNone`: none could be). */

@@ -6,6 +6,12 @@
   found on the page: pick one and tap Apply, or Apply all. An item that already has a photo shows it beside the new ones, and nothing is saved until you say so.
 - **From a link.** The photo field for gear, accessories, filters and coffees can also take a photo from a product page, without AI.
 - Brewlab reads the page itself and keeps its own copy of the photo, so it stays if the shop removes it. Shops that block automatic requests say so.
+- **Send photos to the assistant.** The camera button beside the message box adds up to four photos (or paste them): a coffee bag, a grinder, a written recipe, or a
+  shopping cart or order to add what's in it, prices included. A photo you sent can become an item's photo or go on a brew.
+- **Latte art advice.** Ask "How's my latte art?" and the assistant looks at the photos on your own latest milk drink; ask if you're getting better and it compares
+  several. The photos it looked at are shown under its answer. It doesn't score them.
+- Filters have a price and a date acquired, counted with your gear in Insights.
+- Settings pickers that don't fit beside their label fill the row below it.
 - Prices always show their cents ($285.80, not $285.8), in the fields and everywhere they're listed.
 
 ## 0.27.0

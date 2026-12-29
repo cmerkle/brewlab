@@ -239,6 +239,9 @@ export const FilterSchema = z.object({
   notes: str(2000),
   source: linkUrl,
   photo: gearPhoto,
+  /** What a pack cost and when it was bought: omit to keep them. */
+  price: optNum("price", "Price"),
+  acquiredDate: date,
 });
 
 /** A pack added to a counted filter (routes-filters.ts). */

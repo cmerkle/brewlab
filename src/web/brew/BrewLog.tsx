@@ -503,7 +503,7 @@ const recipeBeans = (x: { preGround: boolean; grindSize: string | null; inventor
   return x.inventoryId == null && !x.grinderId && untouched && (r.preGround || x.preGround) ? groundValue(r.preGround ? r : null) : groundValue(x);
 };
 
-export type AssistantBrewDraft = { coffee: string | null; inventoryId: number | null; recipeId: number | null; brewedOn: string | null; brewerId: string | null; grinderId: string | null; doseG: number | null; waterG: number | null; tempC: number | null; grindSetting: number | null; grindTimeSec?: number | null; preGround?: boolean | null; grindSize?: string | null; rating: number | null; tasteTags: string[]; processTags: string[]; notes: string | null; totalTimeSec: number | null; scales?: { id: string; stop: number }[]; drink?: string | null; milkG?: number | null; milkType?: string | null; drankMl?: number | null; filters?: FiltersUsed };
+export type AssistantBrewDraft = { photo?: string | null; photoId?: string | null; coffee: string | null; inventoryId: number | null; recipeId: number | null; brewedOn: string | null; brewerId: string | null; grinderId: string | null; doseG: number | null; waterG: number | null; tempC: number | null; grindSetting: number | null; grindTimeSec?: number | null; preGround?: boolean | null; grindSize?: string | null; rating: number | null; tasteTags: string[]; processTags: string[]; notes: string | null; totalTimeSec: number | null; scales?: { id: string; stop: number }[]; drink?: string | null; milkG?: number | null; milkType?: string | null; drankMl?: number | null; filters?: FiltersUsed };
 export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnings, aiEdit, changes, onDiscard, bagId = null, keep = false }: { brew: Brew | null; onClose: () => void; draft?: AssistantBrewDraft; onSaved?: () => void; /** A new log with this bag picked (a coffee's page). */ bagId?: number | null;
   /** Keep what's typed for a page reload (`useKeepForReload`; `resume` then carries it back, with `base` = the form as first opened). */ keep?: boolean } & DraftProps) {
   const { limits, gear, bags, recipes, reload, toast, act, settings, filters: myFilters } = useData();
@@ -535,7 +535,7 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
     inventoryId: brew?.inventoryId ?? draft?.inventoryId ?? bagId ?? null as number | null,
     rating: brew?.rating ?? draft?.rating ?? null as number | null,
     notes: brew?.notes ?? draft?.notes ?? "",
-    photos: brew?.photos ?? [],
+    photos: brew?.photos ?? (draft?.photo ? [draft.photo] : []),
     totalTimeSec: brew?.totalTimeSec ?? draft?.totalTimeSec ?? null as number | null,
     waterId: brew?.waterId ?? null as number | null,
     waterName: brew?.waterName ?? null as string | null,

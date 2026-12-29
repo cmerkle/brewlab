@@ -57,7 +57,7 @@ test("assistant respects household visibility and only proposes reviewed drafts"
   assert.match(prompt, /elapsed start time in seconds for every step/);
   assert.match(prompt, /transcribing an existing recipe whose timing is unknown/);
   assert.match(prompt, /You cannot look anything up online/, "openai-compatible has no web search");
-  assert.match(prompt, /fill every field you can/); assert.match(prompt, /never ask the person to send you a photo/);
+  assert.match(prompt, /fill every field you can/); assert.match(prompt, /You can look at photos/); assert.match(prompt, /Never give a score or rating/);
   assert.match(prompt, /plain text/); assert.match(prompt, /temperatures in Celsius/); assert.match(prompt, /Today is \d{4}-\d{2}-\d{2}/);
   await member("PUT", "/api/settings", { tempUnit: "F" });
   await member("POST", "/api/recipes", { name: "Member recipe", doseG: 15, waterG: 250, steps: [] });

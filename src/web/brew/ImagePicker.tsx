@@ -5,7 +5,7 @@ import { PagePhotoChoices, findPagePhotos, pagePhotoFile } from "./PagePhotos";
  * Any image the browser can show → a JPEG (longest side ≤ 2048 px). Handles iPhone HEIC photos,
  * large screenshots and pasted PNGs, and keeps uploads small.
  */
-export async function toJpeg(blob: Blob, name = "photo.jpg"): Promise<File> {
+export async function toJpeg(blob: Blob, name = "photo.jpg", longest = 2048): Promise<File> {
   const url = URL.createObjectURL(blob);
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
@@ -14,7 +14,7 @@ export async function toJpeg(blob: Blob, name = "photo.jpg"): Promise<File> {
       i.onerror = () => reject(new Error("decode"));
       i.src = url;
     });
-    const scale = Math.min(1, 2048 / Math.max(img.naturalWidth, img.naturalHeight));
+    const scale = Math.min(1, longest / Math.max(img.naturalWidth, img.naturalHeight));
     const c = document.createElement("canvas");
     c.width = Math.round(img.naturalWidth * scale);
     c.height = Math.round(img.naturalHeight * scale);

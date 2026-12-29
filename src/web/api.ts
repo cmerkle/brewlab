@@ -51,6 +51,8 @@ export interface CoffeeFilter {
   packSize: number | null; notes: string | null; source: string | null; catalogId: string | null; catalogSize: string | null;
   /** How many are left, worked out from the brews since they were counted; null = not counted. */
   left?: number | null;
+  /** What a pack cost, and when it was bought. */
+  price?: number | null; acquiredDate?: string | null;
   /** /uploads/gear-u<uid>-… */
   photo?: string | null;
 }

@@ -110,10 +110,10 @@ function ExportItems({ scope, onClose }: { scope: { kind: ItemKind; id: number |
             </details>
           </div>
         ))}
-        {data.bags.length + data.gear.length > 0 && <div className="group">
+        {data.bags.length + data.gear.length + data.filters.length > 0 && <div className="group">
           <label className="check">
             <input type="checkbox" checked={personal} onChange={(e) => setPersonal(e.target.checked)} data-testid="items-personal" />
-            <span>Include personal details{data.bags.length > 0 && <span className="muted small block">Bags: dates bought, opened and finished, freezing, price, your rating and notes</span>}{data.gear.length > 0 && <span className="muted small block">Gear: date acquired, price, no longer used</span>}</span></label>
+            <span>Include personal details{data.bags.length > 0 && <span className="muted small block">Bags: dates bought, opened and finished, freezing, price, your rating and notes</span>}{data.gear.length > 0 && <span className="muted small block">Gear: date acquired, price, no longer used</span>}{data.filters.length > 0 && <span className="muted small block">Filters: date acquired, price</span>}</span></label>
         </div>}
       </div>
     </FullScreen>
@@ -160,7 +160,7 @@ function ImportItems({ file, onClose }: { file: ItemsFile; onClose: () => void }
         ? <div className="row"><button className="primary grow" onClick={onClose} data-testid="items-done">Done</button></div>
         : <div className="row"><button onClick={onClose} disabled={busy}>Cancel</button><button className="primary grow" disabled={busy || !n} onClick={run} data-testid="items-run">{busy ? "Importing…" : `Import ${n} item${n === 1 ? "" : "s"}`}</button></div>}>
       <div className="stack grouped" data-testid="items-import-sheet">
-        <p className="muted small">{file.app ? `From Brewlab ${file.app}` : "A Brewlab items file"}{file.exportedAt ? `, exported ${new Date(file.exportedAt).toLocaleDateString()}` : ""}. {file.personal ? " It includes personal details of bags." : ""}</p>
+        <p className="muted small">{file.app ? `From Brewlab ${file.app}` : "A Brewlab items file"}{file.exportedAt ? `, exported ${new Date(file.exportedAt).toLocaleDateString()}` : ""}. {file.personal ? " It includes personal details." : ""}</p>
         {fresh.length === 0
           ? <p data-testid="items-nothing-new"><strong>Everything in this file is already here</strong>, so there's nothing to import. Brewlab matches gear by library entry or name, water by name, coffees by name and roaster, and recipes by name and brewer.</p>
           : <p className="small">Tick what to add. {plan.length - fresh.length > 0 ? "Items you already have are left as they are. " : ""}Nothing changes until you import.</p>}

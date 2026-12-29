@@ -94,6 +94,16 @@ try {
   await page.goto("/#/brew/insights/setup"); const cost = page.getByTestId("chart-gear-cost"); await cost.scrollIntoViewIfNeeded(); await cost.getByText("$165", { exact: false }).first().waitFor(); await shot("cost");
   await cost.getByRole("button", { name: /Kettles/ }).first().click(); await page.getByTestId("insights-drill").getByText("Example Gooseneck").waitFor(); await shot("drill");
   ok(true, "what gear cost opens its pieces");
+
+  // A filter has a price and a date acquired too, and counts with gear.
+  await page.goto("/#/brew/gear/filters"); await page.getByRole("button", { name: "Add gear" }).click(); await page.getByTestId("add-blank").click();
+  await page.locator("#fe-name").fill("Example Papers"); await page.locator("#go-price").fill("9.5"); await page.locator("#go-acquired").fill("2026-03-04");
+  ok(await page.locator("#go-retired").count() === 0, "a filter has no \"No longer used\""); await page.locator("#go-price").scrollIntoViewIfNeeded(); await shot("filter"); await save();
+  const f = (await (await page.request.get("/api/filters")).json()).find((x) => x.name === "Example Papers"); assert.deepEqual([f.price, f.acquiredDate], [9.5, "2026-03-04"]);
+  await page.goto("/#/brew/insights/setup"); await cost.getByRole("button", { name: /Filters/ }).first().click();
+  await page.getByTestId("insights-drill").getByText("Example Papers").click(); await page.getByTestId("filter-form").waitFor();
+  ok(await page.locator("#go-price").inputValue() === "9.50", "Insights counts it and opens it"); await page.getByRole("dialog").getByRole("button", { name: "Back", exact: true }).click(); await page.getByRole("dialog").waitFor({ state: "detached" });
+  await page.waitForURL(/#\/brew\/gear\/filters$/); await page.getByTestId(`filter-${f.id}`).getByTestId("gear-toggle").click(); await page.getByTestId(`filter-${f.id}`).getByText("$9.50").waitFor(); await shot("filter-card");
   assert.deepEqual(errors, []);
   console.log("Accessories: all checks passed");
 } finally { await browser.close(); }

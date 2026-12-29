@@ -11,7 +11,8 @@ import { useBrewVocab } from "../brew/Advice";
 import { methodOf } from "../grindui";
 import { accessoryGroups } from "../../shared/gear";
 import { asksDrink, drinkKind, hasMilk } from "../../shared/drinks";
-import { DrillSheet, drillLeft, type Drill } from "./Drill";
+import { filterEditArg } from "../brew/Gear";
+import { DrillSheet, drillLeft, type Drill, type Owned } from "./Drill";
 import { groupText, textKey } from "../../shared/filters";
 import { useMe } from "../Auth";
 import { METHOD_LABELS, type Method } from "../../shared/grind";
@@ -101,7 +102,7 @@ const BEST_BY: { field: BestBy; label: string }[] = [
   { field: "recipe", label: "Recipes" }, { field: "brewer", label: "Brewers" }, { field: "grinder", label: "Grinders" }, { field: "water", label: "Waters" }, { field: "filter", label: "Filters" },
 ];
 
-type Bought = { bag: InsightBag; gear?: never } | { gear: Gear; bag?: never };
+type Bought = { bag: InsightBag; gear?: never } | { gear: Owned; bag?: never };
 
 /** Running totals use a day's contributions. Columns use the whole day, week or month. */
 function EventChart<T>({ title, testId, events, range, unit, format, tickFormat, sub, onDay, children, pick }: {
@@ -129,7 +130,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
   const tab = insightTab(tabArg);
   // An old #/brew/insights/gear link shows the Setup tab under its own address.
   useEffect(() => { if (tabArg === "gear") history.replaceState(history.state, "", "#/brew/insights/setup"); }, [tabArg]);
-  const { brews: myBrews, loaded, settings, setup, gear } = useData();
+  const { brews: myBrews, loaded, settings, setup, gear, filters } = useData();
   const bags = useBandedBags(); // elevation bands in the person's unit (Your coffee, What you rate highest)
   const { fmt: money, tick } = useMoney();
   const { me } = useMe();
@@ -227,9 +228,10 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
   const used = useMemo(() => gramsEvents(d.drankInP, d.taps), [d]);
   const spend = useMemo(() => spendEvents(bags), [bags]);
   // Spending on coffee, gear or both: offered once some gear has a price (one without a date says so).
-  const gearSpend = useMemo(() => gearSpendEvents(gear), [gear]);
+  const owned = useMemo((): Owned[] => [...gear, ...filters.map((f) => ({ id: filterEditArg(f.id), type: "filter" as const, name: f.name, kind: null, price: f.price ?? null, acquiredDate: f.acquiredDate ?? null, retiredDate: null }))], [gear, filters]);
+  const gearSpend = useMemo(() => gearSpendEvents(owned), [owned]);
   const [spendPick, setSpendOf] = usePref<"coffee" | "gear" | "both">("insights.spend", "coffee");
-  const gearPriced = gear.some((g) => g.price != null);
+  const gearPriced = owned.some((g) => g.price != null);
   const spendOf = gearPriced ? spendPick : "coffee";
   const spent = useMemo((): InsightEvent<Bought>[] => [
     ...(spendOf === "gear" ? [] : spend.events.map((e) => ({ ...e, item: { bag: e.item } }))),
@@ -239,7 +241,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
   const spendRange = useMemo(() => p !== "all" || spendOf === "coffee" ? d.range : { ...d.range, from: spent.reduce((a, e) => (e.date < a ? e.date : a), d.range.from) }, [p, spendOf, spent, d]);
   const spendSkipped = [spendOf !== "gear" && spend.skipped ? `${spend.skipped} bag${spend.skipped === 1 ? "" : "s"}` : null, spendOf !== "coffee" && gearSpend.skipped ? `${gearSpend.skipped} of your gear` : null].filter(Boolean).join(" and ");
   const accessories = brewVocab?.accessories;
-  const cost = useMemo(() => gearCost(gear, (g) => g.type === "grinder" ? "Grinders" : g.type === "brewer" ? "Brewers" : accessoryGroups([g], accessories ?? [])[0].title), [gear, accessories]);
+  const cost = useMemo(() => gearCost(owned, (g) => g.type === "filter" ? "Filters" : g.type === "grinder" ? "Grinders" : g.type === "brewer" ? "Brewers" : accessoryGroups([g], accessories ?? [])[0].title), [owned, accessories]);
   const usedTl = useMemo(() => eventTimeline(used, d.range, unit), [used, d, unit]);
   const caffeineRange = useMemo(() => {
     const today = brewDate(caffeineDay);

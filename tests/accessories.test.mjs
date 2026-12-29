@@ -131,3 +131,19 @@ test("a price in someone's words", () => {
   for (const [text, n, yes] of [["I paid $1,299 for it", 1299, true], ["1.299,00 €", 1299, true], ["49,95 EUR", 49.95, true], ["about 1.2k", 1200, true], ["1 299 kr", 1299, true], ["40 2 years ago", 40, true],
     ["$165.", 165, true], ["what did my kettle cost?", 165, false], ["I paid 140", 40, false], ["$40.50", 40, false]]) assert.equal(saysAmount(text, n), yes, `${text}: ${n}`);
 });
+
+test("filters have a price and a date acquired: kept when left out, personal in exports, in spending and the assistant", async () => {
+  const f = (await call("POST", "/filters", { name: "Example Papers", material: "paper", packSize: 100, price: 9.5, acquiredDate: "2026-07-03" })).body;
+  assert.deepEqual([f.price, f.acquiredDate], [9.5, "2026-07-03"]);
+  const kept = (await call("PUT", `/filters/${f.id}`, { name: "Example Papers", material: "paper" })).body;
+  assert.deepEqual([kept.price, kept.acquiredDate], [9.5, "2026-07-03"], "an older app's save keeps them");
+  assert.equal((await call("POST", "/filters", { name: "Odd", material: "paper", price: -1 })).status, 400);
+  const ctx = assistantContext(db, 1, getSettings(db, 1)), run = (name, args) => new ToolRunner(ctx.tools).run(name, args);
+  assert.match(run("coffee_filters", { query: "Example Papers" }), /"pricePaid":9.5,"acquiredOn":"2026-07-03"/);
+  assert.match(run("brew_stats", { from: "2026-07-01", to: "2026-07-31" }), /"gearSpent":9.5/);
+  const data = { ...Object.fromEntries(ITEM_KINDS.map((k) => [k, []])), filters: [kept] }, all = Object.fromEntries(ITEM_KINDS.map((k) => [k, "all"]));
+  assert.equal("price" in buildItemsFile(data, all, { personal: false }).filters[0], false);
+  assert.equal(buildItemsFile(data, all, { personal: true, currency: "USD" }).filters[0].price, 9.5);
+  const cleared = (await call("PUT", `/filters/${f.id}`, { name: "Example Papers", material: "paper", price: null, acquiredDate: null })).body;
+  assert.deepEqual([cleared.price, cleared.acquiredDate], [null, null]);
+});

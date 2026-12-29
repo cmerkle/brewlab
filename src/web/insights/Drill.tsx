@@ -1,3 +1,4 @@
+import { gearEditArg } from "../brew/Gear";
 import type React from "react";
 import type { ReactNode } from "react";
 import type { Brew, Gear } from "../api";
@@ -11,13 +12,15 @@ import { gramsOf, type InsightBag, type InsightUse } from "../../shared/insights
 import * as T from "../../shared/taste";
 import { blendWords } from "../../shared/composition";
 
+/** Gear, or a coffee filter (its `id` is then its address on the Gear page, `filter_12`). */
+export type Owned = Pick<Gear, "name" | "kind" | "price" | "acquiredDate" | "retiredDate"> & { id: string; type: Gear["type"] | "filter" };
 type Cup = Brew & { bag?: Pick<InsightBag, "name"> | null };
 export type Drill = {
   title: string; sub?: string; period?: string; noun?: "brew" | "cup"; testId?: string;
   cups?: Cup[]; bags?: InsightBag[]; uses?: InsightUse[]; coverage?: string; coffeeGrams?: boolean;
   caffeine?: boolean;
-  /** Gear bought, with what it cost. */
-  gear?: Gear[];
+  /** Gear and filters bought, with what they cost. */
+  gear?: Owned[];
   /** The cups in parts, each under its own heading (a filter's: by what it was used with); together they are `cups`. */
   groups?: { label: string; cups: Cup[] }[];
   chart?: ReactNode; scales?: SliderDef[];
@@ -108,7 +111,7 @@ export function DrillSheet({ d, onClose, onOpen }: { d: Drill; onClose: () => vo
         </ul>}
         {d.gear && d.gear.length > 0 && <ul className="taste-cups">
           {d.gear.map((g) => <li key={g.id}>
-            <a className="taste-cup" {...link(`#/brew/gear/edit_${g.id}`)}>
+            <a className="taste-cup" {...link(`#/brew/gear/${g.type === "filter" ? g.id : gearEditArg(g.id)}`)}>
               <span>{g.name}<span className="muted small">{[g.kind, g.acquiredDate && fmtDate(g.acquiredDate)].filter(Boolean).join(" · ")}</span></span>
               <span className="taste-cup-rating muted small">{g.price != null ? money.fmt(g.price) : ""}</span>
             </a>
