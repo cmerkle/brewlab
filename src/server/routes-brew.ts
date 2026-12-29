@@ -1,3 +1,4 @@
+import { basketKey, basketOn, readBasketWords, readBasket, readBaskets, tidyBaskets, usedBasket, type BasketUsed } from "../shared/basket.js";
 import { GRIND_SIZES, GRIND_SIZE_LABELS, type GrindSize } from "../shared/grindsize.js";
 import { bladeValues, isBlade } from "../shared/blade.js";
 import { roasterNotes, roasterNoteAverage, type RoasterNoteScore } from "../shared/roaster-notes.js";
@@ -99,6 +100,7 @@ export function gearRow(r: any) {
     rangeInfo: parseJ(r.rangeInfo) ?? null,
     care: parseJ(r.care) ?? null,
     filterFits: r.type === "brewer" ? parseJ(r.filterFits) ?? null : null,
+    baskets: r.type === "brewer" ? readBaskets(r.baskets) : null,
     automatic: r.type === "brewer" ? r.automatic === 1 : null,
     builtin: Boolean(r.builtin),
     library: libraryInfo(r),
@@ -166,7 +168,7 @@ function caffeineCoffee(bag: { name?: string; species?: string | null; variety?:
 
 export function recipeRow(r0: any) {
   const r = dropCarried(r0);
-  return { ...r, filters: readFilters(r.filters), grindSetting: grindNum(r.grindSetting), preGround: r.preGround == null ? null : Boolean(r.preGround), steps: parseJ(r.steps) ?? [], favorite: Boolean(r.favorite), starter: Boolean(r.starter), shared: Boolean(r.shared), aidenProfile: parseJ(r.aidenProfile) ?? null };
+  return { ...r, filters: readFilters(r.filters), basket: readBasket(r.basket), grindSetting: grindNum(r.grindSetting), preGround: r.preGround == null ? null : Boolean(r.preGround), steps: parseJ(r.steps) ?? [], favorite: Boolean(r.favorite), starter: Boolean(r.starter), shared: Boolean(r.shared), aidenProfile: parseJ(r.aidenProfile) ?? null };
 }
 
 export { recipeScope } from "./sharing.js";
@@ -200,7 +202,7 @@ export function brewRow(r: any) {
   const roasterNoteScores = readRoasterNoteScores(r.roasterNoteScores);
   const { caffeineCoffee: _snapshot, ...publicRow } = r;
   return { ...publicRow, roasterNotes: r.roasterNotes == null ? null : parseTags(r.roasterNotes),
-    roasterNoteScores, roasterNoteScore: roasterNoteAverage(roasterNoteScores), preGround: r.preGround === 1, photos: brewPhotos(r.photos), brewerDrank: r.brewerDrank !== 0, grindSetting: grindNum(r.grindSetting), filters: readFilters(r.filters), steps: parseJ(r.steps), tasteTags: parseTags(r.tasteTags), processTags: parseTags(r.processTags), sliders: parseSliders(r.sliders), timeline: parseJ(r.timeline) ?? null, aidenProgram: parseJ(r.aidenProgram) ?? null };
+    roasterNoteScores, roasterNoteScore: roasterNoteAverage(roasterNoteScores), preGround: r.preGround === 1, photos: brewPhotos(r.photos), brewerDrank: r.brewerDrank !== 0, grindSetting: grindNum(r.grindSetting), filters: readFilters(r.filters), basket: readBasket(r.basket), steps: parseJ(r.steps), tasteTags: parseTags(r.tasteTags), processTags: parseTags(r.processTags), sliders: parseSliders(r.sliders), timeline: parseJ(r.timeline) ?? null, aidenProgram: parseJ(r.aidenProgram) ?? null };
 }
 
 /**
@@ -346,7 +348,7 @@ function recipeKey(r: any) {
     r.userId ?? null, (r.name ?? "").trim().toLowerCase(), r.brewerId ?? null, r.method ?? null, r.coffee ?? null, Number(r.doseG), Number(r.waterG),
     r.tempC == null ? null : Number(r.tempC), r.grinderId ?? null, r.grindSetting == null ? null : Number(r.grindSetting), r.grindSecondary ?? null, JSON.parse(steps || "[]"),
     r.notes ?? null, r.inventoryId ?? null, r.waterId ?? null, r.roastLevel ?? null, r.targetSec ?? null,
-    r.drink ?? null, r.milkG ?? null, r.milkType ?? null, r.grindSize ?? null, r.grindTimeSec ?? null, r.preGround == null ? null : Boolean(r.preGround), filtersKey(r.filters),
+    r.drink ?? null, r.milkG ?? null, r.milkType ?? null, r.grindSize ?? null, r.grindTimeSec ?? null, r.preGround == null ? null : Boolean(r.preGround), filtersKey(r.filters), basketKey(r.basket),
   ]);
 }
 
@@ -477,6 +479,23 @@ export function brewRouter(db: DB) {
     res.json(visibleRows(db, uidOf(req), "gear", { order: "type, name" }).map(gearRow));
   });
 
+  /** A brewer's baskets changed: the recipes and brews that used one follow its name and size; one taken off leaves both behind. */
+  const followBaskets = (brewerId: string, now: ReturnType<typeof tidyBaskets>) => {
+    for (const t of ["recipes", "brews"] as const)
+      for (const r of db.prepare(`SELECT id, basket FROM ${t} WHERE brewerId=? AND basket IS NOT NULL`).all(brewerId) as { id: number; basket: string }[]) {
+        const used = readBasket(r.basket), own = used?.id == null ? null : now.find((b) => b.id === used.id);
+        if (used?.id == null) continue;
+        const to = JSON.stringify(own ? usedBasket(own) : { ...used, id: null });
+        if (to !== r.basket) db.prepare(`UPDATE ${t} SET basket=? WHERE id=?`).run(to, r.id);
+      }
+  };
+  /** A recipe's or brew's basket as saved: its brewer's own one (by id, else by name); a name the brewer doesn't have is kept as said. */
+  const basketValue = (raw: { id?: string | null; name: string; grams?: number | null } | null | undefined, brewerId: string | null | undefined): string | null => {
+    const used = readBasket(raw);
+    if (!used) return null;
+    const own = basketOn(readBaskets(brewerId ? db.prepare("SELECT baskets FROM gear_items WHERE id=?").pluck().get(brewerId) : null), used);
+    return JSON.stringify(own ? usedBasket(own) : { ...used, id: null });
+  };
   const saveGear = (req: Request, res: Response, id?: string) => {
     const p = GearSchema.safeParse(req.body);
     if (!p.success) return bad(res, firstError(p.error));
@@ -485,6 +504,8 @@ export function brewRouter(db: DB) {
     if (was && (was.type !== "other" || was.kind) && g.type !== was.type) return bad(res, `${was.name} is ${was.type === "other" ? "an accessory" : `a ${was.type}`}. One kind of gear can't become another: add it as new gear.`);
     const oddFit = g.filterFits?.find((x) => !filterShapes().some((s) => s.id === x.fit));
     if (oddFit) return bad(res, `Unknown filter shape "${oddFit.fit}"`);
+    const oddBasket = g.baskets?.find((x) => x.fit && !filterShapes().some((s) => s.id === x.fit));
+    if (oddBasket) return bad(res, `Unknown filter shape "${oddBasket.fit}"`);
     let ranges = g.grindRanges ?? null;
     if (g.type === "grinder" && ranges) {
       const err = validateRanges(ranges.methods ?? {});
@@ -526,6 +547,8 @@ export function brewRouter(db: DB) {
       profiles: g.type === "brewer" ? g.profiles ?? null : null,
       coffeejsonId: g.coffeejsonId ?? null,
       filterFits: g.type === "brewer" && g.filterFits ? j(g.filterFits.map((x) => (x.methods?.length ? x : { fit: x.fit }))) : null,
+      // Left out (an older client): kept. Null for a grinder.
+      baskets: g.type !== "brewer" ? null : g.baskets ? JSON.stringify(tidyBaskets(g.baskets)) : g.baskets === undefined ? (was ? db.prepare("SELECT baskets FROM gear_items WHERE id=?").pluck().get(id) as string | null : null) : null,
 
       category: g.category ?? null, updatedAt: t,
       rangeInfo: blade ? null : g.type === "grinder" && g.rangeInfo !== undefined ? j(cleanRangeInfo(g.rangeInfo, ranges)) : undefined,
@@ -555,10 +578,11 @@ export function brewRouter(db: DB) {
       db.prepare(
         `UPDATE gear_items SET name=@name, type=@type, brand=@brand, details=@details, units=@units, burrs=@burrs, espressoCapable=@espressoCapable,
          variants=CASE WHEN @keepVariants THEN variants ELSE @variants END, grindRanges=@grindRanges, defaultMethod=@defaultMethod, automatic=CASE WHEN @keepAutomatic THEN automatic ELSE @automatic END, profiles=CASE WHEN @keepProfiles THEN profiles ELSE @profiles END, coffeejsonId=CASE WHEN @keepCj THEN coffeejsonId ELSE @coffeejsonId END, filterFits=CASE WHEN @keepFits THEN filterFits ELSE @filterFits END, category=COALESCE(@category, category), updatedAt=@updatedAt,
-         care=CASE WHEN @keepCare THEN care ELSE @care END, photo=@photo, kind=@kind, url=@url, acquiredDate=@acquiredDate, price=@price, retiredDate=@retiredDate, rangeInfo=CASE WHEN @keepInfo THEN rangeInfo ELSE @rangeInfo END WHERE id=@id`,
+         care=CASE WHEN @keepCare THEN care ELSE @care END, baskets=@baskets, photo=@photo, kind=@kind, url=@url, acquiredDate=@acquiredDate, price=@price, retiredDate=@retiredDate, rangeInfo=CASE WHEN @keepInfo THEN rangeInfo ELSE @rangeInfo END WHERE id=@id`,
       ).run({ ...row, rangeInfo: row.rangeInfo ?? null, keepInfo: row.rangeInfo === undefined && g.type === "grinder" ? 1 : 0, keepAutomatic: g.automatic == null && g.type === "brewer" && previous.type === "brewer" ? 1 : 0, keepProfiles: g.profiles === undefined && g.type === "brewer" ? 1 : 0, keepCj: g.coffeejsonId === undefined ? 1 : 0, keepFits: g.filterFits === undefined && g.type === "brewer" ? 1 : 0, keepCare: g.care === undefined ? 1 : 0,
         // A grinder's version is cleared with []: null or nothing is a client from before grinders had one.
         keepVariants: g.type === "grinder" && previous.type === "grinder" && g.variants == null ? 1 : 0, id });
+      if (was && row.baskets !== was.baskets) followBaskets(id, readBaskets(row.baskets) ?? []);
       // Keep recorded names in sync while the link exists.
       db.prepare("UPDATE recipes SET brewerName=? WHERE brewerId=?").run(g.name, id);
       db.prepare("UPDATE recipes SET grinderName=? WHERE grinderId=?").run(g.name, id);
@@ -569,8 +593,8 @@ export function brewRouter(db: DB) {
       while (db.prepare("SELECT 1 FROM gear_items WHERE id=? UNION ALL SELECT 1 FROM meta WHERE key=?").get(newId, `gear-gone:${newId}`)) newId = `${base}-${n++}`;
       id = newId;
       db.prepare(
-        `INSERT INTO gear_items (id, name, type, brand, details, units, burrs, espressoCapable, variants, grindRanges, rangeInfo, defaultMethod, automatic, profiles, coffeejsonId, filterFits, category, care, photo, kind, url, acquiredDate, price, retiredDate, builtin, ownerId, createdAt, updatedAt)
-         VALUES (@id, @name, @type, @brand, @details, @units, @burrs, @espressoCapable, @variants, @grindRanges, @rangeInfo, @defaultMethod, @automatic, @profiles, @coffeejsonId, @filterFits, @category, @care, @photo, @kind, @url, @acquiredDate, @price, @retiredDate, 0, @ownerId, @createdAt, @updatedAt)`,
+        `INSERT INTO gear_items (id, name, type, brand, details, units, burrs, espressoCapable, variants, grindRanges, rangeInfo, defaultMethod, automatic, profiles, coffeejsonId, filterFits, baskets, category, care, photo, kind, url, acquiredDate, price, retiredDate, builtin, ownerId, createdAt, updatedAt)
+         VALUES (@id, @name, @type, @brand, @details, @units, @burrs, @espressoCapable, @variants, @grindRanges, @rangeInfo, @defaultMethod, @automatic, @profiles, @coffeejsonId, @filterFits, @baskets, @category, @care, @photo, @kind, @url, @acquiredDate, @price, @retiredDate, 0, @ownerId, @createdAt, @updatedAt)`,
       ).run({ ...row, rangeInfo: row.rangeInfo ?? null, id, ownerId: uidOf(req), createdAt: t });
     }
     if (oldPhoto && oldPhoto !== row.photo) removeUpload(db, oldPhoto);
@@ -614,8 +638,8 @@ export function brewRouter(db: DB) {
     const same = visibleRows(db, uidOf(req), "gear", { where: "catalogId=?", args: [row.catalogId], cols: "id" }).length;
     const t = nowIso();
     db.prepare(
-      `INSERT INTO gear_items (id, name, type, brand, details, units, burrs, espressoCapable, variants, grindRanges, rangeInfo, defaultMethod, automatic, profiles, coffeejsonId, filterFits, builtin, catalogId, catalogVersion, category, ownerId, createdAt, updatedAt)
-       VALUES (@id, @name, @type, @brand, @details, @units, @burrs, @espressoCapable, @variants, @grindRanges, @rangeInfo, @defaultMethod, @automatic, @profiles, @coffeejsonId, @filterFits, 0, @catalogId, @catalogVersion, @category, @ownerId, @t, @t)`,
+      `INSERT INTO gear_items (id, name, type, brand, details, units, burrs, espressoCapable, variants, grindRanges, rangeInfo, defaultMethod, automatic, profiles, coffeejsonId, filterFits, baskets, builtin, catalogId, catalogVersion, category, ownerId, createdAt, updatedAt)
+       VALUES (@id, @name, @type, @brand, @details, @units, @burrs, @espressoCapable, @variants, @grindRanges, @rangeInfo, @defaultMethod, @automatic, @profiles, @coffeejsonId, @filterFits, @baskets, 0, @catalogId, @catalogVersion, @category, @ownerId, @t, @t)`,
     ).run({ ...row, id, name: same ? `${row.name} (${same + 1})` : row.name, ownerId: uidOf(req), t });
     res.json(gearRow(db.prepare("SELECT * FROM gear_items WHERE id=?").get(id)));
   });
@@ -739,7 +763,7 @@ export function brewRouter(db: DB) {
       grinderName: (d.grinderId && names.get(d.grinderId)) || d.grinderName || null, preGround: d.preGround == null ? null : d.preGround ? 1 : 0, ...(d.preGround ? { grindSetting: null, grindSize: d.grindSize ?? null, grindTimeSec: null } : bladeValues(d, bladeKind(d.grinderId))), grindSecondary: isBladeId(d.grinderId) ? null : d.grindSecondary?.trim() || null,
       steps: JSON.stringify(d.steps ?? []), notes: d.notes ?? null, favorite: d.favorite ? 1 : 0, inventoryId,
       waterId, waterName: waterId == null ? d.waterName ?? null : waterNameFor(db, waterId, d.waterName, userId), roastLevel: normalizeRoastLevel(d.roastLevel), userId,
-      filters: filterValues(db, userId, d.filters, d.method ?? null, keptFilters), ...targetValues(d), ...drinkValues(d),
+      filters: filterValues(db, userId, d.filters, d.method ?? null, keptFilters), basket: basketValue(d.basket, d.brewerId), ...targetValues(d), ...drinkValues(d),
     };
   };
   /** `aiden`: its Aiden settings. Two recipes that differ only in them (the other basket's pulses, say) brew differently. */
@@ -754,8 +778,8 @@ export function brewRouter(db: DB) {
     const t = nowIso();
     const info = db
       .prepare(
-        `INSERT INTO recipes (name, brewerId, brewerName, method, coffee, doseG, waterG, tempC, grinderId, grinderName, grindSetting, grindSecondary, preGround, grindSize, grindTimeSec, steps, notes, favorite, starter, inventoryId, waterId, waterName, filters, roastLevel, targetSec, drink, milkG, milkType, userId, createdAt, updatedAt)
-         VALUES (@name, @brewerId, @brewerName, @method, @coffee, @doseG, @waterG, @tempC, @grinderId, @grinderName, @grindSetting, @grindSecondary, @preGround, @grindSize, @grindTimeSec, @steps, @notes, @favorite, 0, @inventoryId, @waterId, @waterName, @filters, @roastLevel, @targetSec, @drink, @milkG, @milkType, @userId, @t, @t)`,
+        `INSERT INTO recipes (name, brewerId, brewerName, method, coffee, doseG, waterG, tempC, grinderId, grinderName, grindSetting, grindSecondary, preGround, grindSize, grindTimeSec, steps, notes, favorite, starter, inventoryId, waterId, waterName, filters, basket, roastLevel, targetSec, drink, milkG, milkType, userId, createdAt, updatedAt)
+         VALUES (@name, @brewerId, @brewerName, @method, @coffee, @doseG, @waterG, @tempC, @grinderId, @grinderName, @grindSetting, @grindSecondary, @preGround, @grindSize, @grindTimeSec, @steps, @notes, @favorite, 0, @inventoryId, @waterId, @waterName, @filters, @basket, @roastLevel, @targetSec, @drink, @milkG, @milkType, @userId, @t, @t)`,
       )
       .run({ ...vals, t });
     return recipeRow(db.prepare("SELECT * FROM recipes WHERE id=?").get(info.lastInsertRowid));
@@ -798,13 +822,15 @@ export function brewRouter(db: DB) {
   r.put("/recipes/:id", (req, res) => {
     const id = Number(req.params.id);
     if (!db.prepare("SELECT 1 FROM recipes WHERE id=? AND userId=?").get(id, uidOf(req))) return bad(res, "Recipe not found", 404);
-    const existing = db.prepare("SELECT favorite, grinderId, grindSetting, grindSecondary, preGround, grindSize, grindTimeSec, targetSec, drink, milkG, milkType, filters FROM recipes WHERE id=?").get(id) as { favorite: number; grinderId: string | null; grindSetting: string | null; preGround: number | null; grindSize: string | null; grindTimeSec: number | null; grindSecondary: string | null; filters: string | null; targetSec: number | null; drink: string | null; milkG: number | null; milkType: string | null };
+    const existing = db.prepare("SELECT favorite, grinderId, grindSetting, grindSecondary, preGround, grindSize, grindTimeSec, targetSec, drink, milkG, milkType, filters, brewerId, basket FROM recipes WHERE id=?").get(id) as { brewerId: string | null; basket: string | null; favorite: number; grinderId: string | null; grindSetting: string | null; preGround: number | null; grindSize: string | null; grindTimeSec: number | null; grindSecondary: string | null; filters: string | null; targetSec: number | null; drink: string | null; milkG: number | null; milkType: string | null };
     // An older client (or an items file) that doesn't send the target time or the drink keeps the recipe's.
     const keepTarget = {
       // The star has its own button (PATCH …/favorite): the editor doesn't send it.
       ...(req.body?.favorite === undefined ? { favorite: existing.favorite === 1 } : {}),
       ...(req.body?.targetSec === undefined ? { targetSec: existing.targetSec } : {}),
       ...(req.body?.filters === undefined ? { filters: readFilters(existing.filters) } : {}),
+      // …and its basket, on the same brewer.
+      ...(req.body?.basket === undefined ? { basket: (req.body?.brewerId ?? null) === existing.brewerId ? readBasket(existing.basket) : null } : {}),
       ...Object.fromEntries((["drink", "milkG", "milkType"] as const).filter((k) => req.body?.[k] === undefined).map((k) => [k, existing[k]])),
       // …and whether it's for ground coffee, unless it now names a grinder.
       ...(req.body?.preGround === undefined ? { preGround: req.body?.grinderId || existing.preGround == null ? null : existing.preGround === 1 } : {}),
@@ -828,7 +854,7 @@ export function brewRouter(db: DB) {
       db.prepare(
         `UPDATE recipes SET name=@name, brewerId=@brewerId, brewerName=@brewerName, method=@method, coffee=@coffee, doseG=@doseG, waterG=@waterG,
          tempC=@tempC, grinderId=@grinderId, grinderName=@grinderName, grindSetting=@grindSetting, grindSecondary=@grindSecondary, preGround=@preGround, grindSize=@grindSize, grindTimeSec=@grindTimeSec, steps=@steps, notes=@notes,
-         favorite=@favorite, inventoryId=@inventoryId, waterId=@waterId, waterName=@waterName, filters=@filters, roastLevel=@roastLevel, targetSec=@targetSec, drink=@drink, milkG=@milkG, milkType=@milkType, updatedAt=@t WHERE id=@id`,
+         favorite=@favorite, inventoryId=@inventoryId, waterId=@waterId, waterName=@waterName, filters=@filters, basket=@basket, roastLevel=@roastLevel, targetSec=@targetSec, drink=@drink, milkG=@milkG, milkType=@milkType, updatedAt=@t WHERE id=@id`,
       ).run({ ...vals, id, t: nowIso() });
       if (aiden) storeAiden(db, id, aiden.value);
       else {
@@ -870,7 +896,7 @@ export function brewRouter(db: DB) {
       grindSetting: src.grindSetting, grindSecondary: src.grindSecondary ?? null, preGround: src.preGround ?? null, grindSize: src.grindSize ?? null, grindTimeSec: src.grindTimeSec ?? null, steps: src.steps, notes: src.notes, favorite: 0,
       // Their bag or water, when it isn't shared with you: the copy keeps the names, not the links.
       inventoryId: src.inventoryId != null && visibleRow(db, uidOf(req), "stash", src.inventoryId) ? src.inventoryId : null,
-      waterId: src.waterId != null && visibleRow(db, uidOf(req), "water", src.waterId) ? src.waterId : null, waterName: src.waterName ?? null, filters: filterValues(db, uidOf(req), readFilters(src.filters), src.method), roastLevel: src.roastLevel ?? null,
+      waterId: src.waterId != null && visibleRow(db, uidOf(req), "water", src.waterId) ? src.waterId : null, waterName: src.waterName ?? null, filters: filterValues(db, uidOf(req), readFilters(src.filters), src.method), basket: src.basket ?? null, roastLevel: src.roastLevel ?? null,
       targetSec: src.targetSec ?? null, drink: src.drink ?? null, milkG: src.milkG ?? null, milkType: src.milkType ?? null, userId: uidOf(req),
     };
     if (fromOther) vals.name = src.name; // "(Copy)" only when it's a second one of your own
@@ -998,7 +1024,7 @@ export function brewRouter(db: DB) {
       steps: d.steps ? JSON.stringify(d.steps) : null, photos: JSON.stringify([...new Set(d.photos ?? [])]), inventoryId, rating: drank ? d.rating ?? null : null, brewerDrank: drank ? 1 : 0, drankMl: drank ? d.drankMl ?? null : null,
       notes: d.notes ?? null, totalTimeSec: d.totalTimeSec == null ? null : Math.round(d.totalTimeSec), brewedAt: d.brewedAt || nowIso(),
       waterId, waterName: waterId == null ? d.waterName ?? null : waterNameFor(db, waterId, d.waterName, userId), userId,
-      filters: filterValues(db, userId, d.filters, d.method ?? null, keptFilters), ...targetValues(d), ...drinkValues({ ...d, recipeId }),
+      filters: filterValues(db, userId, d.filters, d.method ?? null, keptFilters), basket: basketValue(d.basket, brewerId), ...targetValues(d), ...drinkValues({ ...d, recipeId }),
       // A bag's notes as brewed, an empty list included (so notes added to the bag later aren't offered on this brew); null = an
       // older brew from before the snapshot, left as it is unless there are notes to keep.
       roasterNotes: notes.length || (inventoryId != null && !legacyNotes) ? JSON.stringify(notes) : null, roasterNoteScores: JSON.stringify(drank ? checkedNoteScores(notes, d.roasterNoteScores) : []),
@@ -1199,7 +1225,8 @@ export function brewRouter(db: DB) {
     const id = ex.id as number;
     const drinkers = body.drinkers === undefined ? null : drinkerIds(body.drinkers, uid);
     if (typeof drinkers === "string") return { error: drinkers, status: 400 };
-    const p = BrewSchema.safeParse({ ...brewRow(ex), ...body, ...groundAfter(ex, body), ...(body.grindSecondary === undefined && body.grinderId !== undefined && body.grinderId !== ex.grinderId ? { grindSecondary: null } : {}) });
+    const p = BrewSchema.safeParse({ ...brewRow(ex), ...body, ...groundAfter(ex, body), ...(body.grindSecondary === undefined && body.grinderId !== undefined && body.grinderId !== ex.grinderId ? { grindSecondary: null } : {}),
+      ...(body.basket === undefined && body.brewerId !== undefined && body.brewerId !== ex.brewerId ? { basket: null } : {}) });
     if (!p.success) return { error: firstError(p.error), status: 400 };
     if (!mayAttachBrewPhotos(uid, p.data.photos, brewPhotos(ex.photos))) return { error: "Attach photos uploaded from your account.", status: 403 };
     const stillDrinking = drinkers ?? (db.prepare("SELECT userId FROM brew_drinkers WHERE brewId=?").all(id) as { userId: number }[]).map((x) => x.userId);
@@ -1223,7 +1250,7 @@ export function brewRouter(db: DB) {
         db.prepare(
             `UPDATE brews SET recipeId=@recipeId, recipeName=@recipeName, brewerId=@brewerId, brewerName=@brewerName, method=@method, coffee=@coffee,
            doseG=@doseG, waterG=@waterG, tempC=@tempC, grinderId=@grinderId, grinderName=@grinderName, grindSetting=@grindSetting, grindSecondary=@grindSecondary, preGround=@preGround, grindSize=@grindSize, grindTimeSec=@grindTimeSec, steps=@steps, photos=@photos,
-           inventoryId=@inventoryId, rating=@rating, notes=@notes, totalTimeSec=@totalTimeSec, brewedAt=@brewedAt, waterId=@waterId, waterName=@waterName, filters=@filters, caffeineCoffee=@caffeineSnapshot,
+           inventoryId=@inventoryId, rating=@rating, notes=@notes, totalTimeSec=@totalTimeSec, brewedAt=@brewedAt, waterId=@waterId, waterName=@waterName, filters=@filters, basket=@basket, caffeineCoffee=@caffeineSnapshot,
            tasteTags=@tasteTags, processTags=@processTags, sliders=@sliders, roasterNotes=@roasterNotes, roasterNoteScores=@roasterNoteScores, timeline=@timeline, aidenProgram=@aidenProgram, brewerDrank=@brewerDrank, drankMl=@drankMl, targetSec=@targetSec, drink=@drink, milkG=@milkG, milkType=@milkType WHERE id=@id`,
         ).run({ ...v, id, caffeineSnapshot });
         if (bagChanged) db.prepare("UPDATE brew_drinkers SET roasterNoteScores='[]' WHERE brewId=?").run(id);
@@ -1302,8 +1329,8 @@ export function brewRouter(db: DB) {
       const v = brewValues(p.data, uidOf(req));
       const info = db
         .prepare(
-          `INSERT INTO brews (recipeId, recipeName, brewerId, brewerName, method, coffee, doseG, waterG, tempC, grinderId, grinderName, grindSetting, grindSecondary, preGround, grindSize, grindTimeSec, steps, photos, inventoryId, rating, notes, totalTimeSec, brewedAt, waterId, waterName, filters, userId, tasteTags, processTags, sliders, roasterNotes, roasterNoteScores, timeline, aidenProgram, brewerDrank, drankMl, targetSec, drink, milkG, milkType)
-           VALUES (@recipeId, @recipeName, @brewerId, @brewerName, @method, @coffee, @doseG, @waterG, @tempC, @grinderId, @grinderName, @grindSetting, @grindSecondary, @preGround, @grindSize, @grindTimeSec, @steps, @photos, @inventoryId, @rating, @notes, @totalTimeSec, @brewedAt, @waterId, @waterName, @filters, @userId, @tasteTags, @processTags, @sliders, @roasterNotes, @roasterNoteScores, @timeline, @aidenProgram, @brewerDrank, @drankMl, @targetSec, @drink, @milkG, @milkType)`,
+          `INSERT INTO brews (recipeId, recipeName, brewerId, brewerName, method, coffee, doseG, waterG, tempC, grinderId, grinderName, grindSetting, grindSecondary, preGround, grindSize, grindTimeSec, steps, photos, inventoryId, rating, notes, totalTimeSec, brewedAt, waterId, waterName, filters, basket, userId, tasteTags, processTags, sliders, roasterNotes, roasterNoteScores, timeline, aidenProgram, brewerDrank, drankMl, targetSec, drink, milkG, milkType)
+           VALUES (@recipeId, @recipeName, @brewerId, @brewerName, @method, @coffee, @doseG, @waterG, @tempC, @grinderId, @grinderName, @grindSetting, @grindSecondary, @preGround, @grindSize, @grindTimeSec, @steps, @photos, @inventoryId, @rating, @notes, @totalTimeSec, @brewedAt, @waterId, @waterName, @filters, @basket, @userId, @tasteTags, @processTags, @sliders, @roasterNotes, @roasterNoteScores, @timeline, @aidenProgram, @brewerDrank, @drankMl, @targetSec, @drink, @milkG, @milkType)`,
         )
         .run(v);
       setDrinkers(Number(info.lastInsertRowid), drinkers);
@@ -1428,7 +1455,7 @@ export function brewRouter(db: DB) {
     if (brewers.length !== new Set(input.data.brewers).size || !ground && grinders.length !== new Set(input.data.grinders).size) return bad(res, "Selected gear is unavailable.");
     // Only what describes the gear: no owner, timestamps or library bookkeeping.
     const gearForPrompt = (g: any) => isBlade(g) ? { id: g.id, name: g.name, brand: g.brand, category: g.category, details: g.details } : describe(g);
-    const describe = ({ id, name, brand, category, details, units, burrs, variants, defaultMethod, grindRanges }: any) => ({ id, name, brand, category, details, units, burrs, variants, defaultMethod, grindRanges });
+    const describe = ({ id, name, brand, category, details, units, burrs, variants, defaultMethod, grindRanges, baskets }: any) => ({ id, name, brand, category, details, units, burrs, variants, defaultMethod, grindRanges, ...(baskets?.length ? { baskets: baskets.map(({ name, grams }: any) => ({ name, madeForG: grams })) } : {}) });
     const bag = inventoryRow(db, row, uid);
     const { others, photo, ownerId, id: _id, createdAt, updatedAt, source, ...coffee } = bag;
     coffee.url = await publicResearchUrl(coffee.url) ?? null;
@@ -1453,6 +1480,7 @@ export function brewRouter(db: DB) {
       ...(grinders.some((g: any) => isBlade(g)) ? [`${grinders.filter((g: any) => isBlade(g)).map((g: any) => g.name).join(", ")}: a blade grinder with no dial. If you choose it, set grindSetting and grindSecondary to null and grindSize to how coarse it should look (${GRIND_SIZES.join(", ")}); don't give a grinding time, since that depends on the grinder. It grinds unevenly with a lot of fines, so avoid espresso and prefer methods that forgive it.`] : []),
       ...(brewers.some((g: any) => g.profiles === AIDEN_PROFILES) ? [`${brewers.filter((g: any) => g.profiles === AIDEN_PROFILES).map((g: any) => g.name).join(", ")}: a programmable brewer that pours by itself, a bloom and then evenly spaced pulses. If you choose it, write the steps that way. ${aidenBrewText()} ${aidenWaterText(getSettings(db, uid).aidenWater)}`] : []),
       ...(selfBrewing.length ? [`${selfBrewing.map((g: any) => g.name).join(", ")}: brews by itself once started. If you choose it, nobody pours: give one step at 0 with the whole water amount (fill it and start), then only what the person does while or after it brews, if anything. No bloom, pulses, swirls or pours. Give a temperature only if the machine is known to let you set one, else null.`] : []),
+      ...(brewers.some((g: any) => g.baskets?.length) ? [`A brewer's baskets say how much coffee each is made for (madeForG). When the brewer you choose lists some, set basket to the one you'd use and keep the dose within ${loadBrewVocab().vocab.basketRoomG ?? 0} g over its size.`] : []),
       ...(filters.length ? ["filters lists the drinker's coffee filters and the brewers each fits (onlyFor: only with those methods). When one or more fit the brewer you choose, set filterId to the one you'd use, going by the drinker's notes and how past brews with it went; never one that doesn't fit, and null when none does. Don't state how fast a filter runs unless the history shows it."] : []),
       JSON.stringify({ coffee, freshness, ...(filters.length ? { filters: filters.map(({ f, fits }) => ({ id: f.id, name: f.name, brand: f.brand, material: f.material, color: f.color, notes: f.notes,
         fitsBrewers: fits.map((g: any) => { const only = g.filterFits.filter((x: any) => f.fits.includes(x.fit)); return { id: g.id, ...(only.every((x: any) => x.methods?.length) ? { onlyFor: only.flatMap((x: any) => x.methods) } : {}) }; }) })) } : {}), brewers: brewers.map(gearForPrompt), grinders: grinders.map(gearForPrompt), history, userNotes: input.data.notes }),
@@ -1490,7 +1518,8 @@ export function brewRouter(db: DB) {
       const milk = drinkValues({ ...out, milkG: out.milkG != null && out.milkG > 0 && out.milkG <= 2000 ? out.milkG : null });
       // The Aiden's other basket takes another shape: no filter then, rather than the wrong one.
       const fitted = paper && filterFitsBrewer(paper.fits, brewer, out.method) === true ? { filters: [{ id: paper.id, name: paper.name, n: 1, place: null }] } : {};
-      const result = RecipeSchema.safeParse({ ...out, ...milk, ...fitted, steps, brewerName: brewer.name, grinderId: grinder?.id ?? null, grinderName: grinder?.name ?? null, inventoryId: Number(row.id), coffee: bag.name, roastLevel: bag.roastLevel });
+      const inBasket = basketOn(brewer.baskets, readBasketWords(out.basket));
+      const result = RecipeSchema.safeParse({ ...out, ...milk, ...fitted, basket: inBasket ? usedBasket(inBasket) : null, steps, brewerName: brewer.name, grinderId: grinder?.id ?? null, grinderName: grinder?.name ?? null, inventoryId: Number(row.id), coffee: bag.name, roastLevel: bag.roastLevel });
       if (!result.success) return bad(res, "The AI returned an invalid recipe. Try again.", 502);
       res.json(result.data);
     } catch { if (!controller.signal.aborted) return bad(res, "The AI could not recommend a brew. Check your provider and try again.", 502); } finally { res.off("close", disconnected); }
@@ -1515,7 +1544,7 @@ export function brewRouter(db: DB) {
         doseG: z.number().nullable().optional(), waterG: z.number().nullable().optional(), tempC: z.number().nullable().optional(), grindSetting: z.number().nullable().optional(), grindSize: z.enum(GRIND_SIZES).nullable().optional(), grindTimeSec: z.number().nullable().optional(), preGround: z.boolean().optional(),
         aidenBasket: z.enum(["ss", "batch"]).nullable().optional().catch(null), aidenRatio: z.number().min(1).max(30).nullable().optional().catch(null), aidenPulses: z.number().int().min(1).max(10).nullable().optional().catch(null),
         drink: z.string().max(60).nullable().optional(), milkG: z.number().min(0).max(2000).nullable().optional(), milkType: z.string().max(60).nullable().optional(),
-        filters: z.preprocess((v) => readFilters(v), z.any()).optional() }).nullable().optional(),
+        basket: z.preprocess((v) => readBasket(v), z.any()).optional(), filters: z.preprocess((v) => readFilters(v), z.any()).optional() }).nullable().optional(),
     }).nullable().optional(),
   });
   /** Assistant requests in flight per person: each runs a lookup loop against a provider key the household may share. */
@@ -1566,6 +1595,7 @@ export function brewRouter(db: DB) {
           : "You can't look prices up without web search: say so, and never give a price from memory."}`,
         "Coffee can be bought ground: a bag marked preGround (with its grindSize) has no grinder or grind setting, so leave both null for its brews, never suggest a different grind for it, and mention it when its size doesn't suit the method. A recipe can be for ground coffee too (preGround with grindSize, no grinder); left null, it goes by its coffee. For a new bag or recipe set preGround only when the person or the page says so.",
         "A grinder marked bladeGrinder has no dial, ranges or burrs: its brews and recipes have grindSize (how coarse it looks) and grindTimeSec (seconds it ran) in place of grindSetting, both optional. Never work a time out from another grinder's setting or from a dose, and never convert to or from one; use the times in its own brews, and advise grinding a little longer (finer) or shorter (coarser), in pulses with a shake between.",
+        "An espresso machine can list its baskets and how much coffee each is made for; a brew or recipe says which it used in basket, and without that it isn't recorded. In a brew or recipe draft set basket only to a name from that brewer's baskets. For a machine's baskets, use a gear draft's baskets; never guess a size. (A Fellow Aiden's single-serve and batch baskets belong to its profile instead.)",
         "Coffee filters (papers, cloths, metal filters, puck screens) are in the snapshot, and coffee_filters has more on them. A brew or recipe says which it used in filter; without that it isn't recorded, which is not the same as \"No filter\". In a brew or recipe draft, set filters by id when the person names one of theirs or the recipe it follows has one, leave it null when not said, and set noFilter true only when they say it was made without one. For a new filter, look for it with coffee_filters (library: true) and give its libraryId and size when it's there; otherwise fill only what's known. How many are left is worked out from the brews and only the person sets it: point them to the filter's editor in Gear, Filters (Count what's left, or add a pack). Say one filter runs faster or tastes better than another only from the person's own cups (compared in coffee_filters, or brew_troubleshoot), never from general knowledge as a fact, and don't change a grind for a filter by itself.",
         "Use the person's settings: when they give no ratio, use the snapshot's defaultRatio. For a brew or recipe based on an existing recipe at another dose, with another bag or another grinder, call brew_setup and use its numbers, the same ones Brew setup shows. For what to change to improve a brew (sour, bitter, weak, too fast…), call brew_troubleshoot, base the advice on its rules of thumb and say which brew and words it used. For a water draft, call water_recipes with library: true and use its base and additive ids and units; never invent mineral strengths.",
         "For questions about how much caffeine the person has had or their daily limit, use caffeine_intake. For the estimate on a single recorded brew, use get_brew. These values estimate caffeine from logged coffee, including the person's share of a shared brew, or the part of it they said they drank (drankMl). Treat the limit as their tracking preference.",
@@ -1726,6 +1756,14 @@ export function brewRouter(db: DB) {
       }));
       d.filters = kept.length ? kept : null;
     };
+    /** The basket of a brew or recipe draft: one its brewer has, by name. */
+    const inBasket = (d: AssistantOutT["brews"][number] | AssistantOutT["recipes"][number], was: any) => {
+      if (!d.basket) return;
+      const its = !was && "recipeId" in d && d.recipeId != null ? visibleRecipe(db, uid, d.recipeId) : null;
+      const brewer = gearRows.find((g) => g.id === (d.brewerId ?? was?.brewerId ?? its?.brewerId)), own = basketOn(brewer?.baskets, readBasketWords(d.basket));
+      if (!own) warn(brewer ? `${brewer.name} has no basket called ${d.basket}, so it was left out. Add it in Gear.` : "A basket needs its brewer, so it was left out.");
+      (d as any).basket = own ? usedBasket(own) : null;
+    };
     out.brews = each(out.brews, (d) => {
       const was = d.editId == null ? null : brewLog(db, uid, " AND b.id=?", [d.editId])[0];
       if (d.editId != null && !was?.mine) { warn("A change to a brew that isn't in your own log was left out."); return false; }
@@ -1739,7 +1777,7 @@ export function brewRouter(db: DB) {
       if (d.preGround == null && !was && !itsBag && !d.grinderId && d.recipeId != null) { const its = visibleRecipe(db, uid, d.recipeId); if (its?.preGround) { d.preGround = true; d.grindSize ??= its.grindSize; } }
       if (d.preGround) { d.grinderId = null; d.grindSetting = null; d.grindTimeSec = null; d.grindSize ??= itsBag?.grindSize ?? null; } else if (!isBlade(gearRows.find((g) => g.id === (d.grinderId ?? was?.grinderId)))) d.grindSize = null;
       if (d.recipeId != null && !visibleRecipe(db, uid, d.recipeId)) { d.recipeId = null; warn("The recipe it named isn't one you can see, so pick one in the editor."); }
-      usedFilters(d, was);
+      usedFilters(d, was); inBasket(d, was);
       if (!pastDay(d.brewedOn)) { d.brewedOn = null; warn(was ? "The brew date wasn't a valid past day, so it was left as it was." : "The brew date wasn't a valid past day, so it's set to today."); }
       // Scales: only ones Brewlab asks (not retired), once each; anything else is dropped with a warning.
       const scaleDefs = loadBrewVocab().vocab.sliders.filter((s) => !s.retired);
@@ -1753,7 +1791,7 @@ export function brewRouter(db: DB) {
       const was = d.editId == null ? null : visibleRecipe(db, uid, d.editId);
       if (d.editId != null && (!was || was.owner)) { warn(was ? `${was.name} is someone else's recipe, so the change to it was left out.` : "A change to a recipe you can't see was left out."); return false; }
       links(d, was);
-      usedFilters(d, was);
+      usedFilters(d, was); inBasket(d, was);
       // For coffee bought ground: no grinder or setting. A grinder named for one that was: whole beans again.
       if (d.preGround == null && was?.preGround && d.grinderId) d.preGround = false;
       if (d.preGround) { d.grinderId = null; d.grindSetting = null; d.grindTimeSec = null; }
@@ -1796,6 +1834,7 @@ export function brewRouter(db: DB) {
         if (Object.entries(d).every(([k, v]) => k === "editId" || k === "warnings" || v == null || v === "" || (Array.isArray(v) && !v.length))) return false;
       }
       if ((d.type ?? was?.type) !== "other") d.kind = null;
+      if ((d.type ?? was?.type) !== "brewer" || was?.profiles) d.baskets = null;
       acquiredOf(d);
       if (!pastDay(d.retiredDate)) { d.retiredDate = null; warn("The date it stopped being used wasn't a valid past day, so it was left empty."); }
       const link = httpUrl(d.url), page = normUrl(link);

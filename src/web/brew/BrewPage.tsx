@@ -1,3 +1,4 @@
+import { basketWords as basketName } from "../../shared/basket";
 import { AIDEN_PROFILES, BASKETS, basketOf, basketWords } from "../../shared/aiden";
 import { useDrankUnit } from "./Drank";
 import { bladeWords } from "../../shared/blade";
@@ -190,6 +191,7 @@ function BrewGear({ b }: { b: Brew }) {
     ["Brewer", b.brewerName, basket ?? (b.method && b.method !== usual ? METHOD_LABELS[b.method] : null)],
     ["Recipe", b.recipeName, null],
     ["Aiden profile", b.aidenProgram && basket ? `1:${b.aidenProgram.ratio} · ${basketWords(b.aidenProgram, at)}` : null, null],
+    ["Basket", basketName(b.basket), null],
     ["Filter", stacked ? null : filtersWords(b.filters), null],
     ["Drink", drinkWords(b) || null, null],
     // Shared: beside each name under Who drank it.

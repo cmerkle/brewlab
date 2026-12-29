@@ -60,7 +60,10 @@ export async function addHistory(api) {
   ];
   // An espresso machine and a flat white recipe: milk drinks in the log (drink, milk), some with a cup photo.
   const machine = await api("POST", "/api/gear/from-catalog", { catalogId: "breville-bambino" });
-  const shot = await api("POST", "/api/recipes", { name: "Morning flat white", brewerId: machine.id, method: "espresso", doseG: 18, waterG: 36, tempC: 93,
+  // Its baskets (made up, like the rest): the double it came with and a precision one, every other shot each.
+  const { baskets } = await api("PUT", `/api/gear/${machine.id}`, { ...machine, baskets: [{ name: "Single", grams: 9 }, { name: "Double", grams: 18 }, { name: "Precision", grams: 18 }] });
+  let shots = 0;
+  const shot = await api("POST", "/api/recipes", { name: "Morning flat white", brewerId: machine.id, basket: baskets[1], method: "espresso", doseG: 18, waterG: 36, tempC: 93,
     grinderId: "k-ultra", grindSetting: 38, targetSec: 30, drink: "Flat white", milkG: 110, milkType: "Whole", steps: [{ label: "Pull the shot", atSec: 0, targetWaterG: 36, detail: null }] });
   RECIPES.push({ recipeId: shot.id, recipeName: shot.name, brewerId: machine.id, brewerName: machine.name, method: "espresso", doseG: 18, waterG: 36, w: 3 });
   const DRINKS = [["Flat white", 110], ["Flat white", 110], ["Latte", 200], ["Cappuccino", 120], ["Cortado", 60], ["Espresso", null]];
@@ -104,7 +107,7 @@ export async function addHistory(api) {
       const brew = await api("POST", "/api/brews", {
         ...r, w: undefined, grinderId, grinderName, grindSetting: grindOn(grinderId, base + (rnd() - 0.5) * base * 0.1),
         inventoryId: bag?.id ?? null, coffee: bag?.name ?? null, tempC: r.method === "immersion" ? 94 : espresso ? 93 : 96, ...paper(espresso ? 26 + Math.floor(rnd() * 9) : (cone == null ? 150 : 165) + Math.floor(rnd() * 60)),
-        ...(espresso ? { targetSec: 30, drink, milkG, milkType: milkG ? (rnd() < 0.7 ? "Whole" : "Oat") : null } : {}),
+        ...(espresso ? { basket: baskets[1 + (shots++ % 2)], targetSec: 30, drink, milkG, milkType: milkG ? (rnd() < 0.7 ? "Whole" : "Oat") : null } : {}),
         rating, waterId, waterName, brewedAt: at.toISOString(),
         // The scales on most rated brews, loosely following the rating: a better cup lands nearer balanced and just right
         // (sour or bitter, weak or strong, either side), cleaner and sweeter.

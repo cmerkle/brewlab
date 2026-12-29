@@ -1119,6 +1119,7 @@ try {
   await reload(); // the bag was created through the API — load it
   await p.locator(`[data-testid="bag-${orig.id}"] .menu .icon-btn`).click();
   await p.getByRole("menuitem", { name: "Duplicate" }).click();
+  await p.getByRole("heading", { name: "Add another bag" }).waitFor();
   check(await p.getByRole("heading", { name: "Add another bag" }).isVisible(), "Duplicate opens “Add another bag”");
   const val = (id) => p.inputValue(id);
   check((await val("#bf-name")) === "Twin Peaks" && (await val("#bf-roaster")) === "Sample Roasters" && (await val("#bf-origin")) === "Kenya", "coffee details copied");
@@ -1127,6 +1128,7 @@ try {
   check(!(await p.locator('[data-testid="bf-photo-picker"]').count()), "no import section on a copy");
   await p.fill("#bf-roastDate", "2026-11-03");
   await p.getByRole("button", { name: "Save bag" }).click();
+  await p.getByRole("heading", { name: "Add another bag" }).waitFor({ state: "detached" });
   const twins = (await (await fetch(`${BASE}/api/inventory`)).json()).filter((b) => b.name === "Twin Peaks");
   const copy = twins.find((b) => b.id !== orig.id);
   check(twins.length === 2, "two bags of the same coffee in the Stash");

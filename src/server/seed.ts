@@ -1,4 +1,5 @@
 // Idempotent seed import: upsert by id. Safe to re-run.
+import { tidyBaskets } from "../shared/basket.js";
 import { currencyCode, DEFAULT_CURRENCY } from "../shared/money.js";
 import { isGrindSize } from "../shared/grindsize.js";
 import { asksDrink, normalizeDrink, normalizeMilk } from "../shared/drinks.js";
@@ -99,7 +100,7 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
     for (const id of setup.gear ?? []) {
       const c = catalogGear(id);
       if (!c) throw new Error(`setup.json lists gear "${id}", which isn't in the gear library`);
-      const existing = db.prepare("SELECT createdAt, grindRanges, rangeInfo, filterFits FROM gear_items WHERE id=?").get(id) as { createdAt: string; grindRanges: string | null; rangeInfo: string | null; filterFits: string | null } | undefined;
+      const existing = db.prepare("SELECT createdAt, grindRanges, rangeInfo, filterFits, baskets FROM gear_items WHERE id=?").get(id) as { createdAt: string; grindRanges: string | null; rangeInfo: string | null; filterFits: string | null; baskets: string | null } | undefined;
       const row = gearFromCatalog(c);
       // Keep ranges the user has edited; otherwise take the library's. The install's own ranges
       // carry no library source.
@@ -108,7 +109,7 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
         ...row, units: setup.units?.[id] ?? row.units,
         grindRanges: existing?.grindRanges ?? (own ? JSON.stringify(own) : row.grindRanges),
         rangeInfo: existing ? existing.rangeInfo : own ? null : row.rangeInfo,
-        filterFits: existing?.filterFits ?? row.filterFits, // [] = cleared by the person
+        filterFits: existing?.filterFits ?? row.filterFits, baskets: existing?.baskets ?? row.baskets, // [] = cleared by the person
         builtin: 0, createdAt: existing?.createdAt ?? t, updatedAt: t,
       });
       report.gear++;
@@ -606,7 +607,7 @@ export function fillGearProfiles(db: DB, restored = false, only?: Set<string>): 
 }
 
 /**
- * Library brewers get the filter shapes the library says they take while they have none (NULL), so shapes added to the
+ * Library brewers get the filter shapes and baskets the library says they have while they have none (NULL), so ones added to the
  * library later reach installed brewers too. Clearing them in the gear editor saves [], which stays.
  */
 export function fillGearFilterFits(db: DB): string[] {
@@ -617,6 +618,10 @@ export function fillGearFilterFits(db: DB): string[] {
       if (!v?.length) continue;
       db.prepare("UPDATE gear_items SET filterFits=? WHERE id=?").run(JSON.stringify(v), g.id);
       out.push(g.id);
+    }
+    for (const g of db.prepare("SELECT id, catalogId FROM gear_items WHERE type='brewer' AND catalogId IS NOT NULL AND baskets IS NULL").all() as { id: string; catalogId: string }[]) {
+      const v = catalogGear(g.catalogId)?.baskets;
+      if (v?.length) db.prepare("UPDATE gear_items SET baskets=? WHERE id=?").run(JSON.stringify(tidyBaskets(v)), g.id);
     }
   })();
   return out;

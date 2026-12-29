@@ -1,3 +1,5 @@
+import { basketOn, basketWords, usedBasket, type BasketUsed } from "../../shared/basket";
+import { BasketNote, BasketSelect } from "./BasketSelect";
 import { copyName } from "../../shared/copy";
 import { groundWith, preGroundWords, recipeGround, sizeLabel, type GrindSize } from "../../shared/grindsize";
 import { bladeWords, byBlade, isBlade } from "../../shared/blade";
@@ -291,6 +293,7 @@ export function RecipeCard({ r, brews = [], onBrew, onEdit, onDuplicate, onEditG
           ]} />
           {(r.brewerName || method || r.roastLevel || r.coffee || bag || r.waterName || r.filters) && <dl className="rows">
             {r.brewerName && <div><dt>Brewer</dt><dd>{r.brewerName}{!r.brewerId ? " (removed from gear)" : ""}</dd></div>}
+            {r.basket && <div data-testid="recipe-basket"><dt>Basket</dt><dd>{basketWords(r.basket)}</dd></div>}
             {method && <div><dt>Grind category</dt><dd>{METHOD_LABELS[method]}</dd></div>}
             {r.roastLevel && <div><dt>Roast</dt><dd>{r.roastLevel}</dd></div>}
             {(r.coffee || bag) && <div><dt>Coffee</dt><dd>{bag ? `${bag.name} (from Stash)` : r.coffee}</dd></div>}
@@ -371,6 +374,7 @@ export function RecipeEditor({ recipe, copyOf, onClose, draft, onBrew, initial, 
     waterId: source?.waterId ?? null as number | null,
     waterName: source?.waterName ?? null as string | null,
     filters: source?.filters ?? null as FiltersUsed,
+    basket: (source?.basket ?? null) as BasketUsed,
     roastLevel: source?.roastLevel ?? null as string | null,
     targetSec: source?.targetSec ?? null as number | null,
     ...drinkValue(source),
@@ -469,12 +473,16 @@ export function RecipeEditor({ recipe, copyOf, onClose, draft, onBrew, initial, 
   useKeepForReload(keep ? "recipe-form" : null, recipe?.id ?? null, { f, base: base.current, aiden: prog, initial: initialForm.current, copyId: copyOf?.id });
   // The other basket has its own grind range (and the grind category says which basket it is): the setting moves to the same place there (and back again).
   /** Another brewer: a filter that's known not to go in it gives way to the only one of yours that does, else to none. */
+  const basketWas = useRef<BasketUsed>(null);
   const pickBrewer = (id: string | null) => {
     const to = gear.find((g) => g.id === id) ?? null, method = methodOf({ method: null, brewerId: id }, gear) as Method;
     const wrong = to != null && f.filters?.some((x) => { const own = filters.find((m) => m.id === x.id); return own != null && filterFitsBrewer(own.fits, to) === false; });
     const fit = wrong ? filters.filter((m) => filterFitsBrewer(m.fits, to, f.method ?? method) === true) : [];
     if (wrong) filterBasket.current = null;
-    setF((x) => ({ ...x, brewerId: id, ...(wrong ? { filters: fit.length === 1 ? [{ id: fit[0].id, name: fit[0].name, n: 1, place: null }] : null } : {}) }));
+    // Its own baskets: one by the same name (or your answer when switching back), else none.
+    const at = basketOn(to?.baskets, f.basket ?? basketWas.current), basket = at ? usedBasket(at) : null;
+    if (f.basket) basketWas.current = f.basket;
+    setF((x) => ({ ...x, brewerId: id, basket, ...(wrong ? { filters: fit.length === 1 ? [{ id: fit[0].id, name: fit[0].name, n: 1, place: null }] : null } : {}) }));
   };
   const filterBasket = useRef<{ method: string; filters: FiltersUsed } | null>(null);
   const grindBasket = useRef<{ method: string; setting: number | null } | null>(null);
@@ -585,12 +593,13 @@ export function RecipeEditor({ recipe, copyOf, onClose, draft, onBrew, initial, 
               {offered(brewers, f.brewerId, source?.brewerId).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
           </Field>
+          {!isAiden && <BasketSelect id="re-basket" value={f.basket} onChange={(v) => set("basket", v)} brewerId={f.brewerId} />}
           {isAiden ? <Field label="Brew" htmlFor="re-aiden-kind" hint={cold ? "Uses the Aiden's own Cold Brew profile (in Guided Brew), so there's nothing to send." : undefined}>
             <Seg big label="Brew" id="re-aiden-kind" value={cold} onChange={(v) => set("method", v ? "coldbrew" : null)} options={[[false, "Hot"], [true, "Cold brew"]]} />
           </Field> : null}
           {fitted && !cold && <AidenBasketPick recipe={fitted} onChange={setAidenAmounts} idPrefix="re" />}
         </div>
-        <FilterSelect id="re-filter" value={f.filters} onChange={(v) => { filterBasket.current = null; set("filters", v); }} brewerId={f.brewerId} method={effMethod} whenNone />
+        <FilterSelect id="re-filter" value={f.filters} onChange={(v) => { filterBasket.current = null; set("filters", v); }} brewerId={f.brewerId} basket={f.basket} method={effMethod} whenNone />
         {sendNow && <AidenSendSheet auto recipe={allRecipes.find((x) => x.id === sendNow.id) ?? sendNow} onClose={() => { setSendNow(null); if (!draft && !(initial && onBrew)) onClose(); }} />}
         <div className="group">
         <CoffeeField idPrefix="re" inventoryId={f.inventoryId} coffee={f.coffee} bags={bags} onChange={(v, bag) => {
@@ -643,6 +652,7 @@ export function RecipeEditor({ recipe, copyOf, onClose, draft, onBrew, initial, 
         <div className="group">
           {fitted ? <AidenAmountFields recipe={fitted} cold={cold} onChange={setAidenAmounts} idPrefix="re" />
             : <RatioFields held={held} idPrefix="re" method={effMethod} waterLabel={effMethod === "espresso" ? "Yield" : "Water"} note={<>The steps' water targets follow the {effMethod === "espresso" ? "yield" : "water"}.</>} />}
+        {!isAiden && <BasketNote basket={f.basket} doseG={held.dose} />}
         {draft && !isAiden && f.doseG !== draft.doseG && f.steps.some((s) => (s.atSec ?? 0) > 0) && <>
           <Field label="Timing per 2× dose" htmlFor="re-timing" info="Adjust step times for the change from the recommended dose. Empty or 0 keeps the original times."><UnitInput unit="%" id="re-timing" value={timePct} onChange={setTimePct} min={0} max={100} decimals={1} /></Field>
           {timingFactor !== 1 && <div className="hint" role="status">Step times will be {Math.round(Math.abs(timingFactor - 1) * 100)}% {timingFactor > 1 ? "longer" : "shorter"} when saved or brewed. {hasTimeText(f.steps) && "Times written in instructions do not change; review them before brewing."}</div>}

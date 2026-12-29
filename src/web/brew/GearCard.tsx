@@ -1,3 +1,4 @@
+import { basketWords } from "../../shared/basket";
 import { METHOD_LABELS } from "../../shared/grind";
 import { isBlade } from "../../shared/blade";
 import type { Gear } from "../api";
@@ -64,6 +65,7 @@ export function GearCard({ gear: g, photos, onEdit, onDuplicate }: { gear: Gear;
     ] : []),
     ...(!grinder && g.defaultMethod ? [["Brews as", METHOD_LABELS[g.defaultMethod]] as [string, string]] : []),
     ...(g.variants?.length ? [[grinder ? "Version" : "Variants", g.variants.join(", ")] as [string, string]] : []),
+    ...(g.baskets?.length ? [["Baskets", g.baskets.map((b) => basketWords(b)).join(", ")] as [string, string]] : []),
     ...(usedWords ? [["Used by", usedWords] as [string, string]] : []),
     ...owned(g),
   ];

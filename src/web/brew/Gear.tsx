@@ -1,3 +1,6 @@
+import { mergeBaskets } from "../../shared/basket";
+import { BasketFields, type BasketForm } from "./BasketSelect";
+import { useBrewVocab } from "./Advice";
 import { copyName } from "../../shared/copy";
 import { BLADE_GRINDER, isBlade } from "../../shared/blade";
 import { AiDraftNote, AI_EDIT_NOTE, useReportEdits, type DraftProps } from "./AiDraft";
@@ -146,7 +149,7 @@ export function Gear({ arg }: { arg: string }) {
 
 type RangeForm = Partial<Record<Method, { low: number | null; high: number | null }>>;
 
-export type AssistantGearDraft = { photo?: string | null; photoPages?: string[]; photoId?: string | null; kind?: string | null; url?: string | null; acquiredDate?: string | null; price?: number | null; retiredDate?: string | null; name: string | null; type: GearT["type"] | null; brand: string | null; details: string | null; units: string | null; burrs: string | null; variants?: string[] | null; defaultMethod: Method | null; automatic?: boolean | null; /** A blade grinder (no dial). */ blade?: boolean | null };
+export type AssistantGearDraft = { baskets?: { name: string; grams: number | null }[] | null; photo?: string | null; photoPages?: string[]; photoId?: string | null; kind?: string | null; url?: string | null; acquiredDate?: string | null; price?: number | null; retiredDate?: string | null; name: string | null; type: GearT["type"] | null; brand: string | null; details: string | null; units: string | null; burrs: string | null; variants?: string[] | null; defaultMethod: Method | null; automatic?: boolean | null; /** A blade grinder (no dial). */ blade?: boolean | null };
 /**
  * `template`: a library entry (with `draft`: only its date, price and no longer used) (GET /api/catalog/gear/:id) to start from: its specs, cited ranges and their source are
  * filled in, and Save installs it from the library (linked, so library updates still apply), then saves any changes.
@@ -155,6 +158,7 @@ export function GearEditor({ item, copyOf, startType = "grinder", template, onCl
   const rangeHelp = useInfo("grind ranges", item?.library?.hasRanges && !item.library.rangesDiffer && !item.library.unitsDiffer
     ? <p data-testid="library-same">Same as the gear library's entry.</p> : null);
   const { reload, toast, recipes, act, care, gear } = useData();
+  const brewVocab = useBrewVocab();
   const [unitFactor, setUnitFactor] = useState<number | null>(null);
   // Editing pre-fills the saved ranges (copied from the library when the gear was added).
   const src = item ?? template ?? copyOf ?? null;
@@ -178,6 +182,7 @@ export function GearEditor({ item, copyOf, startType = "grinder", template, onCl
     category: (src?.category ?? (draft?.type === "grinder" && draft.blade ? BLADE_GRINDER : "")) as string,
     coffeejsonId: src?.coffeejsonId ?? "",
     filterFits: (src?.filterFits ?? []) as FilterFit[],
+    baskets: (src?.baskets ?? mergeBaskets(null, draft?.baskets ?? [])) as BasketForm[],
     step: base?.step ?? null as number | null,
     stepless: base?.stepless === true,
     min: base?.min ?? null as number | null,
@@ -275,6 +280,8 @@ export function GearEditor({ item, copyOf, startType = "grinder", template, onCl
         missing.length ? `Couldn't estimate ${missing.join(", ")}.` : ""].filter(Boolean).join(" "),
     );
   };
+  // Espresso machines have baskets; the Aiden's two belong to its profile.
+  const hasBaskets = f.type === "brewer" && !f.profiles && (f.baskets.length > 0 || Boolean(brewVocab?.basketMethods?.includes(f.defaultMethod as Method)));
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
   // A blade grinder has no dial, burrs or ranges: none of that is asked for, or saved.
   const blade = f.type === "grinder" && f.category === BLADE_GRINDER, dial = f.type === "grinder" && !blade;
@@ -316,6 +323,10 @@ export function GearEditor({ item, copyOf, startType = "grinder", template, onCl
     // Its own care intervals: sent only when changed (always left alone while reminders are off, when the fields aren't shown).
     const ownCare = JSON.stringify(f.care) === JSON.stringify(careForm(has?.care)) ? null : careFromForm(f.care, f, care.tasks);
     if (ownCare && "error" in ownCare) return setError(ownCare.error);
+    const nameless = hasBaskets ? f.baskets.findIndex((x) => !x.name.trim() && x.grams != null) : -1;
+    if (nameless >= 0) { setError(`Give basket ${nameless + 1} a name.`); document.getElementById(`ge-baskets-${nameless}`)?.focus(); return; }
+    const twice = hasBaskets ? f.baskets.find((x, i) => x.name.trim() && f.baskets.some((y, j) => j < i && y.name.trim().toLowerCase() === x.name.trim().toLowerCase())) : undefined;
+    if (twice) return setError(`Two baskets are called ${twice.name.trim()}. Give each its own name.`);
     const body = {
       ...(ownCare ? { care: ownCare.care } : {}),
       name: f.name, type: f.type, brand: f.brand || null, details: f.details || null,
@@ -327,6 +338,7 @@ export function GearEditor({ item, copyOf, startType = "grinder", template, onCl
       ...ownedBody(f, item),
       ...(f.photo !== (has?.photo ?? null) ? { photo: f.photo } : {}),
       // Unchanged: left as it is (library gear keeps following the library's id until you set one).
+      ...(f.type === "brewer" && (copyOf?.library || JSON.stringify(f.baskets) !== JSON.stringify(has?.baskets ?? [])) ? { baskets: f.baskets.filter((x) => x.name.trim()) } : {}),
       ...(f.type === "brewer" && (copyOf?.library || JSON.stringify(f.filterFits) !== JSON.stringify(has?.filterFits ?? [])) ? { filterFits: f.filterFits.filter((x: FilterFit) => x.fit) } : {}),
       ...(f.coffeejsonId.trim() !== ((copyOf?.library ? copyOf : has)?.coffeejsonId ?? "") ? { coffeejsonId: f.coffeejsonId.trim().toLowerCase() } : {}),
       ...(dial
@@ -542,7 +554,7 @@ export function GearEditor({ item, copyOf, startType = "grinder", template, onCl
         )}
         {f.type === "brewer" && (
           <div className="group">
-            <ListFields id="ge-var" label="Sizes and baskets" item="size or basket" values={f.variants} onChange={(v) => set("variants", v)} placeholder="e.g. 02, Double basket" />
+            <ListFields id="ge-var" label={hasBaskets ? "Sizes" : "Sizes and baskets"} item={hasBaskets ? "size" : "size or basket"} values={f.variants} onChange={(v) => set("variants", v)} placeholder={hasBaskets ? "e.g. 54 mm portafilter" : "e.g. 02, Batch basket"} />
             <Field label="Grind category" htmlFor="ge-dm" info="Which grind range on your grinders this brewer uses. Recipes can still pick another (e.g. a Switch as pour-over).">
               <select id="ge-dm" value={f.defaultMethod ?? ""} onChange={(e) => set("defaultMethod", (e.target.value || null) as Method | null)}>
                 <option value="" disabled>Choose…</option>
@@ -552,6 +564,7 @@ export function GearEditor({ item, copyOf, startType = "grinder", template, onCl
             {f.profiles ? <div className="field" data-testid="ge-automatic-fixed"><span className="label">Brews by itself</span><span className="muted">Yes, with its own brew screen</span></div> : <Field label="Brews by itself" htmlFor="ge-automatic" info="For a drip coffee maker: you fill it, press start and it does the rest. Brewing on it shows what to do at the machine instead of the pour timer.">
               <Switch id="ge-automatic" checked={f.automatic} onChange={(v) => set("automatic", v)} aria-label="Brews by itself" />
             </Field>}
+            {hasBaskets && <BasketFields id="ge-baskets" values={f.baskets} onChange={(v) => set("baskets", v)} shapes={f.filterFits} />}
             <FitFields id="ge-fits" label="Filters it takes" values={f.filterFits} onChange={(v) => set("filterFits", v)}
               info="The shapes of filter that go in it." />
             <Field label="Brew profiles" htmlFor="ge-profiles" info="For a brewer you can program. Its own settings then replace the standard ones in its recipes, and a recipe can be sent straight to it. For a Fellow Aiden, connect your Fellow account in Settings → Brewing. Leave it at None for any other brewer.">

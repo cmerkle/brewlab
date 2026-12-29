@@ -1,6 +1,6 @@
 {
   "id": "la-marzocco-linea-micra",
-  "version": 2,
+  "version": 3,
   "name": "La Marzocco Linea Micra",
   "brand": "La Marzocco",
   "type": "brewer",
@@ -12,5 +12,18 @@
     {
       "fit": "espresso-58"
     }
-  ]
+  ],
+  "baskets": [
+    {
+      "id": "14-g-basket",
+      "name": "14 g basket",
+      "grams": 14
+    },
+    {
+      "id": "17-g-basket",
+      "name": "17 g basket",
+      "grams": 17
+    }
+  ],
+  "basketsSource": "https://home.lamarzoccousa.com/product/linea-micra"
 }

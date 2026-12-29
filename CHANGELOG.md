@@ -14,6 +14,9 @@
   they're used up, so they aren't part of what your gear cost.
 - **Duplicate** is in the ⋯ menu of every recipe, brew, coffee, water, filter, grinder, brewer and accessory. It opens a new entry filled in from that one, and nothing is saved
   until you tap Save. (*Copy recipe* used to save straight away.)
+- **Baskets.** List an espresso machine's baskets in its editor, with how much coffee each is made for. Recipes and brews say which one they use, Brew setup starts with it, and a dose
+  that's too big for it is pointed out. Dialing in treats another basket as another setup, and Insights compares them. The Aiden's single-serve and batch baskets are still part of
+  its profile.
 - Blind shaker is an accessory type, under Puck prep.
 - Settings pickers that don't fit beside their label fill the row below it.
 - Prices always show their cents ($285.80, not $285.8), in the fields and everywhere they're listed.

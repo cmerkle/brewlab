@@ -1,3 +1,4 @@
+import { basketFull, basketOn, basketWords as espressoBasket, readBasketWords, startBasket, usedBasket, withBasket, type BasketUsed } from "../shared/basket.js";
 import { bladeWords, isBlade, lastBladeUse, runTime } from "../shared/blade.js";
 // The assistant's read-only lookups: the model asks for what it needs instead of getting every record
 // in its prompt. Every tool runs as the person asking (visibleRows / recipeScope / brewLog), returns
@@ -90,7 +91,7 @@ const once = <T,>(load: () => T) => { let v: T | undefined; return () => (v ??= 
 export interface Focus {
   kind: "bag" | "recipe" | "brew" | "setup";
   id?: number | string | null;
-  setup?: { recipeId?: number | null; bagId?: number | null; grinderId?: string | null; doseG?: number | null; waterG?: number | null; tempC?: number | null; grindSetting?: number | null; aidenBasket?: AidenBasket | null; aidenRatio?: number | null; aidenPulses?: number | null; grindSize?: string | null; grindTimeSec?: number | null; drink?: string | null; milkG?: number | null; milkType?: string | null; filters?: FiltersUsed } | null;
+  setup?: { recipeId?: number | null; bagId?: number | null; grinderId?: string | null; doseG?: number | null; waterG?: number | null; tempC?: number | null; grindSetting?: number | null; aidenBasket?: AidenBasket | null; basket?: BasketUsed; aidenRatio?: number | null; aidenPulses?: number | null; grindSize?: string | null; grindTimeSec?: number | null; drink?: string | null; milkG?: number | null; milkType?: string | null; filters?: FiltersUsed } | null;
 }
 
 /** Local midnight after a YYYY-MM-DD day: the next calendar day, not +24 h (a daylight-saving day is 23 or 25 hours). */
@@ -135,7 +136,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
   const filterBrief = (f: any) => ({ id: f.id, name: f.name, ...(f.photo ? { hasPhoto: true } : {}), brand: f.brand, material: f.material, color: f.color, size: f.size, shape: f.fits[0] ? shapeLabel(f.fits[0]) : null,
     fitsBrewers: gearRows.filter((g: any) => g.type === "brewer" && filterFitsBrewer(f.fits, g) === true).map((g: any) => g.name), ...(countable(f) && f.left != null ? { left: f.left, ...(f.left <= settings.filterLow ? { runningLow: true } : {}) } : {}) });
   /** What a brew or recipe says about its filter: left out when it isn't recorded. */
-  const usedFilters = (x: any) => (x.filters == null ? {} : { filter: filtersWords(x.filters) });
+  const usedFilters = (x: any) => ({ ...(x.basket ? { basket: espressoBasket(x.basket) } : {}), ...(x.filters == null ? {} : { filter: filtersWords(x.filters) }) });
   const grinder = (id: string) => gearRows.find((g: any) => g.id === id && g.type === "grinder");
   /** A recipe set up on a Fellow Aiden, as Brew setup does it: what the dial takes, this brew's program, and the coffee it will ask for. */
   function aidenSetup(r: any, was: string | null, a: { doseG?: number; waterG?: number; aidenBasket?: AidenBasket; aidenRatio?: number; aidenTempC?: number; aidenPulses?: number }, why: string[]) {
@@ -168,6 +169,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
   const gearBrief = (g: any) => ({ id: g.id, name: g.name, ...(g.photo ? { hasPhoto: true } : {}), brand: g.brand, type: g.type, units: g.units, defaultMethod: g.defaultMethod, ...(g.variants?.length ? { variants: g.variants } : {}), ...(g.type === "other" ? { accessory: g.kind ?? true } : {}), ...(g.acquiredDate ? { acquiredOn: g.acquiredDate } : {}), ...(g.price != null ? { pricePaid: g.price } : {}), ...(g.retiredDate ? { noLongerUsedSince: g.retiredDate } : {}),
     ...(g.type === "brewer" && g.profiles === AIDEN_PROFILES ? { takesAidenProfiles: true } : g.type === "brewer" && g.automatic ? { brewsByItself: true } : {}),
     ...(g.type === "brewer" && g.filterFits?.length ? { takesFilters: g.filterFits.map((x: any) => shapeLabel(x.fit)) } : {}),
+    ...(g.baskets?.length ? { baskets: g.baskets.map((b: any) => espressoBasket(b)) } : {}),
     ...(isBlade(g) ? { bladeGrinder: true } : g.type === "grinder" ? { dial: { min: g.grindRanges?.min ?? null, max: g.grindRanges?.max ?? null },
       // Grind moves (dose, roast, trials) are a percentage of the distance from here; null = not calibrated, 0 assumed.
       burrContact: g.grindRanges?.contactDial ?? null, step: g.grindRanges?.step ?? null, ...(g.grindRanges?.stepless ? { stepless: true } : {}), methodRanges: g.grindRanges?.methods ?? {}, cannotGrind: g.grindRanges?.unsupported ?? [] } : {}) });
@@ -372,7 +374,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
       name: "brew_stats",
       description: "Insights over a period: brews made, coffee drunk (the person’s share), Use coffee taps, average rating for cups drunk, average ratio for brews made, bags finished and what was spent on bags (spent) and on gear (gearSpent) and coffee filters, every pack (filtersSpent), by the day acquired ( gear without a price or date is left out). Coffee groups give counts of brews made, grams drunk or taken with Use coffee, and ratings of cups drunk. Gear, recipe and filter groups use brews made and their full doses. Best-rated groups use cups drunk.",
       input: z.object({ period: z.enum(Object.keys(PERIODS) as [Period, ...Period[]]).default("30d"), from: day.optional().describe("overrides period"), to: day.optional().describe("inclusive; alone: the period ending that day"),
-        groupBy: z.enum(["coffee", "roaster", "origin", "processMethod", "roastLevel", "brewer", "grinder", "recipe", "method", "filter"]).default("coffee").describe("filter = coffee filter: a brew with two counts under each, and brews that don't say theirs are left out") }),
+        groupBy: z.enum(["coffee", "roaster", "origin", "processMethod", "roastLevel", "brewer", "grinder", "recipe", "method", "basket", "filter"]).default("coffee").describe("basket = the espresso machine's basket; filter = coffee filter: a brew with two counts under each, and brews that don't say theirs are left out") }),
       run: (a) => {
         const brews = allBrews(), all = bags(), byId = new Map(all.map((b: any) => [b.id, b]));
         const uses = db.prepare("SELECT inventoryId, grams, usedAt FROM coffee_uses WHERE userId=?").all(uid) as InsightUse[];
@@ -387,8 +389,8 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
         const made = brewsMade(brews, uid), drank = cupsDrank(brews, uid);
         const drankSet = new Set(drank);
         const by = a.groupBy;
-        const gearGroup = by === "brewer" || by === "grinder" || by === "recipe" || by === "method" || by === "filter";
-        const keyOf = (b: any) => by === "method" ? b.method : by === "coffee" ? b.coffee : b[`${by}Name`];
+        const gearGroup = by === "brewer" || by === "grinder" || by === "recipe" || by === "method" || by === "basket" || by === "filter";
+        const keyOf = (b: any) => by === "method" ? b.method : by === "basket" ? espressoBasket(b.basket) : by === "coffee" ? b.coffee : b[`${by}Name`];
         const rows = inRange(gearGroup ? made : brews, r).map((b) => ({
           bag: brewBag(b, byId as any),
           key: keyOf(b) as string | null, filters: filterNames(b.filters),
@@ -565,7 +567,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
         const mixed = new Set(pool.map((b: any) => filtersKey(b.filters)).filter((k: string | null) => k != null)).size > 1;
         const choices = ratingDrivers(pool, out, [
           { id: "recipe", label: "recipe", get: (b: any) => b.recipeName ?? "No recipe" }, { id: "water", label: "water", get: (b: any) => b.waterName ?? "No water recipe" },
-          { id: "filter", label: "coffee filter", get: (b: any) => filtersWords(b.filters) }, { id: "brewer", label: "brewer", get: (b: any) => b.brewerName }, { id: "grinder", label: "grinder", get: groundWith },
+          { id: "basket", label: "basket", get: (b: any) => espressoBasket(b.basket) }, { id: "filter", label: "coffee filter", get: (b: any) => filtersWords(b.filters) }, { id: "brewer", label: "brewer", get: (b: any) => b.brewerName }, { id: "grinder", label: "grinder", get: groundWith },
         ], 8);
         const steps = dialSteps(brews, fmt);
         const cups = compassPoints(brews).slice(-8);
@@ -626,6 +628,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
       description: "What Brew setup would show for a recipe with another dose, water, bag or grinder, using the person's own settings (ratio held, steps scaled to the water, grind converted between grinders and moved for dose and roast, step times stretched for the dose when that setting is on), the coffee filter it starts with and why, and how long the person's own brews took with it when it isn't the recipe's. For a Fellow Aiden: the basket, a water amount on its dial, the ratio it's set to, the coffee it will ask for, what it pours, and whether it has to be sent. Use its numbers for drafts based on a recipe.",
       input: z.object({ recipeId: z.number().int(), doseG: z.number().min(0.1).max(500).optional(), waterG: z.number().min(1).max(5000).optional(), bagId: z.number().int().optional(), grinderId: z.string().max(100).optional(),
         filterId: z.number().int().optional().describe("another of the person's coffee filters for this brew"),
+        basket: z.string().max(120).optional().describe("another of the brewer's baskets for this brew, by its name"),
         aidenBasket: z.enum(["ss", "batch"]).optional().describe("Fellow Aiden only: ss = single-serve, batch"), aidenRatio: z.number().min(1).max(30).optional().describe("Fellow Aiden only: the ratio to set (water per 1 of coffee)"),
         aidenTempC: z.number().min(0).max(100).optional().describe("Fellow Aiden only: another temperature for this brew"), aidenPulses: z.number().int().min(1).max(10).optional().describe("Fellow Aiden only: another number of pulses for this brew") }),
       run: (a) => {
@@ -690,8 +693,13 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
         // The filter as Brew setup fills it: the one asked for, else the recipe's, the last used here, or the only one that fits.
         const asked = a.filterId == null ? null : filters().find((f) => f.id === a.filterId);
         if (a.filterId != null && !asked) return { label: "Brew setup", result: { error: "No coffee filter with that id is visible to this person." } };
+        const inBasket = onAiden ? null : a.basket == null ? null : basketOn(brewer?.baskets, readBasketWords(a.basket));
+        if (a.basket != null && !inBasket && !onAiden) why.push(`${brewer?.name ?? "This brewer"} has no basket called ${a.basket}.`);
+        const basket = onAiden ? null : inBasket ? usedBasket(inBasket) : startBasket({ plan: r.basket, brewer: brewer ?? null, brews: ownBrews() }).basket;
+        const full = basketFull(basket, dose, loadBrewVocab().vocab.basketRoomG ?? 0);
+        if (full) why.push(full);
         const start = asked ? { filters: [{ id: asked.id, name: asked.name, n: 1, place: null }] as FiltersUsed, why: null }
-          : startFilters({ plan: r.filters, brews: ownBrews(), mine: filters(), brewer: brewer ?? null, method, planMethod: written, vocab: loadBrewVocab().vocab });
+          : startFilters({ plan: r.filters, brews: ownBrews(), mine: filters(), brewer: withBasket(brewer ?? null, basket), method, planMethod: written, vocab: loadBrewVocab().vocab });
         if (start.filters?.length) why.push(asked ? (brewer && filterFitsBrewer(asked.fits, brewer, method) === false ? `${asked.name} isn't a shape ${brewer.name} takes.` : `With ${asked.name}.`)
           : start.why === "last" ? `Filter: ${filtersWords(start.filters)}, the same as last time.` : start.why === "only" ? `Filter: ${filtersWords(start.filters)}, the only one that fits.` : `Filter: ${filtersWords(start.filters)}, the recipe's.`);
         const time = r.filters == null || start.filters == null ? null : filterTimeLine(ownBrews(), { recipeId: r.id, brewerId: r.brewerId, grinderId: ground ? null : target?.id ?? null, method, doseG: dose, grindSetting: setting,
@@ -703,7 +711,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
         const targetSec = scaleTarget(r.targetSec, factor); // the target moves with the steps, like Brew setup's
         return { label: `Brew setup for ${r.name}`, result: { recipe: { id: r.id, name: r.name }, method, doseG: dose, waterG: water, ratio: `1:${(water / dose).toFixed(1)}`, tempC: onAiden ? onAiden.tempC : r.tempC, ...(onAiden ? { aiden: onAiden.aiden } : {}),
           grinder: target && !ground ? { id: target.id, name: target.name } : null, ...(ground ? { preGround: true, grindSize: itsGround.grindSize ?? null } : isBlade(target) ? { grindSize: bladeSize, grindTimeSec: sameBlade ? r.grindTimeSec ?? null : null, ...(last ? { lastTimed: { grindTimeSec: last.grindTimeSec, grindSize: last.grindSize ?? null, doseG: last.doseG, method: last.method, rating: last.rating ?? null } } : {}) } : {}), grindSetting: setting, grind: target && setting != null ? fmtGrind(setting, target) : null,
-          hasRange: Boolean(!ground && target && method && rangeFor(target, method)), bag: bagRow ? { id: bagRow.id, name: bagRow.name, roastLevel: bagRow.roastLevel } : null, filters: start.filters, ...(r.filters != null && filtersKey(r.filters) !== filtersKey(start.filters) ? { recipeFilter: filtersWords(r.filters) } : {}), why, steps,
+          hasRange: Boolean(!ground && target && method && rangeFor(target, method)), bag: bagRow ? { id: bagRow.id, name: bagRow.name, roastLevel: bagRow.roastLevel } : null, ...(basket ? { basket: espressoBasket(basket) } : {}), filters: start.filters, ...(r.filters != null && filtersKey(r.filters) !== filtersKey(start.filters) ? { recipeFilter: filtersWords(r.filters) } : {}), why, steps,
           ...(targetSec != null ? { targetSec, target: fmtTarget(targetSec) } : {}),
           // The drink it makes, as the recipe has it: Brew setup scales the shot, not the milk.
           ...(r.drink || r.milkG != null || r.milkType ? { drink: r.drink ?? null, milkG: r.milkG ?? null, milkType: r.milkType ?? null, milkNote: "The recipe's drink and milk as saved; scaling the shot doesn't scale the milk." } : {}) } };
@@ -732,10 +740,10 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
     if (f.kind === "brew") { const r = runTool("get_brew", { id: Number(f.id) }); return !r || r.error ? null : { brew: r }; }
     if (f.kind === "setup" && f.setup) {
       const s = f.setup;
-      const setup = s.recipeId != null ? runTool("brew_setup", { recipeId: s.recipeId, ...(s.doseG != null ? { doseG: s.doseG } : {}), ...(s.waterG != null ? { waterG: s.waterG } : {}), ...(s.bagId != null ? { bagId: s.bagId } : {}), ...(s.grinderId != null ? { grinderId: s.grinderId } : {}), ...(s.filters?.length === 1 && filters().some((f) => f.id === s.filters![0].id) ? { filterId: s.filters[0].id } : {}),
+      const setup = s.recipeId != null ? runTool("brew_setup", { recipeId: s.recipeId, ...(s.doseG != null ? { doseG: s.doseG } : {}), ...(s.waterG != null ? { waterG: s.waterG } : {}), ...(s.bagId != null ? { bagId: s.bagId } : {}), ...(s.grinderId != null ? { grinderId: s.grinderId } : {}), ...(s.filters?.length === 1 && filters().some((f) => f.id === s.filters![0].id) ? { filterId: s.filters[0].id } : {}), ...(s.basket ? { basket: s.basket.name } : {}),
         ...(s.aidenBasket ? { aidenBasket: s.aidenBasket } : {}), ...(s.aidenRatio != null ? { aidenRatio: s.aidenRatio } : {}), ...(s.aidenPulses != null ? { aidenPulses: s.aidenPulses } : {}), ...(s.aidenRatio != null && s.tempC != null ? { aidenTempC: s.tempC } : {}) }) : null;
       const bag = s.bagId != null ? runTool("get_bag", { id: s.bagId }) : null;
-      return { brewSetup: { onScreen: { doseG: s.doseG ?? null, waterG: s.waterG ?? null, tempC: s.tempC ?? null, grindSetting: s.grindSetting ?? null, ...bladeFields(s), grinderId: s.grinderId != null && grinder(s.grinderId) ? s.grinderId : null, ...(s.filters == null ? {} : { filter: filtersWords(s.filters) }),
+      return { brewSetup: { onScreen: { doseG: s.doseG ?? null, waterG: s.waterG ?? null, tempC: s.tempC ?? null, grindSetting: s.grindSetting ?? null, ...bladeFields(s), grinderId: s.grinderId != null && grinder(s.grinderId) ? s.grinderId : null, ...usedFilters(s),
         ...(s.drink || s.milkG != null || s.milkType ? { drink: s.drink ?? null, milkG: s.milkG ?? null, milkType: s.milkType ?? null } : {}) },
         recipeAsSetUp: setup?.error ? null : setup, bag: bag?.error ? null : bag } };
     }

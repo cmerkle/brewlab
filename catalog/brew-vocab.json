@@ -113,6 +113,10 @@
     { "id": "aroma", "label": "Aroma intensity", "low": "Faint", "high": "Pronounced", "middle": "Moderate", "kind": "flavour", "named": true },
     { "id": "bitterness", "label": "Bitterness", "low": "None", "high": "Very bitter", "named": true, "steps": ["none", "a little", "moderate", "fairly bitter", "very bitter"], "kind": "flavour", "retired": true }
   ],
+  "basketsAbout": "Brewers of the basketMethods can list their baskets (single, double). A dose is only called too big when it is more than basketRoomG over what the basket is made for: VST rates its 22 g basket for 21 to 23 g.",
+  "basketsSources": ["https://www.essentialutensil.au/cdn/shop/files/VST-Precision-Filter-Basket-Spec-Sheet.pdf"],
+  "basketMethods": ["espresso"],
+  "basketRoomG": 1,
   "filtersAbout": "How the coffee filter field behaves per method: filterPlaceMethods ask whether it sits under or over the coffee, filterNoMethods are brewed without one, and filterBuiltInMethods usually have the brewer's own filter, so the field waits behind Add a filter.",
   "filterPlaceMethods": ["espresso", "rapid", "aeropress"],
   "filterNoMethods": ["turkish"],

@@ -23,11 +23,11 @@ export interface ItemsFile { format: typeof ITEMS_FORMAT; version: number; app?:
 
 /** What travels for each kind: the fields its editor saves, plus the id (to relink) and, for gear, its library id. */
 export const FIELDS: Record<ItemKind, string[]> = {
-  gear: ["id", "catalogId", "name", "type", "brand", "details", "units", "burrs", "variants", "grindRanges", "defaultMethod", "rangeInfo", "category", "automatic", "profiles", "filterFits", "coffeejsonId", "care", "kind", "url"],
+  gear: ["id", "catalogId", "name", "type", "brand", "details", "units", "burrs", "variants", "grindRanges", "defaultMethod", "rangeInfo", "category", "automatic", "profiles", "filterFits", "baskets", "coffeejsonId", "care", "kind", "url"],
   filters: ["id", "catalogId", "catalogSize", "name", "brand", "material", "color", "size", "fits", "packSize", "notes", "source"],
   waters: ["id", "catalogId", "name", "baseId", "baseName", "baseGh", "baseKh", "volume", "volumeUnit", "additives", "concentrate", "notes", "source"],
   bags: ["id", "name", "roaster", "origin", "processMethod", "decaffeination", "variety", "producer", "elevationLow", "elevationHigh", "species", "components", "roastLevel", "roastDate", "restWindow", "amountG", "url", "tastingNotes", "preGround", "grindSize"],
-  recipes: ["id", "name", "brewerId", "brewerName", "method", "coffee", "doseG", "waterG", "tempC", "grinderId", "grinderName", "grindSetting", "grindSecondary", "preGround", "grindSize", "grindTimeSec", "steps", "notes", "favorite", "inventoryId", "waterId", "waterName", "roastLevel", "targetSec", "drink", "milkG", "milkType", "filters"],
+  recipes: ["id", "name", "brewerId", "brewerName", "method", "coffee", "doseG", "waterG", "tempC", "grinderId", "grinderName", "grindSetting", "grindSecondary", "preGround", "grindSize", "grindTimeSec", "steps", "notes", "favorite", "inventoryId", "waterId", "waterName", "roastLevel", "targetSec", "drink", "milkG", "milkType", "filters", "basket"],
 };
 /** A bag's own history and opinions: only with "Include personal details". Photos never travel (they're uploads). */
 export const PERSONAL_BAG_FIELDS = ["purchaseDate", "openedDate", "finishedDate", "frozenPeriods", "price", "rating", "notes"];
@@ -144,6 +144,8 @@ export function bodyFor(kind: ItemKind, item: Row, ids: IdMap): Row {
     b.waterId = look(ids.waters, item.waterId);
     b.inventoryId = look(ids.bags, item.inventoryId);
     if (Array.isArray(item.filters)) b.filters = item.filters.map((f: Row) => ({ ...f, id: look(ids.filters, f.id) }));
+    // The basket is found again by name: its brewer here may be one of your own.
+    if (item.basket) b.basket = { ...item.basket, id: null };
     // An unlinked grinder keeps its setting only with its name (the setting means nothing on another grinder).
     if (b.grinderId == null && item.grinderId != null && !b.grinderName) b.grindSetting = null;
     // An Aiden profile only rides with a brewer it links to.

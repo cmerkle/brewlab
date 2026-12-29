@@ -1,6 +1,7 @@
 // More → Insights: your coffee habits and preferences at a glance, in five tabs (#/brew/insights/<tab>): Overview,
 // Coffee, Setup, Taste, Brewing. Everything below the filter row follows the same period and whose brews (both kept
 // across tabs); Taste and Brewing share their own filters and weighting (Taste.tsx).
+import { basketWords } from "../../shared/basket";
 import { filterField, filterNames } from "../../shared/coffeefilter";
 import { groundWith } from "../../shared/grindsize";
 import { useEffect, useMemo, useState } from "react";
@@ -96,10 +97,10 @@ function delta(now: number | null, prev: number | null, period: Period, f: (n: n
   return d === 0 ? `Same as ${when}` : `${d > 0 ? "▲ +" : "▼ −"}${f(Math.abs(d))} vs ${when}`;
 }
 
-type BestBy = CoffeeField | "coffee" | "recipe" | "brewer" | "grinder" | "water" | "filter";
+type BestBy = CoffeeField | "coffee" | "recipe" | "brewer" | "grinder" | "water" | "basket" | "filter";
 const BEST_BY: { field: BestBy; label: string }[] = [
   { field: "coffee", label: "Coffees" }, ...COFFEE_FIELDS, // Varieties is one of them (after Species)
-  { field: "recipe", label: "Recipes" }, { field: "brewer", label: "Brewers" }, { field: "grinder", label: "Grinders" }, { field: "water", label: "Waters" }, { field: "filter", label: "Filters" },
+  { field: "recipe", label: "Recipes" }, { field: "brewer", label: "Brewers" }, { field: "grinder", label: "Grinders" }, { field: "water", label: "Waters" }, { field: "basket", label: "Baskets" }, { field: "filter", label: "Filters" },
 ];
 
 type Bought = { bag: InsightBag; gear?: never } | { gear: Owned; bag?: never };
@@ -211,7 +212,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
       ]
         : bags.filter((b) => scope === "all" || b.status !== "finished").map((b) => ({ bag: b, rating: b.rating ?? null, doseG: 0 }));
     const ratedWithBag = drankInP.filter((b) => b.rating != null).map((b) => ({
-      bag: brewBag(b, bagMap), rating: b.rating, recipe: b.recipeName, coffee: b.coffee, water: b.waterName ?? null, filters: filterNames(b.filters) ?? [],
+      bag: brewBag(b, bagMap), rating: b.rating, recipe: b.recipeName, coffee: b.coffee, water: b.waterName ?? null, basket: basketWords(b.basket), filters: filterNames(b.filters) ?? [],
       brewer: b.brewerName, grinder: groundWith(b), brew: b,
     }));
     const cost = costPerCup(drankInP, bagMap);
@@ -316,6 +317,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
     { title: "Recipes", key: (b) => b.recipeName },
     { title: "Grind categories", key: (b) => (b.method ? METHOD_LABELS[b.method as Method] ?? b.method : null) },
     { title: "Waters", key: (b) => b.waterName ?? null },
+    { title: "Baskets", key: (b) => basketWords(b.basket), only: (b) => b.basket != null },
     // Two filters in one brew count under each, like the Coffee filter filter. Methods brewed without one are left out.
     { title: "Filters", many: (b) => filterNames(b.filters) ?? [], only: (b) => b.filters != null || filterField(methodOf(b, gear), null, brewVocab) !== "hidden" },
     { title: "Drinks", key: kindOf, only: (b) => drinkBrew(b) || kindOf(b) != null },
@@ -335,7 +337,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
       const shares = (rows: typeof r.rows) => split && total > 0 ? rows.map((x) => ({ ...x, share: (measure === "grams" ? x.value : x.count) / total })) : rows;
       return { g, split, total, r: { ...r, rows: shares(r.rows) }, full: { ...r, rows: shares(r.all) } };
     })
-    .filter(({ g, r }) => g.title === "Drinks" ? r.rows.length > 1 : !["Waters", "Filters", "Milks"].includes(g.title) || r.rows.length > 0);
+    .filter(({ g, r }) => g.title === "Drinks" || g.title === "Baskets" ? r.rows.length > 1 : !["Waters", "Filters", "Milks"].includes(g.title) || r.rows.length > 0);
   // What you rate highest: a bag field, the coffee itself (the bag's name, else what was typed), a variety (a bag with
   // several counts toward each), the recipe, brewer, grinder or water; optionally for one recipe (which coffee / water
   // suits it best). Each value against the average of the same brews; values with one or two cups are drawn paler.
@@ -603,7 +605,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
           {best.length > 0 && bestOverall != null
             ? <DriverList rows={best.map((b) => ({ label: b.label, avg: b.avgRating!, diff: b.avgRating! - bestOverall, n: b.rated,
                 open: brewMark(bestTitle, b.label, b.items.map((x) => ({ ...x.brew, bag: x.bag })), cupNoun) }))} overall={bestOverall} few={3} />
-            : <p className="muted small">{bestBy === "water" ? "Rate a few brews made with a water recipe and this fills in." : bestBy === "filter" ? "Rate a few brews with a filter recorded and this fills in." : bestBy === "coffee" || bestBy === "recipe" || bestBy === "brewer" || bestBy === "grinder" ? "Rate a few brews and this fills in." : "Rate a few brews from Stash bags and this fills in."}</p>}
+            : <p className="muted small">{bestBy === "water" ? "Rate a few brews made with a water recipe and this fills in." : bestBy === "basket" ? "Rate a few brews with a basket recorded and this fills in." : bestBy === "filter" ? "Rate a few brews with a filter recorded and this fills in." : bestBy === "coffee" || bestBy === "recipe" || bestBy === "brewer" || bestBy === "grinder" ? "Rate a few brews and this fills in." : "Rate a few brews from Stash bags and this fills in."}</p>}
         </ChartCard>}
 
         {d.drankInP.length > 0 && <CoffeeSettings brews={d.drankInP} onDrill={(x) => setDrill({ ...x, period: periodLabel })} onOpen={dialogs.open} />}

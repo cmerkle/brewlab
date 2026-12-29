@@ -1,3 +1,4 @@
+import type { Basket, BasketUsed } from "../shared/basket";
 import type { GrindSize } from "../shared/grindsize";
 import type { AidenProfile, RecipeAiden } from "../shared/aiden";
 import type { RoasterNoteScore } from "../shared/roaster-notes";
@@ -154,6 +155,8 @@ export interface Gear {
   defaultMethod: Method | null;
   /** The filter shapes a brewer takes (null = follow the library, [] = none said). */
   filterFits?: FilterFit[] | null;
+  /** The baskets a brewer has (null = never said). */
+  baskets?: Basket[] | null;
   /** The same model's id in CoffeeJSON's gear registry ("" = none, null = follow the library). */
   coffeejsonId?: string | null;
   /** This gear's own care: override and added reminders (src/shared/care.ts); null = follows Settings. */
@@ -219,6 +222,8 @@ export interface Recipe {
   waterName: string | null;
   /** Coffee filters: null = not recorded, [] = none. */
   filters: FiltersUsed;
+  /** The brewer's basket (null = not recorded). */
+  basket: BasketUsed;
   /** The roast it was written for (a roast level label; null = the roast nudge's baseline). */
   roastLevel: string | null;
   /** When the whole brew should finish, in seconds. */
@@ -279,6 +284,8 @@ export interface Brew {
   waterName: string | null;
   /** Coffee filters: null = not recorded, [] = none. */
   filters: FiltersUsed;
+  /** The brewer's basket (null = not recorded). */
+  basket: BasketUsed;
   /** Households: false = someone else's brew you drank (only your rating and notes are yours). */
   mine?: boolean;
   /** Who made it, when it isn't you. */

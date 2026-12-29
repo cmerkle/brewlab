@@ -1,3 +1,4 @@
+import { MAX_BASKETS } from "../shared/basket.js";
 import { BREW_PHOTO_PATH, GEAR_PHOTO_PATH, MAX_BREW_PHOTOS } from "../shared/brew-photos.js";
 import { CATEGORIES, GearCareOwnSchema } from "./catalog.js";
 import { z } from "zod";
@@ -80,6 +81,9 @@ const usedFilters = z.array(z.object({
   id: z.number().int().nullable().optional(), name: str(200), n: z.number().int().min(1).max(9, "At most 9 of one filter").default(1), place: z.enum(FILTER_PLACES).nullable().optional(),
 })).max(MAX_KEPT, `At most ${MAX_KEPT} filters in a brew`).nullable().optional();
 
+/** The basket a recipe asks for or a brew used (one of its brewer's; a name alone for one it doesn't have). Null = not recorded; left out = kept. */
+const usedBasket = z.object({ id: str(60), name: z.string().trim().min(1, "Give the basket a name").max(100), grams: z.number().positive().max(200, "A basket holds at most 200 g").nullable().optional() }).nullable().optional();
+
 export const RecipeSchema = z.object({
   name: z.string().trim().min(1, "Name is required").max(200),
   brewerId: str(100),
@@ -107,6 +111,7 @@ export const RecipeSchema = z.object({
   inventoryId: z.number().int().nullable().optional(),
   /** Coffee filters: null = not recorded, [] = none used. Left out = kept. */
   filters: usedFilters,
+  basket: usedBasket,
   waterId: z.number().int().nullable().optional(),
   waterName: str(200),
   /** The roast the recipe was written for (a roast level; null = the roast nudge's baseline). */
@@ -174,6 +179,7 @@ export const BrewSchema = z.object({
   }).optional(),
   /** Coffee filters: null = not recorded, [] = none used. Left out = kept. */
   filters: usedFilters,
+  basket: usedBasket,
   waterId: z.number().int().nullable().optional(),
   waterName: str(200),
   /** How it tasted (your own) and how it went (the brewer's): tags, like a bag's tasting notes. */
@@ -399,6 +405,8 @@ export const GearSchema = z.object({
   /** Brew-profile format a brewer takes ("aiden" = Fellow Aiden), or null. */
   profiles: z.enum(Object.keys(PROFILE_FORMATS) as [string, ...string[]]).nullable().optional(),
   /** The filter shapes a brewer takes ([] = none said). Omit to keep them. */
+  /** The baskets it has. Left out = kept. */
+  baskets: z.array(z.object({ id: str(60), name: z.string().trim().max(100), grams: z.number({ error: "A basket's size must be a number" }).positive("A basket's size must be more than 0 g").max(200, "A basket holds at most 200 g").nullable().optional(), fit: str(60) })).max(MAX_BASKETS).nullable().optional(),
   filterFits: z.array(z.object({ fit: z.string().min(1).max(60), methods: z.array(z.enum(METHODS)).max(METHODS.length).optional() })).max(MAX_FITS).nullable().optional(),
   /** The same model's id in CoffeeJSON's gear registry ("hario-v60"), or null. Omit to keep it. */
   coffeejsonId: z.preprocess((x) => (typeof x === "string" ? x.trim().toLowerCase() : x),

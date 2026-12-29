@@ -1,6 +1,6 @@
 {
   "id": "breville-bambino-plus",
-  "version": 2,
+  "version": 3,
   "name": "Breville Bambino Plus",
   "brand": "Breville",
   "type": "brewer",
@@ -12,5 +12,18 @@
     {
       "fit": "espresso-54"
     }
-  ]
+  ],
+  "baskets": [
+    {
+      "id": "single",
+      "name": "Single",
+      "grams": 10
+    },
+    {
+      "id": "double",
+      "name": "Double",
+      "grams": 19
+    }
+  ],
+  "basketsSource": "https://manualmachine.com/breville/bes500/16679838-instruction-book"
 }

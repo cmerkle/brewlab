@@ -1,0 +1,128 @@
+// A brewer's baskets, and the one recipes and brews use.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "brewlab-baskets-"));
+process.env.SEED_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "brewlab-noseed-"));
+const { createApp } = await import("../dist/server/app.js");
+const { openDb } = await import("../dist/server/db.js");
+const { fillGearFilterFits } = await import("../dist/server/seed.js");
+const { assistantContext } = await import("../dist/server/assistant-tools.js");
+const { getSettings } = await import("../dist/server/settings.js");
+const B = await import("../dist/shared/basket.js");
+const { comparableTo, applyFilter, changesBetween } = await import("../dist/shared/dialin.js");
+const { adviseFromRules } = await import("../dist/shared/suggest.js");
+const { bodyFor, emptyIdMap } = await import("../dist/shared/items.js");
+const { loadBrewVocab } = await import("../dist/server/catalog.js");
+
+const db = openDb(path.join(process.env.DATA_DIR, "brewlab.db"));
+const { app } = createApp(db);
+const server = await new Promise((r) => { const s = app.listen(0, "127.0.0.1", () => r(s)); });
+const call = async (method, url, body) => {
+  const res = await fetch(`http://127.0.0.1:${server.address().port}/api${url}`, { method, headers: { "content-type": "application/json" }, body: body && JSON.stringify(body) });
+  return { status: res.status, body: await res.json() };
+};
+const recipe = async (id) => (await call("GET", "/recipes")).body.find((r) => r.id === id);
+const brew = async (id) => (await call("GET", "/brews")).body.find((r) => r.id === id);
+test.after(() => { server.close(); db.close(); });
+
+test("the list: one of each name, ids that stay, words", () => {
+  const l = B.tidyBaskets([{ name: " Double ", grams: 18 }, { name: "double", grams: 20 }, { name: "", grams: 7 }, { id: "x", name: "Triple", grams: null, fit: "espresso-58" }]);
+  assert.deepEqual(l, [{ id: "double", name: "Double", grams: 18, fit: null }, { id: "x", name: "Triple", grams: null, fit: "espresso-58" }]);
+  assert.equal(B.tidyBaskets([{ id: "double", name: "Big", grams: 20 }, { name: "Double", grams: 18 }])[1].id, "double-2", "a renamed basket keeps its id");
+  assert.deepEqual([{ name: "Double", grams: 18 }, { name: "18 g basket", grams: 18 }, { name: "18g VST", grams: 18 }, { name: "Triple" }, null].map(B.basketWords), ["Double (18 g)", "18 g basket", "18g VST", "Triple", null]);
+  assert.deepEqual(B.readBasketWords("Double (18.5 g)"), { id: null, name: "Double", grams: 18.5 });
+  assert.equal(B.readBasketWords(null), null);
+});
+
+test("too much coffee for it, with a little room; nothing without a size", () => {
+  const d = { id: "d", name: "Double", grams: 18 };
+  assert.equal(B.basketFull(d, 19, 1), null);
+  assert.equal(B.basketFull(d, 19.5, 1), "19.5 g may not fit: Double is made for 18 g.");
+  assert.equal(B.basketFull({ ...d, grams: null }, 40, 1), null);
+  assert.equal(B.basketFull(null, 40, 1), null);
+});
+
+test("what a brew starts with: the recipe's, the last used on this brewer, its only one", () => {
+  const [one, two] = B.tidyBaskets([{ name: "Single", grams: 9 }, { name: "Double", grams: 18 }]);
+  const m = { id: "m", baskets: [one, two] }, brews = [{ brewerId: "m", brewedAt: "2026-01-02", basket: B.usedBasket(two) }, { brewerId: "other", brewedAt: "2026-01-03", basket: B.usedBasket(one) }];
+  assert.deepEqual([B.startBasket({ plan: B.usedBasket(one), brewer: m, brews }).why, B.startBasket({ plan: null, brewer: m, brews }).basket.name], ["recipe", "Double"]);
+  assert.equal(B.startBasket({ plan: null, brewer: m, brews: [] }).basket, null);
+  assert.equal(B.startBasket({ plan: null, brewer: { id: "m", baskets: [one] }, brews: [] }).why, "only");
+  assert.equal(B.startBasket({ plan: { id: null, name: "Gone", grams: 14 }, brewer: { id: "p", baskets: null }, brews: [] }).basket, null);
+});
+
+test("saved with a recipe and a brew; renaming follows, removing keeps the name, older clients keep it", async () => {
+  let m = (await call("POST", "/gear", { type: "brewer", name: "Example Machine", defaultMethod: "espresso", filterFits: [{ fit: "espresso-58" }], baskets: [{ name: "Single", grams: 9 }, { name: "Double", grams: 18 }] })).body;
+  assert.deepEqual(m.baskets.map((b) => b.id), ["single", "double"]);
+  assert.equal((await call("PUT", `/gear/${m.id}`, { type: "brewer", name: "Example Machine", baskets: [{ name: "Odd", grams: 9, fit: "nope" }] })).status, 400);
+  assert.equal((await call("PUT", `/gear/${m.id}`, { type: "brewer", name: "Example Machine", baskets: [{ name: "Odd", grams: 0 }] })).status, 400);
+  const base = { name: "Shot", brewerId: m.id, method: "espresso", doseG: 18, waterG: 36, steps: [] };
+  const r = (await call("POST", "/recipes", { ...base, basket: { name: "double" } })).body;
+  assert.deepEqual(r.basket, { id: "double", name: "Double", grams: 18 }, "linked by name, with its size");
+  const b = (await call("POST", "/brews", { recipeId: r.id, brewerId: m.id, doseG: 18, waterG: 36, basket: { id: "double", name: "Double" } })).body;
+  assert.equal((await brew(b.id)).basket.id, "double");
+  assert.equal((await call("PUT", `/recipes/${r.id}`, { ...base, name: "Shot 2" })).body.basket?.name ?? (await recipe(r.id)).basket.name, "Double", "left out = kept");
+  assert.equal((await call("PUT", `/gear/${m.id}`, { type: "brewer", name: "Example Machine", defaultMethod: "espresso" })).body.baskets.length, 2, "left out = kept");
+  m = (await call("PUT", `/gear/${m.id}`, { ...m, baskets: [{ ...m.baskets[1], name: "Precision", grams: 20 }] })).body;
+  assert.deepEqual((await recipe(r.id)).basket, { id: "double", name: "Precision", grams: 20 });
+  assert.deepEqual((await brew(b.id)).basket, { id: "double", name: "Precision", grams: 20 });
+  // Rating a brew leaves its basket; moving it to another brewer clears it.
+  await call("PUT", `/brews/${b.id}`, { rating: 4 });
+  assert.equal((await brew(b.id)).basket.name, "Precision");
+  await call("PUT", `/gear/${m.id}`, { ...m, baskets: [] });
+  assert.deepEqual((await recipe(r.id)).basket, { id: null, name: "Precision", grams: 20 });
+  const other = (await call("POST", "/gear", { type: "brewer", name: "Other Machine", defaultMethod: "espresso" })).body;
+  await call("PUT", `/brews/${b.id}`, { brewerId: other.id });
+  assert.equal((await brew(b.id)).basket, null);
+  assert.equal((await call("POST", "/gear", { type: "grinder", name: "Example Grinder", baskets: [{ name: "x" }] })).body.baskets, null, "only brewers have them");
+});
+
+test("library baskets: installed with it, given once to older copies, never over a cleared list", async () => {
+  const g = (await call("POST", "/gear/from-catalog", { catalogId: "la-marzocco-linea-micra" })).body;
+  assert.deepEqual(g.baskets.map((b) => b.grams), [14, 17]);
+  db.prepare("UPDATE gear_items SET baskets=NULL WHERE id=?").run(g.id);
+  fillGearFilterFits(db);
+  assert.equal(JSON.parse(db.prepare("SELECT baskets FROM gear_items WHERE id=?").pluck().get(g.id)).length, 2);
+  await call("PUT", `/gear/${g.id}`, { ...g, baskets: [] });
+  fillGearFilterFits(db);
+  assert.equal(db.prepare("SELECT baskets FROM gear_items WHERE id=?").pluck().get(g.id), "[]");
+});
+
+test("dialing in: another basket is another setup and a change; advice never asks for more than it holds", () => {
+  const cup = (id, basket) => ({ id, brewedAt: `2026-01-0${id}`, rating: 4, doseG: 18, waterG: 36, tempC: 93, grindSetting: 10, grinderId: "g", brewerId: "m", brewerName: "M", grinderName: "G", recipeName: "R", basket });
+  const D = { id: "d", name: "Double", grams: 18 }, P = { id: "p", name: "Precision", grams: 18 };
+  assert.equal(applyFilter([cup(1, D), cup(2, P), cup(3, null)], comparableTo(cup(4, D))).length, 2, "not recorded counts as the same");
+  const fmt = { grind: (_b, n) => String(n), temp: String };
+  assert.deepEqual(changesBetween(cup(1, D), cup(2, P), fmt).map((c) => c.text), ["Basket Double (18 g) → Precision (18 g)"]);
+  const vocab = loadBrewVocab().vocab;
+  const input = (maxDoseG) => ({ ratings: [2], tasteTags: ["weak"], processTags: [], sliders: [{}], steps: [], doseG: 18, waterG: 300, tempC: 93, grindSetting: null, method: "pourover", grinder: null, maxDoseG });
+  const doses = (m) => adviseFromRules(input(m), vocab, { belowRating: 4 }, 1)?.changes.filter((c) => c.kind === "dose").length ?? 0;
+  assert.ok(doses(undefined) >= doses(18));
+  assert.equal(doses(18), 0);
+});
+
+test("items file: found again by name; CoffeeJSON carries it both ways", async () => {
+  assert.deepEqual(bodyFor("recipes", { id: 1, name: "R", brewerId: "m", basket: { id: "x", name: "Double", grams: 18 } }, emptyIdMap()).basket, { id: null, name: "Double", grams: 18 });
+  const m = (await call("POST", "/gear", { type: "brewer", name: "Shared Machine", defaultMethod: "espresso", baskets: [{ name: "Double", grams: 18 }] })).body;
+  const r = (await call("POST", "/recipes", { name: "Shared shot", brewerId: m.id, method: "espresso", doseG: 18, waterG: 36, basket: { name: "Double" }, steps: [] })).body;
+  const out = (await call("GET", `/recipes/${r.id}/coffeejson`)).body;
+  const doc = JSON.stringify(out.document ?? out.doc ?? out);
+  assert.match(doc, /Double \(18 g\)/);
+  const read = (await call("POST", "/coffeejson/read", { text: out.text ?? JSON.stringify(out.document ?? out.doc), langs: ["en"], today: "2026-01-01" })).body;
+  assert.deepEqual(read.recipes[0].draft.basket, { id: null, name: "Double", grams: 18 });
+  assert.doesNotMatch(read.recipes[0].draft.notes ?? "", /basket/i);
+});
+
+test("assistant: Brew setup says the basket and when the dose is too big for it", async () => {
+  const m = (await call("POST", "/gear", { type: "brewer", name: "Asked Machine", defaultMethod: "espresso", baskets: [{ name: "Single", grams: 9 }, { name: "Double", grams: 18 }] })).body;
+  const r = (await call("POST", "/recipes", { name: "Asked shot", brewerId: m.id, method: "espresso", doseG: 18, waterG: 36, basket: { name: "Double" }, steps: [] })).body;
+  const tools = assistantContext(db, 1, getSettings(db, 1)).tools;
+  const run = (a) => tools.find((t) => t.name === "brew_setup").run({ recipeId: r.id, ...a }).result;
+  assert.equal(run({}).basket, "Double (18 g)");
+  assert.ok(run({ doseG: 22 }).why.some((w) => /may not fit/.test(w)));
+  assert.equal(run({ basket: "single" }).basket, "Single (9 g)");
+});

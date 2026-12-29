@@ -1,6 +1,7 @@
 // Brew improvement suggestions ("For next time"): made for the brewer after a brew, from how it
 // tasted (everyone who drank it) and how it went (the brewer), with the rules of thumb in
 // catalog/brew-vocab.json or, when the person uses AI, the AI provider. Saved in brew_suggestions.
+import { basketMost, basketWords, readBasket, sameBasket } from "../shared/basket.js";
 import { filtersWords, readFilters, sameFilters } from "../shared/coffeefilter.js";
 import { filterTrial, usedFilter, type TimedBrew } from "../shared/filtertime.js";
 import { filterRow } from "./routes-filters.js";
@@ -16,7 +17,7 @@ import { getSettings } from "./settings.js";
 import { loadBrewVocab } from "./catalog.js";
 import { parseTags, parseSliders } from "./bags.js";
 import { adviseBrew, llmEnabled, llmModel } from "./llm.js";
-import { adviceTrialScale, adviseFromRules, fitBracketToAiden, leansOf, somethingOff, stepWord, pulsesText, doseChange, LEANS, DEFAULT_BREW_ADVICE, type Advice, type AdviceChange, type AdviceInput, type BrewVocab } from "../shared/suggest.js";
+import { overBasket, adviceTrialScale, adviseFromRules, fitBracketToAiden, leansOf, somethingOff, stepWord, pulsesText, doseChange, LEANS, DEFAULT_BREW_ADVICE, type Advice, type AdviceChange, type AdviceInput, type BrewVocab } from "../shared/suggest.js";
 import { bracketAdvice, changedTrialFields, sameTrialPours, sameTrialSetup, type TrialBrew } from "../shared/brew-trial.js";
 import { AIDEN_LIMITS, AIDEN_PROFILES, basketOf, pulsesLogged } from "../shared/aiden.js";
 import { aidenRatioTrial } from "../shared/aidenfit.js";
@@ -61,7 +62,7 @@ export function adviceInput(db: DB, brew: any): AdviceInput & { brew: any } {
   const automatic = !programmed && !!brew.brewerId && (db.prepare("SELECT automatic FROM gear_items WHERE id=?").get(brew.brewerId) as any)?.automatic === 1;
   const method = methodOf(db, brew), grinder = grinderOf(db, brew.grinderId);
   return {
-    brew, automatic, filterTrial: filterTrialFor(db, brew, method, grinder),
+    brew, automatic, maxDoseG: basketMost(brew.basket, loadBrewVocab().vocab.basketRoomG ?? 0), filterTrial: filterTrialFor(db, brew, method, grinder),
     ratings: [brew.brewerDrank === 0 ? null : brew.rating, ...others.map((o) => o.rating)].filter((r): r is number => r != null),
     tasteTags: [...(brew.brewerDrank === 0 ? [] : parseTags(brew.tasteTags)), ...others.flatMap((o) => parseTags(o.tasteTags))],
     processTags: parseTags(brew.processTags), steps: parse(brew.steps),
@@ -119,6 +120,7 @@ export function advicePrompt(db: DB, input: ReturnType<typeof adviceInput>, voca
     `- Coffee: ${input.doseG ?? "?"} g; water: ${input.waterG ?? "?"} g${input.doseG && input.waterG ? ` (1:${(input.waterG / input.doseG).toFixed(1)})` : ""}; water temperature: ${input.tempC != null ? `${input.tempC} °C` : "not recorded"}`,
     input.ground ? `- Grind: ${preGroundWords({ preGround: true, grindSize: b.grindSize })}` : `- Grinder: ${g?.name ?? b.grinderName ?? "unknown"}; ${isBlade(g) ? `a blade grinder, no dial; ground: ${bladeWords(b) ?? "not recorded"}` : `setting: ${grind(input.grindSetting)}`}${range ? `; the grinder's range for this category: ${grind(range.low)} to ${grind(range.high)}` : ""}${er?.min != null && er?.max != null ? `; the dial goes from ${grind(er.min)} to ${grind(er.max)}` : ""}${er ? `; ${er.direction === "finer-up" ? "higher numbers are finer" : "higher numbers are coarser"}` : ""}${er?.step ? `; it moves in steps of ${grind(er.step)}` : ""}${er?.safeMin != null || er?.safeMax != null ? `; stay ${[er?.safeMin != null ? `at or above ${grind(er.safeMin)}` : "", er?.safeMax != null ? `at or below ${grind(er.safeMax)}` : ""].filter(Boolean).join(" and ")}` : ""}${g ? `; trials are sized from burr contact, ${contactDial(g) != null ? `at ${grind(contactDial(g)!)}` : "assumed at 0 (not calibrated)"}` : ""}`,
     `- Water recipe: ${b.waterName ?? "not recorded"}; total time: ${b.totalTimeSec != null ? fmtSec(b.totalTimeSec) : "not recorded"}${b.targetSec != null ? `; target time ${fmtSec(b.targetSec)}${b.totalTimeSec != null ? ` (${targetWords(b.totalTimeSec, b.targetSec, input.targetMarginPct)})` : ""}` : ""}`,
+    ...(basketWords(b.basket) ? [`- Basket: ${basketWords(b.basket)}${input.maxDoseG != null ? `; it takes at most about ${input.maxDoseG} g of coffee, so never suggest a bigger dose` : ""}`] : []),
     ...(filtersWords(b.filters) ? [`- Coffee filter: ${filtersWords(b.filters)}`] : []),
     ...(drinkWords(b) ? [`- Made into: ${drinkWords(b)}. The rating and tasting notes may be of the drink: milk softens bitterness and acidity and hides thinness, so judge the shot (grind, dose, yield, time, temperature) and don't suggest milk changes.`] : []),
     bag ? `- Bag: ${bag.name}${bag.roaster ? ` from ${bag.roaster}` : ""}${bag.origin ? `, ${bag.origin}` : ""}${bag.processMethod ? `, ${bag.processMethod}` : ""}${bag.roastLevel ? `, ${bag.roastLevel} roast` : ""}${days != null ? `, ${days} days off roast` : ""}` : `- Coffee: ${b.coffee ?? "not recorded"}`,
@@ -145,7 +147,7 @@ export function advicePrompt(db: DB, input: ReturnType<typeof adviceInput>, voca
         const a = parse(p.advice) as Advice | null;
         const earlier = asTrial(db, p);
         const changed = changedTrialFields(latest, earlier);
-        const comparison = !sameFilters(latest.filters, earlier.filters) ? `another coffee filter (${filtersWords(earlier.filters)}), so its time says little about the grind` : !sameTrialSetup(latest, earlier) ? "a different setup"
+        const comparison = !sameFilters(latest.filters, earlier.filters) ? `another coffee filter (${filtersWords(earlier.filters)}), so its time says little about the grind` : !sameBasket(latest.basket, earlier.basket) ? `another basket (${basketWords(earlier.basket)}), so its grind and time say little here` : !sameTrialSetup(latest, earlier) ? "a different setup"
           : !sameTrialPours(latest, earlier, changed.length === 1 && changed[0] === "water", changed.length === 1 && changed[0] === "temp", changed.length === 1 && changed[0] === "dose") ? "the pours differed"
           : changed.length > 1 ? `several variables differed: ${changed.join(", ")}`
           : changed.length === 1 ? `only the recorded ${changed[0]} differed` : "the recorded setup matched";
@@ -259,6 +261,7 @@ export function checkAiAdvice(out: { diagnosis: string; headline: string; change
           && (input.method !== "espresso" || c.kind !== "water" || direction !== extractionDirection)) continue;
         const max = from * Math.abs(ratioRule?.percent ?? 6) * scale / 100;
         to = Math.round((from + direction * Math.min(max, Math.abs(to - from))) * 10) / 10;
+        if (c.kind === "dose" && overBasket(input, to)) continue;
         if (input.aidenWater && input.doseG && input.waterG) {
           // One of its half-step ratios, by the coffee (its water has only so many amounts).
           const fits = aidenRatioTrial({ kind: c.kind, to }, input.doseG, input.waterG, basketOf(input.waterG, input.method), input.method === "coldbrew");
@@ -294,7 +297,7 @@ export function checkAiAdvice(out: { diagnosis: string; headline: string; change
 
 export const asTrial = (db: DB, b: any): TrialBrew => ({
   ...b, method: methodOf(db, b), brewerDrank: b.brewerDrank !== 0,
-  grindSetting: numberOrNull(b.grindSetting), filters: readFilters(b.filters), steps: parse(b.steps), timeline: parse(b.timeline), sliders: parseSliders(b.sliders), processTags: parseTags(b.processTags),
+  grindSetting: numberOrNull(b.grindSetting), filters: readFilters(b.filters), basket: readBasket(b.basket), steps: parse(b.steps), timeline: parse(b.timeline), sliders: parseSliders(b.sliders), processTags: parseTags(b.processTags),
 });
 
 export function bracketForBrew(db: DB, input: ReturnType<typeof adviceInput>, vocab: BrewVocab): Advice | null {

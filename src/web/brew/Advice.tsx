@@ -1,6 +1,7 @@
 // How a brew tasted / went (tag fields) and "For next time" (brew improvement suggestions): the
 // card after a brew and on its Details page, the banner in Brew setup, and the follow-up that
 // offers to keep a change that worked in the recipe. Rules and words: catalog/brew-vocab.json.
+import { basketWords } from "../../shared/basket";
 import { bladeWords } from "../../shared/blade";
 import { filtersWords, readFilters } from "../../shared/coffeefilter";
 import { preGroundWords } from "../../shared/grindsize";
@@ -360,13 +361,13 @@ export function FollowUpCard({ f, brew, onDone }: { f: FollowUp; brew: Brew; onD
     grinderId: brew.grinderId, grinderName: brew.grinderName, grindSecondary: brew.grindSecondary,
     steps: brewedSteps(brew.steps ?? [], brew.timeline),
     notes: [recipe?.notes, ...f.changes.filter((c) => c.kind === "technique").map((c) => c.text)].filter(Boolean).join("\n") || null,
-    inventoryId: brew.inventoryId, roastLevel, waterId: brew.waterId, waterName: brew.waterName, filters: brew.filters, targetSec: brew.targetSec,
+    inventoryId: brew.inventoryId, roastLevel, waterId: brew.waterId, waterName: brew.waterName, filters: brew.filters, basket: brew.basket, targetSec: brew.targetSec,
     // What the shot was made into, as Re-brew carries it.
     drink: brew.drink ?? null, milkG: brew.milkG ?? null, milkType: brew.milkType ?? null,
   };
   if (!f.better) return <TrialDidNotHelp f={f} brew={brew} onDone={onDone} />;
   const setup = [preGroundWords(brew) ?? bladeWords(brew) ?? fmtGrind(brew.grindSetting, grinder), `${brew.doseG} g coffee / ${brew.waterG} g ${brew.method === "espresso" ? "yield" : "water"}`,
-    brew.tempC != null && temp.fmt(brew.tempC), brew.filters != null && filtersWords(brew.filters), roastLevel && `${roastLevel} roast`].filter(Boolean).join(" · ");
+    brew.tempC != null && temp.fmt(brew.tempC), basketWords(brew.basket), brew.filters != null && filtersWords(brew.filters), roastLevel && `${roastLevel} roast`].filter(Boolean).join(" · ");
   return (
     <section className="card stack" data-testid="follow-up">
       <h3>Trial rated higher</h3>
