@@ -1,3 +1,4 @@
+import type { Accessories } from "../shared/accessories";
 import type { PuckPrep } from "../shared/puckprep";
 import type { Basket, BasketUsed } from "../shared/basket";
 import type { GrindSize } from "../shared/grindsize";
@@ -229,6 +230,7 @@ export interface Recipe {
   basket: BasketUsed;
   /** Puck prep (null = not recorded). */
   puckPrep: PuckPrep;
+  accessories: Accessories;
   /** The roast it was written for (a roast level label; null = the roast nudge's baseline). */
   roastLevel: string | null;
   /** When the whole brew should finish, in seconds. */
@@ -296,6 +298,7 @@ export interface Brew {
   basket: BasketUsed;
   /** Puck prep (null = not recorded). */
   puckPrep: PuckPrep;
+  accessories: Accessories;
   /** Households: false = someone else's brew you drank (only your rating and notes are yours). */
   mine?: boolean;
   /** Who made it, when it isn't you. */

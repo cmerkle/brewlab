@@ -66,8 +66,11 @@ export async function addHistory(api) {
   const tool = async (kind, name) => (await api("POST", "/api/gear", { type: "other", kind, name })).id;
   const wdt = await tool("WDT tool", "Needle WDT tool"), tamper = await tool("Tamper", "Flat tamper");
   const puckPrep = [{ step: "WDT", id: wdt }, { step: "Tamp", id: tamper }];
+  // …and what else is on the counter.
+  const accessory = async (kind, name) => { const g = await api("POST", "/api/gear", { type: "other", kind, name }); return { id: g.id, name: g.name }; };
+  const kettle = await accessory("Kettle", "Gooseneck kettle"), scale = await accessory("Scale", "Coffee scale"), server = await accessory("Server", "Glass server"), pitcher = await accessory("Milk pitcher", "350 ml pitcher");
   let shots = 0;
-  const shot = await api("POST", "/api/recipes", { name: "Morning flat white", brewerId: machine.id, basket: baskets[1], puckPrep, method: "espresso", doseG: 18, waterG: 36, tempC: 93,
+  const shot = await api("POST", "/api/recipes", { name: "Morning flat white", brewerId: machine.id, basket: baskets[1], puckPrep, accessories: [scale, pitcher], method: "espresso", doseG: 18, waterG: 36, tempC: 93,
     grinderId: "k-ultra", grindSetting: 38, targetSec: 30, drink: "Flat white", milkG: 110, milkType: "Whole", steps: [{ label: "Pull the shot", atSec: 0, targetWaterG: 36, detail: null }] });
   RECIPES.push({ recipeId: shot.id, recipeName: shot.name, brewerId: machine.id, brewerName: machine.name, method: "espresso", doseG: 18, waterG: 36, w: 3 });
   const DRINKS = [["Flat white", 110], ["Flat white", 110], ["Latte", 200], ["Cappuccino", 120], ["Cortado", 60], ["Espresso", null]];
@@ -112,6 +115,7 @@ export async function addHistory(api) {
         ...r, w: undefined, grinderId, grinderName, grindSetting: grindOn(grinderId, base + (rnd() - 0.5) * base * 0.1),
         inventoryId: bag?.id ?? null, coffee: bag?.name ?? null, tempC: r.method === "immersion" ? 94 : espresso ? 93 : 96, ...paper(espresso ? 26 + Math.floor(rnd() * 9) : (cone == null ? 150 : 165) + Math.floor(rnd() * 60)),
         ...(espresso ? { basket: baskets[1 + (shots++ % 2)], puckPrep, targetSec: 30, drink, milkG, milkType: milkG ? (rnd() < 0.7 ? "Whole" : "Oat") : null } : {}),
+        accessories: espresso ? (milkG ? [scale, pitcher] : [scale]) : r.method === "pourover" ? [kettle, scale, server] : [kettle, scale],
         rating, waterId, waterName, brewedAt: at.toISOString(),
         // The scales on most rated brews, loosely following the rating: a better cup lands nearer balanced and just right
         // (sour or bitter, weak or strong, either side), cleaner and sweeter.

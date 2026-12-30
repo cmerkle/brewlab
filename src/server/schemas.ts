@@ -1,3 +1,4 @@
+import { MAX_ACCESSORIES } from "../shared/accessories.js";
 import { MAX_DRINK_MG } from "../shared/caffeine.js";
 import { MAX_PREP } from "../shared/puckprep.js";
 import { MAX_BASKETS } from "../shared/basket.js";
@@ -88,6 +89,8 @@ const usedBasket = z.object({ id: str(120), name: z.string().trim().min(1, "Give
 
 /** Puck prep steps and the accessory for each. Null = not recorded; left out = kept. */
 const usedPrep = z.array(z.object({ step: z.string().trim().min(1, "Name the puck prep step").max(60), id: str(100), name: str(200) })).max(MAX_PREP, `At most ${MAX_PREP} puck prep steps`).nullable().optional();
+/** Accessories used, for the record. Null = none recorded; left out = kept. */
+const usedAccessories = z.array(z.object({ id: str(100), name: str(200) })).max(MAX_ACCESSORIES, `At most ${MAX_ACCESSORIES} accessories`).nullable().optional();
 
 /** A drink you didn't brew, for the day's caffeine. */
 export const CaffeineDrinkSchema = z.object({ name: z.string().trim().min(1, "Say what you had").max(100), mg: z.number({ error: "Enter how much caffeine it had" }).positive("Enter how much caffeine it had").max(MAX_DRINK_MG, `At most ${MAX_DRINK_MG} mg`),
@@ -122,6 +125,7 @@ export const RecipeSchema = z.object({
   filters: usedFilters,
   basket: usedBasket,
   puckPrep: usedPrep,
+  accessories: usedAccessories,
   waterId: z.number().int().nullable().optional(),
   waterName: str(200),
   /** The roast the recipe was written for (a roast level; null = the roast nudge's baseline). */
@@ -191,6 +195,7 @@ export const BrewSchema = z.object({
   filters: usedFilters,
   basket: usedBasket,
   puckPrep: usedPrep,
+  accessories: usedAccessories,
   waterId: z.number().int().nullable().optional(),
   waterName: str(200),
   /** How it tasted (your own) and how it went (the brewer's): tags, like a bag's tasting notes. */

@@ -76,7 +76,7 @@ const MEASURED = {
   brews: { ...all("id recipeId brewerId grinderId inventoryId waterId userId", ID), recipeName: "brews_by_recipe_total", brewerName: "brews_by_brewer_total", method: "brews_by_method_total", coffee: "brews_by_coffee_total", doseG: "coffee_used_grams_total",
     waterG: "water_used_grams_total", tempC: "last_brew_temperature_celsius", grinderName: "brews_by_grinder_total", ...all("grindSetting grindSecondary", "- only means something on its own grinder"), steps: "- the recipe's", rating: "brews_by_rating_total", ...all("notes tasteTags processTags", TEXT),
     totalTimeSec: "last_brew_duration_seconds", brewedAt: "brews_by_day_total", drink: "brews_by_drink_total", milkG: "milk_used_grams_total", milkType: "brews_by_milk_total", ...all("preGround grindSize", "brews_by_grind_size_total"), grindTimeSec: "- only means something on its own grinder",
-    basket: "brews_by_basket_total", puckPrep: "brews_by_prep_tool_total", targetSec: "brews_by_target_time_total", caffeineCoffee: "caffeine_estimated_by_day_milligrams", ...all("brewerDrank drankMl", "caffeine_estimated_window_milligrams"), photos: "- files", ...all("aidenProgram timeline", "- one brew's own record"),
+    basket: "brews_by_basket_total", puckPrep: "brews_by_prep_tool_total", accessories: "brews_by_accessory_total", targetSec: "brews_by_target_time_total", caffeineCoffee: "caffeine_estimated_by_day_milligrams", ...all("brewerDrank drankMl", "caffeine_estimated_window_milligrams"), photos: "- files", ...all("aidenProgram timeline", "- one brew's own record"),
     sliders: "brew_scale_answers_total", ...all("roasterNotes roasterNoteScores", "brew_roaster_note_answers_total"), waterName: "brews_by_water_total", filters: "brews_by_filter_total" },
   brew_drinkers: { ...all("brewId userId", ID), rating: "brew_rating_average", ...all("notes tasteTags", TEXT), drankMl: "caffeine_estimated_window_milligrams", sliders: "brew_scale_answers_total", roasterNoteScores: "brew_roaster_note_answers_total" },
   inventory_items: { ...all("id ownerId", ID), name: "bag_remaining_grams", roaster: "bags_by_roaster_total", origin: "bags_by_origin_total", processMethod: "bags_by_process_total", decaffeination: "caffeine_estimated_by_day_milligrams", roastLevel: "bags_by_roast_level_total", roastDate: "bag_days_off_roast", purchaseDate: "bags_bought_by_month_total",
@@ -110,7 +110,7 @@ test("every stored field is in the metrics, or has a reason not to be", () => {
 /** What a share can't carry, and why. Everything else has to come back as it went. */
 const NOT_SHARED = {
   recipes: { ...all("inventoryId coffee", "the coffee goes as its own part of the file"), favorite: "your own", coffeejson: "the opened file itself", ...all("brewerName grinderName", "read back as your own gear"),
-    ...all("waterId waterName grindSecondary roastLevel preGround", "said as not included") },
+    ...all("waterId waterName grindSecondary roastLevel preGround accessories", "said as not included") },
   bags: { ...all("amountG price purchaseDate openedDate finishedDate frozenPeriods rating notes url source photo status", "your own, never shared"), coffeejson: "the opened file itself", elevation: "elevationLow and elevationHigh", decaffeination: "shared as decaf only, and said", grindSize: "the bag's own setting", preGround: "the coffee's form" },
 };
 test("a recipe and a coffee come back from CoffeeJSON as they were, or the share says what's missing", async () => {
@@ -126,9 +126,10 @@ test("a recipe and a coffee come back from CoffeeJSON as they were, or the share
     const grinder = await call("POST", "/gear", { name: "Example Grinder", type: "grinder", units: "clicks", coffeejsonId: "1zpresso-zp6", grindRanges: { min: 0, max: 100, step: 1, methods: { espresso: { low: 10, high: 20 } } } });
     const blade = await call("POST", "/gear", { name: "Example Blade", type: "grinder", category: "blade-grinder" });
     const tool = await call("POST", "/gear", { name: "Example Tamper", type: "other", kind: "Tamper" });
+    const scale = await call("POST", "/gear", { name: "Example Scale", type: "other", kind: "Scale" });
     const screen = await call("POST", "/filters", { name: "Example Screen", material: "metal" }), water = await call("POST", "/water", { name: "Example Water", baseId: "distilled", volume: 1, volumeUnit: "L", additives: [] });
     const recipe = { name: "Example Flat White", brewerId: machine.id, method: "espresso", doseG: 18, waterG: 36, tempC: 93, grinderId: grinder.id, grindSetting: 14, grindSecondary: "3", drink: "Flat white", milkG: 120, milkType: "Oat", targetSec: 30, notes: "Purge first.",
-      steps: [{ label: "Pull", detail: "Watch the colour", atSec: 0, targetWaterG: null }], filters: [{ id: screen.id, name: screen.name, n: 1, place: "top" }], basket: { id: "b18", name: "Double", grams: 18 }, puckPrep: [{ step: "WDT", id: null, name: null }, { step: "Tamp", id: tool.id, name: tool.name }],
+      steps: [{ label: "Pull", detail: "Watch the colour", atSec: 0, targetWaterG: null }], filters: [{ id: screen.id, name: screen.name, n: 1, place: "top" }], basket: { id: "b18", name: "Double", grams: 18 }, puckPrep: [{ step: "WDT", id: null, name: null }, { step: "Tamp", id: tool.id, name: tool.name }], accessories: [{ id: scale.id, name: scale.name }],
       waterId: water.id, waterName: water.name, roastLevel: "medium", coffee: "Example Lot" };
     const chopped = { name: "Example Blade Brew", method: "immersion", doseG: 20, waterG: 300, grinderId: blade.id, grindSize: "coarse", grindTimeSec: 12, steps: [{ label: "Pour", detail: "", atSec: 0, targetWaterG: 300 }] };
     const ground = { name: "Example Ground Brew", method: "batch", doseG: 60, waterG: 1000, preGround: true, grindSize: "medium", steps: [] };
@@ -144,7 +145,7 @@ test("a recipe and a coffee come back from CoffeeJSON as they were, or the share
         else assert.equal(plain(got[k]), plain(saved[k]), `${sent.name}: ${k}`);
         came.add(k);
       }
-      if (sent === recipe) for (const said of [/water recipe \(Example Water\)/, /secondary grind/, /roast level/]) assert.match(share.leftOut.join("; "), said);
+      if (sent === recipe) for (const said of [/water recipe \(Example Water\)/, /secondary grind/, /roast level/, /accessories \(Example Scale\)/]) assert.match(share.leftOut.join("; "), said);
       if (sent === ground) assert.match(share.leftOut.join("; "), /pre-ground/);
     }
     settled(keysOf(schemas.RecipeSchema).filter((k) => !came.has(k)), NOT_SHARED.recipes, "recipe fields that don't come back"); assert.deepEqual([...tried], [...came]);

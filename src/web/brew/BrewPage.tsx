@@ -1,3 +1,4 @@
+import { AccessoryLines } from "./AccessoryFields";
 import { useDelete } from "./useDelete";
 import type { ReactNode } from "react";
 import { useBasketNoun } from "./BasketSelect";
@@ -201,12 +202,13 @@ function BrewGear({ b }: { b: Brew }) {
     ...(b.grindSetting == null && !bladeWords(b) ? [["Grinder", grinder, null] as [string, string | null, string | null]] : []),
   ];
   const shown = rows.filter(([, v]) => v);
-  if (!shown.length && !stacked && !b.puckPrep) return null;
+  if (!shown.length && !stacked && !b.puckPrep && !b.accessories) return null;
   return (
     <section className="card brew-section" aria-label="Brewed with">
       <dl className="rows">
         {shown.map(([k, v, note]) => <div key={k}><dt>{k}</dt><dd>{v}{note && <span className="muted"> · {note}</span>}</dd></div>)}
         {stacked && <div className="rows-stack"><dt>{stacked.length > 1 || stacked[0].n > 1 ? "Filters" : "Filter"}</dt><dd><FilterStackView filters={stacked} /></dd></div>}
+        {b.accessories && <div data-testid="brew-accessories"><dt>Accessories</dt><dd><AccessoryLines used={b.accessories} /></dd></div>}
         {/* Last, so it sits right above the steps. */}
         {b.puckPrep && <div><dt>Puck prep</dt><dd><PrepLines prep={b.puckPrep} /></dd></div>}
       </dl>
