@@ -28,6 +28,7 @@
 - The Brew Log's + is a menu: *Log a brew…*, *Use coffee…* (pick a coffee and how much, without opening the Stash) and *Add caffeine…*.
 - On iPhone, the lines between rows of a form or a menu no longer go missing at some scroll positions.
 - A date with a time is two fields, so everything in a form lines up.
+- *Delete* is in every item's ⋯ menu, also for gear, filters, waters and brews in the log. It asks first.
 - Blind shaker is an accessory type, under Puck prep.
 - Settings pickers that don't fit beside their label fill the row below it.
 - Prices always show their cents ($285.80, not $285.8), in the fields and everywhere they're listed.

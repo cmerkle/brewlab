@@ -1,3 +1,4 @@
+import { useDelete } from "./useDelete";
 import { Fragment, type ReactNode } from "react";
 import { basketNoun, basketWords, nouns } from "../../shared/basket";
 import { METHOD_LABELS } from "../../shared/grind";
@@ -45,7 +46,7 @@ export function FoldCard({ name, summary, testId, onEdit, menu, picture, always,
 /** A piece of gear, folded to its name and one line. */
 export function GearCard({ gear: g, photos, onEdit, onDuplicate }: { gear: Gear; /** Something in the list has a photo. */ photos: boolean; onEdit: () => void; onDuplicate: () => void }) {
   const { recipes } = useData();
-  const shapes = useFilterCatalog(), owned = useOwnedRows();
+  const shapes = useFilterCatalog(), owned = useOwnedRows(), del = useDelete();
   const used = recipes.filter((r) => r.brewerId === g.id || r.grinderId === g.id).length;
   const usedWords = used ? `${used} recipe${used > 1 ? "s" : ""}` : null;
   const ranges = Object.keys(g.grindRanges?.methods ?? {}).length;
@@ -76,7 +77,7 @@ export function GearCard({ gear: g, photos, onEdit, onDuplicate }: { gear: Gear;
     <FoldCard name={g.name} summary={summary} testId={`gear-${g.id}`} onEdit={onEdit}
       picture={{ photo: g.photo, tile: photos, icon: grinder ? "grind" : "cup" }}
       always={(open) => <GearCareLines gear={g} dueOnly={!open} />}
-      menu={<Menu label={`More actions for ${g.name}`} items={[{ label: "Duplicate", onClick: onDuplicate, testId: "duplicate" }, { label: "Export Brewlab JSON…", onClick: () => exportItem("gear", g.id), testId: "export-json" }]} />}>
+      menu={<Menu label={`More actions for ${g.name}`} items={[{ label: "Duplicate", onClick: onDuplicate, testId: "duplicate" }, { label: "Export Brewlab JSON…", onClick: () => exportItem("gear", g.id), testId: "export-json" }, { label: "Delete", danger: true, onClick: () => void del.gear(g), testId: "delete" }]} />}>
       {g.details && <p className="small muted">{g.details}</p>}
       <dl className="rows">
         {rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}

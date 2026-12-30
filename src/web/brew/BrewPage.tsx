@@ -1,3 +1,4 @@
+import { useDelete } from "./useDelete";
 import type { ReactNode } from "react";
 import { useBasketNoun } from "./BasketSelect";
 import { PrepLines } from "./PuckPrep";
@@ -62,13 +63,11 @@ function BrewView({ b }: { b: Brew }) {
   }, [bag, b.brewedAt, brews, vocab, settings.restWindows, settings.freshness]);
 
   const ask = () => askAssistant({ kind: "brew", id: b.id, label: b.brewedBy ? `the brew ${b.brewedBy} made you on ${fmtDate(b.brewedAt)}` : `your brew of ${fmtDate(b.brewedAt)}` });
+  const del = useDelete();
   const menu = [
     ...(own ? [{ label: "Edit brew…", onClick: () => dialogs.edit(b), testId: "edit-brew" }, { label: "Duplicate", onClick: () => dialogs.duplicate(b), testId: "duplicate" }] : []),
     own
-      ? { label: "Delete…", danger: true, onClick: async () => {
-        if (!confirm((b.drinkers?.length ?? 0) > 1 ? `Delete this brew? It's also gone from ${b.drinkers!.slice(1).map((d) => d.name).join(" and ")}'s log.` : "Delete this brew?")) return;
-        if (await act(async () => { await api.del(`/api/brews/${b.id}`); await reload(["brews", "bags", "water"]); }, "Brew deleted")) leave();
-      } }
+      ? { label: "Delete", danger: true, testId: "delete", onClick: async () => { if (await del.brew(b)) leave(); } }
       : { label: "Remove from my log…", danger: true, onClick: async () => {
         if (!confirm(`Take this brew out of your log? It stays in ${b.brewedBy ?? "their"}'s.`)) return;
         if (await act(async () => { await api.del(`/api/brews/${b.id}`); await reload(["brews", "bags"]); }, "Removed from your log")) leave();

@@ -1,4 +1,5 @@
 // Gear → Accessories: kettles, scales, puck prep tools and whatever else you own. A record only: brews and recipes don't use them.
+import { useDelete } from "./useDelete";
 import { copyName } from "../../shared/copy";
 import { useState } from "react";
 import { api, type Gear } from "../api";
@@ -36,14 +37,14 @@ export function AccessoriesTab({ onEdit, onDuplicate, onAdd }: { onEdit: (g: Gea
 }
 
 function AccessoryCard({ gear: g, kinds, photos, onEdit, onDuplicate }: { gear: Gear; kinds: AccessoryKind[]; photos: boolean; onEdit: () => void; onDuplicate: () => void }) {
-  const owned = useOwnedRows();
+  const owned = useOwnedRows(), del = useDelete();
   const link = httpUrl(g.url), rows: [string, string][] = [...(g.kind ? [["Type", g.kind] as [string, string]] : []), ...(g.brand ? [["Brand", g.brand] as [string, string]] : []), ...owned(g)];
   return (
     <FoldCard name={g.name} testId={`gear-${g.id}`} onEdit={onEdit} picture={{ photo: g.photo, tile: photos, icon: accessoryIcon(g.kind, kinds) }}
       // The type says more than its heading when several share one (Puck prep).
       summary={[kinds.find((k) => k.label === g.kind)?.group ? g.kind : null, g.brand && !g.name.toLowerCase().includes(g.brand.toLowerCase()) ? g.brand : null].filter(Boolean).join(" · ")}
       always={(open) => <GearCareLines gear={g} dueOnly={!open} />}
-      menu={<Menu label={`More actions for ${g.name}`} items={[{ label: "Duplicate", onClick: onDuplicate, testId: "duplicate" }, { label: "Export Brewlab JSON…", onClick: () => exportItem("gear", g.id), testId: "export-json" }]} />}>
+      menu={<Menu label={`More actions for ${g.name}`} items={[{ label: "Duplicate", onClick: onDuplicate, testId: "duplicate" }, { label: "Export Brewlab JSON…", onClick: () => exportItem("gear", g.id), testId: "export-json" }, { label: "Delete", danger: true, onClick: () => void del.gear(g), testId: "delete" }]} />}>
       {g.details && <p className="small muted accessory-notes">{g.details}</p>}
       {rows.length > 0 && <dl className="rows">{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>}
       {link && <a className="link small accessory-link" href={link} target="_blank" rel="noreferrer">Product page</a>}
@@ -91,9 +92,9 @@ export function AccessoryEditor({ item, copyOf, onClose, onCreated, onConvert, d
       onClose();
     } catch (e: any) { setError(e.message); } finally { setSaving(false); }
   };
+  const del = useDelete();
   const remove = async () => {
-    if (!item || !confirm(`Delete ${item.name}? To keep a record of it, switch on No longer used instead.`)) return;
-    if (await act(async () => { await api.del(`/api/gear/${item.id}`); await reload(["gear"]); }, `${item.name} deleted`)) onClose();
+    if (item && await del.gear(item)) onClose();
   };
   return (
     <FullScreen title={item ? `Edit ${item.name}` : "Add an accessory"} onClose={close}

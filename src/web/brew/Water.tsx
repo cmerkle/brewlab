@@ -1,3 +1,4 @@
+import { useDelete } from "./useDelete";
 import { copyName } from "../../shared/copy";
 import { httpUrl } from "../../shared/url";
 // More → Water: water recipes (a base water, a volume and additives), from the library or your own.
@@ -57,7 +58,7 @@ export function WaterSelect({ id, value, onChange, keptName, label = "Water reci
 export function Water() {
   const { water, loaded } = useData();
   const [editing, setEditing] = useState<WaterRecipe | "new" | null>(null);
-  const [copying, setCopying] = useState<WaterRecipe | null>(null);
+  const [copying, setCopying] = useState<WaterRecipe | null>(null), del = useDelete();
   const [adding, setAdding] = useState(false);
   useAction("add-water", () => setAdding(true));
   useAction("add-own-water", () => setEditing("new"));
@@ -80,7 +81,7 @@ export function Water() {
           <header>
             <h3>{w.name}</h3>
             {w.concentrate ? <span className="tag">concentrate</span> : w.catalogId && <span className="tag">library</span>}
-            <Menu label={`More actions for ${w.name}`} items={[{ label: "Duplicate", onClick: () => setCopying(w), testId: "duplicate" }, { label: "Export Brewlab JSON…", onClick: () => exportItem("waters", w.id), testId: "export-json" }]} />
+            <Menu label={`More actions for ${w.name}`} items={[{ label: "Duplicate", onClick: () => setCopying(w), testId: "duplicate" }, { label: "Export Brewlab JSON…", onClick: () => exportItem("waters", w.id), testId: "export-json" }, { label: "Delete", danger: true, onClick: () => void del.water(w), testId: "delete" }]} />
           </header>
           <dl className="rows">
             <div><dt>Base</dt><dd>{fmtVolume(w.volume, w.volumeUnit)} {w.baseName ?? "water"}</dd></div>
@@ -233,13 +234,9 @@ export function WaterEditor({ water, copyOf, onClose, draft, onSaved, resume, on
       setSaving(false);
     }
   };
+  const del = useDelete();
   const remove = async () => {
-    if (!water || !confirm(`Delete ${water.name}? Recipes and brews that used it keep its name.`)) return;
-    const ok = await act(async () => {
-      await api.del(`/api/water/${water.id}`);
-      await reload(["water", "recipes", "brews"]);
-    }, "Water deleted");
-    if (ok) onClose();
+    if (water && await del.water(water)) onClose();
   };
 
   const concentrateHelp = useInfo("Concentrate", "A concentrate is a stock solution you add by the gram to other waters.");

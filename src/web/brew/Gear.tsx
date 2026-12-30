@@ -1,3 +1,4 @@
+import { useDelete } from "./useDelete";
 import { aidenBaskets, basketNoun, mergeBaskets, nouns, usualNoun } from "../../shared/basket";
 import { useBasketFields, type BasketForm } from "./BasketSelect";
 import { useBrewVocab } from "./Advice";
@@ -372,15 +373,9 @@ export function GearEditor({ item, copyOf, startType = "grinder", template, onCl
       setError(e.message);
     } finally { setSaving(false); }
   };
+  const del = useDelete();
   const remove = async () => {
-    if (!item) return;
-    const n = recipes.filter((r) => r.brewerId === item.id || r.grinderId === item.id).length;
-    if (!confirm(`Delete ${item.name}?${n ? ` ${n} recipe(s) keep working with the recorded name "${item.name}".` : ""}`)) return;
-    const ok = await act(async () => {
-      await api.del(`/api/gear/${item.id}`);
-      await reload(["gear", "recipes", "brews"]);
-    }, `${item.name} deleted`);
-    if (ok) onClose();
+    if (item && await del.gear(item)) onClose();
   };
 
   return (

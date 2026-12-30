@@ -1,4 +1,5 @@
 // Gear → Filters: your coffee filters, the library's, and their editor. Also the list of shapes a brewer or a filter names.
+import { useDelete } from "./useDelete";
 import { copyName } from "../../shared/copy";
 import { OwnedFields, ownedBody, ownedForm, useOwnedRows } from "./GearOwned";
 import { exportItem } from "../ItemsTransfer";
@@ -32,7 +33,7 @@ export function FiltersTab({ openId = null, onLeft }: { openId?: number | null; 
   const [copying, setCopying] = useState<CoffeeFilter | null>(null);
   const [stock, setStock] = useState<{ filter: CoffeeFilter; what: "add" | "past" } | null>(null);
   useEffect(() => { const f = openId == null ? null : filters.find((x) => x.id === openId); if (f) setEditing(f); }, [openId, loaded]);
-  const ownedRows = useOwnedRows(), money = useMoney();
+  const del = useDelete(), ownedRows = useOwnedRows(), money = useMoney();
   useAction("add-gear", () => setAdding(true));
   useAction("add-custom-gear", () => setEditing("new"));
   const shape = (id: string) => cat?.shapes.find((s) => s.id === id)?.label ?? id;
@@ -52,7 +53,7 @@ export function FiltersTab({ openId = null, onLeft }: { openId?: number | null; 
                 ...(f.left != null || countable(f) ? [{ label: "Add a pack…", onClick: () => setStock({ filter: f, what: "add" }), testId: "filter-add-pack" }] : []),
                 { label: "Set on past brews…", onClick: () => setStock({ filter: f, what: "past" }), testId: "filter-past" },
                 { label: "Duplicate", onClick: () => setCopying(f), testId: "duplicate" },
-                { label: "Export Brewlab JSON…", onClick: () => exportItem("filters", f.id), testId: "export-json" }]} />}
+                { label: "Export Brewlab JSON…", onClick: () => exportItem("filters", f.id), testId: "export-json" }, { label: "Delete", danger: true, onClick: () => void del.filter(f), testId: "delete" }]} />}
               always={() => low && <p className="note small" data-testid="filter-low">{f.left! > 0 ? `Running low: ${leftWords(f.left!)}` : leftWords(f.left!)}</p>}
               summary={[f.left != null && !low ? leftWords(f.left) : null, f.brand && !f.name.toLowerCase().includes(f.brand.toLowerCase()) ? f.brand : null, materialWords(f), takes.length ? `fits ${takes.map((g) => takerWords(g, f.fits, basketNoun(g, vocab))).join(", ")}` : null].filter(Boolean).join(" · ")}>
               {f.notes && <p className="small muted">{f.notes}</p>}
@@ -281,14 +282,9 @@ export function FilterEditor({ item, copyOf, onClose, onSaved, draft, resume, on
       setError(e.message);
     } finally { setSaving(false); }
   };
+  const del = useDelete();
   const remove = async () => {
-    if (!item || !confirm(`Delete ${item.name}? Recipes and brews that used it keep its name.`)) return;
-    const ok = await act(async () => {
-      await api.del(`/api/filters/${item.id}`);
-      setFilters((x) => x.filter((y) => y.id !== item.id));
-      await reload(["recipes", "brews"]);
-    }, `${item.name} deleted`);
-    if (ok) onClose();
+    if (item && await del.filter(item)) onClose();
   };
   return (
     <FullScreen title={item ? `Edit ${item.name}` : "Add a filter"} onClose={close}

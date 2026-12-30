@@ -1,3 +1,4 @@
+import { useDelete } from "./useDelete";
 import { prepWords, type PuckPrep } from "../../shared/puckprep";
 import { PrepFields, prepPayload, usePrepStart } from "./PuckPrep";
 import { basketOn, basketWords, type BasketUsed } from "../../shared/basket";
@@ -278,7 +279,7 @@ export const dateBits = (iso: string) => {
 export function BrewEntry({ b, bag, meId, actions, readOnly = false, coffee = true }: {
   b: Brew; bag: Bag | null; meId: number | undefined; actions: ReturnType<typeof useBrewDialogs>; readOnly?: boolean; coffee?: boolean;
 }) {
-  const { gear } = useData();
+  const { gear } = useData(), remove = useDelete();
   const temp = useTemp();
   const title = coffee ? b.coffee ?? b.recipeName ?? "Brew" : b.recipeName ?? "Brew";
   const when = dateBits(b.brewedAt);
@@ -307,6 +308,7 @@ export function BrewEntry({ b, bag, meId, actions, readOnly = false, coffee = tr
         {!readOnly && b.mine !== false && <Menu label="More actions for this entry" items={[
           { label: "Edit", onClick: () => actions.edit(b), testId: "edit-brew" },
           { label: "Duplicate", onClick: () => actions.duplicate(b), testId: "duplicate" },
+          { label: "Delete", danger: true, onClick: () => void remove.brew(b), testId: "delete" },
         ]} />}
         </div>
         {(b.rating != null || recipeChip || b.waterName || drink) && (
@@ -716,13 +718,9 @@ export function BrewForm({ brew, copyOf, onClose, draft, onSaved, resume, onEdit
       setError(e.message);
     } finally { setSaving(false); }
   };
+  const deleting = useDelete();
   const del = async () => {
-    if (!brew || !confirm((brew.drinkers?.length ?? 0) > 1 ? `Delete this brew? It's also gone from ${brew.drinkers!.slice(1).map((d) => d.name).join(" and ")}'s log.` : "Delete this brew?")) return;
-    const ok = await act(async () => {
-      await api.del(`/api/brews/${brew.id}`);
-      await reload(["brews", "bags", "water"]);
-    }, "Brew deleted");
-    if (ok) onClose();
+    if (brew && await deleting.brew(brew)) onClose();
   };
   return (
     <FullScreen title={brew ? "Edit brew" : copyOf ? "Duplicate brew" : "Log a brew"} onClose={close}
