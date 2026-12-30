@@ -2066,7 +2066,7 @@ ul.rows > li > :last-child { min-width: 0; text-align: right; white-space: norma
 /* Recipes are only side by side on a computer: in one column (flex) this would shrink each card to its text. */
 @media (hover: hover) and (pointer: fine) and (min-width: 900px) { html:not(.tabbar) .recipe-rows:has(> .card.open) > .card { align-self: start; } }
 .gear-cards > .fold-card { display: flex; flex-direction: column; }
-.gear-cards:not(:has(> .card.open, .care-line)) > .fold-card > header { flex: 1; }
+.gear-cards:not(:has(> .card.open, .care-line, .note)) > .fold-card > header { flex: 1; } /* a card with a line below its name: the one beside it keeps its name at the top */
 .gear-cards:not(:has(> .card.open)) .fold-title { align-self: start; }
 .gear-cards > .fold-card:has(.gear-thumb) > header { gap: 12px; }
 .gear-cards:has(.gear-thumb) > .fold-card:has(.gear-thumb) .fold-title.fold-title { align-self: center; } /* beside its picture */
@@ -2533,5 +2533,30 @@ div.group > .field:has(> .seg) { padding-block: var(--box-inset); }
   div.group { --box-w: 50%; } /* "Decaffeination" whole */
   div.group > .field:has(> :is(.date-clear, .elev-range)) > :is(label, .label-info) { min-height: 0; margin-top: -2px; padding-bottom: 4px; line-height: 1.35; }
   .grouped .cols.care-every { grid-template-columns: 1.5fr 1fr; } /* "2500 g ground" whole */
-  .fs-foot > .row > button:not(.icon-btn) { padding-inline: 10px; } /* three buttons on one line */
+}
+
+/* Beside another app (Split View, 313px): names and button words stay whole. */
+@media (max-width: 340px) {
+  .recipe .row-head { flex-wrap: wrap; }
+  .recipe .row-head > .row-main { flex: 1 1 calc(100% - 96px); }
+  .recipe .row-head > .primary { order: 1; flex: 1 1 100%; margin-left: 8px; }
+  .rest-table td:first-child { overflow-wrap: normal; padding-left: 0; }
+  .rest-table td > input { width: 100%; min-width: 0; }
+  .fs-foot > .row { gap: 6px; }
+  .fs-foot > .row:has(> button:nth-child(3)) > button:not(.icon-btn) { padding-inline: 6px; }
+  .fs-foot > .row > button:not(.icon-btn) { white-space: nowrap; padding-inline: 6px; font-size: var(--fs-secondary); }
+  div.group > .field:has(.seg):has(input.num) { padding-bottom: 12px; } /* the amount goes under its label */
+  .group .toggles:last-child { padding-block: 12px; }
+  .seg.wide > button { padding-inline: 2px; white-space: nowrap; }
+  .stack-name, .slider-low, .slider-high { overflow-wrap: break-word; }
+  ul.slider-dots > li { grid-template-columns: min-content minmax(0, 1fr) min-content; }
+  .dial-compare thead th:first-child, .dial-compare tbody th { width: 24%; padding-right: 2px; }
+  .dial-compare :is(th, td) { font-size: var(--fs-small); padding-inline: 1px; }
+  .pick .card-actions { gap: 4px; flex-wrap: nowrap; }
+  .pick .card-actions > button { padding-inline: 10px; white-space: nowrap; }
+  .pref-row:has(.unit-box) { padding-bottom: 4px; } /* its box goes under the words */
+  .range-row { padding-bottom: 12px; }
+  .accent-swatches { gap: 0; }
+  .accent-swatch { margin: 2px; } /* seven in a row */
+  .card > .care-history:last-child { margin-bottom: -4px; } /* its rows are two lines */
 }

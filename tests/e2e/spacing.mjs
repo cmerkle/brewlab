@@ -34,7 +34,7 @@ export function spacingInPage({ isDialog }) {
       // Letters are shorter than their line: capital height is about .72 of the size, centred a little high.
       const f = parseFloat(st(el).fontSize);
       const trim = Math.max(0, (rs[0].height - f * .76) / 2);
-      ink.push({ el, box: false, l: Math.min(...rs.map((x) => x.left)), r: Math.max(...rs.map((x) => x.right)), t: rs[0].top + trim, b: rs.at(-1).bottom - trim });
+      ink.push({ el, box: false, l: Math.min(...rs.map((x) => x.left)), r: Math.max(...rs.map((x) => x.right)), t: rs[0].top + trim, b: Math.min(rs.at(-1).bottom, st(el).webkitLineClamp !== "none" ? r.bottom : Infinity) - trim }); // lines a clamp hides don't count
       // A word split in the middle.
       if (rs.length > 1 && st(el).whiteSpace !== "pre" && !el.closest("code, pre, .cmd, a[href^=http]")) {
         const s = n.textContent; let last = null;
