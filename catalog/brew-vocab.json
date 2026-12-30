@@ -179,10 +179,12 @@
     { "label": "Scale", "plural": "Scales", "aliases": ["coffee scale"], "icon": "scale" },
     { "label": "Server", "plural": "Servers", "aliases": ["carafe", "range server", "decanter"], "icon": "server" },
     { "label": "Storage", "plural": "Storage", "aliases": ["canister", "container"], "icon": "storage" },
+    { "label": "Milk pitcher", "plural": "Milk pitchers", "aliases": ["pitcher", "milk jug", "steaming pitcher", "frothing pitcher"], "icon": "pitcher" },
     { "label": "Tamper", "plural": "Tampers", "group": "Puck prep", "icon": "tool" },
     { "label": "WDT tool", "plural": "WDT tools", "aliases": ["wdt"], "group": "Puck prep", "icon": "tool" },
     { "label": "Distributor", "plural": "Distributors", "aliases": ["leveler", "leveller"], "group": "Puck prep", "icon": "tool" },
     { "label": "Dosing funnel", "plural": "Dosing funnels", "aliases": ["funnel"], "group": "Puck prep", "icon": "tool" },
+    { "label": "Dosing cup", "plural": "Dosing cups", "aliases": ["dose cup"], "group": "Puck prep", "icon": "tool" },
     { "label": "Blind shaker", "plural": "Blind shakers", "aliases": ["shaker", "dosing shaker"], "group": "Puck prep", "icon": "tool" }
   ],
   "grindSizesAbout": "Grind sizes in words, for pre-ground coffee and blade grinders, finest first. 'suits' and 'looks' describe a size; 'sizesFor' lists the sizes a method is usually brewed with, the usual one first. A bag ground to another size gets a note when it's brewed, never a refusal. From the grind charts in 'grindSizesSources'. They disagree a little (moka is medium-fine at its fine end; a drip machine is medium for flat baskets and medium-fine for cone ones), so a method lists each size they give. The Rapid Brewer isn't on them: it sits between AeroPress and pour-over, like in Brewlab's grind categories.",

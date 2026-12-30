@@ -24,6 +24,7 @@ const TILE_ICONS = {
   kettle: "M6 9h9l1.5 11h-12L6 9ZM8 9a2.5 2.5 0 0 1 5 0M15.5 13l3-1.5L20 6h2M6 11H3.5v6H5",
   scale: "M4 6h16v13H4zM4 14.5h16M8 17h3M7 6V4h10v2",
   server: "M8 3h8M9 3v4L5.5 15a4 4 0 0 0 3.7 5.5h5.6a4 4 0 0 0 3.7-5.5L15 7V3M6.5 13h11",
+  pitcher: "M4 5h12.5v3l1.3 9.2a3 3 0 0 1-3 3.3H9a3 3 0 0 1-3-3.3L7.2 9 4 5ZM16.7 8.5H20v7h-2.4",
   storage: "M6 7h12v13H6zM5 3.5h14V7H5zM6 13h12",
   tool: "M9 3h6v4.5l-1.5 2V14h-3V9.5L9 7.5V3ZM6 14h12v3.5H6zM7.5 20.5h9",
   caffeine: "M13 2 5 14h6l-1 8 9-13h-6l1-7Z",

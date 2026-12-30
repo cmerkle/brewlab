@@ -776,7 +776,7 @@ const BrewVocabSchema = z.object({
   milkTypes: z.array(z.object({ label: z.string().min(1).max(40), aliases: z.array(z.string().min(1).max(40)).optional() })).max(40).default([]),
   accessoriesAbout: z.string().optional(),
   accessories: z.array(z.object({ label: z.string().min(1).max(40), plural: z.string().min(1).max(40), aliases: z.array(z.string().min(1).max(40)).optional(), group: z.string().min(1).max(40).optional(),
-    icon: z.enum(["kettle", "scale", "server", "storage", "tool"]) }).strict()).max(40).default([]),
+    icon: z.enum(["kettle", "scale", "server", "storage", "pitcher", "tool"]) }).strict()).max(40).default([]),
   grindSizesAbout: z.string().optional(),
   grindSizesSources: z.array(z.url({ protocol: /^https$/ })).min(1).optional(),
   grindSizes: z.array(z.object({ id: z.enum(GRIND_SIZES), suits: z.string().min(1).max(60), looks: z.string().min(1).max(60) })).max(GRIND_SIZES.length).default([]),

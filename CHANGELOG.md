@@ -40,7 +40,7 @@
 - Removing a basket that recipes use asks first, and brews made with it keep it.
 - A use of coffee dated on a phone in another time zone than the server opens the bag on the right day.
 - *Delete* is in every item's ⋯ menu, also for gear, filters, waters and brews in the log. It asks first.
-- Blind shaker is an accessory type, under Puck prep.
+- New accessory types: blind shaker and dosing cup, under Puck prep, and milk pitcher.
 - A toggle in a form, such as Whole bean / Pre-ground, is exactly as wide as the fields around it.
 - Settings pickers that don't fit beside their label fill the row below it.
 - Prices always show their cents ($285.80, not $285.8), in the fields and everywhere they're listed.
