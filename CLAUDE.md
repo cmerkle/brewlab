@@ -559,6 +559,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   write-only (`GET /api/aiden/account` → email only), removed with the person; never in exports, backups or logs.
   `/api/aiden/*` is in the demo's `blocked()`. Tests: `tests/aiden.test.mjs` and e2e `aiden.mjs` against
   `tests/fixtures/fellow-stub.mjs` (start the server with `FELLOW_API_URL=http://127.0.0.1:3196/v1`); never the real service.
+- **ROADMAP.md** lists only what isn't built (owner, 2026-12-29): the commit that adds an item takes it off the roadmap and puts it in CHANGELOG.md; check the list again before a release.
 - **Kept in step** (`tests/in-step.test.mjs`; owner, 2026-12-29): lists every form field, POST endpoint, table column and CoffeeJSON field with where the assistant's drafts, `/metrics`
   or a share has it, or why it doesn't. A new one fails there until it's decided: add it to the other side first, and write a reason only when it doesn't belong.
 - **Prometheus metrics** (`src/server/metrics.ts`, `GET /metrics`, text format 0.0.4): off by default
