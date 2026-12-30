@@ -10,6 +10,7 @@ import { chromium, webkit } from "playwright";
 const ENGINE = process.env.BROWSER === "webkit" ? webkit : chromium;
 import fs from "node:fs";
 import { spacingInPage, openAll } from "./spacing.mjs";
+import { bothCss, morePages, sameCss } from "./css-same.mjs";
 
 const BASE = process.env.BASE || "http://localhost:3100";
 const SHOTS = process.env.SHOTS || "";
@@ -635,6 +636,12 @@ async function runPageInner(ctx, pg, v, errs) {
     try {
       if (pg.act) await pg.act(p);
       await p.waitForTimeout(200);
+      // CSS_SAME=<old built css>: only whether the stylesheet still gives the same look (css-same.mjs), as the screen opens and with everything open.
+      if (process.env.CSS_SAME) {
+        const [was, now] = bothCss(); issues = await sameCss(p, was, now);
+        await p.evaluate(openAll, { isDialog: !!pg.dialog }); await p.waitForTimeout(250);
+        for (const x of await sameCss(p, was, now)) if (!issues.includes(x)) issues.push(`${x} (with everything open)`);
+      } else {
       issues = await p.evaluate(auditInPage, { isDialog: !!pg.dialog, deviceW: v.w, deviceH: v.h });
       if (!pg.dialog && !pg.setup && !pg.noNav) issues.push(...(await navChecks(p, v)));
       if (SHOTS) {
@@ -657,6 +664,7 @@ async function runPageInner(ctx, pg, v, errs) {
           await p.screenshot({ path: `${SHOTS}/open--${v.name.replace(/[^\w]+/g, "_")}--${pg.name.replace(/[^\w]+/g, "_")}.png` });
           await p.setViewportSize({ width: v.w, height: v.h });
         }
+      }
       }
     } catch (e) {
       issues.push(`could not open: ${e.message.split("\n")[0]}`);
@@ -748,6 +756,7 @@ async function runSignedIn(v, errs) {
   }
 }
 
+if (process.env.CSS_SAME) PAGES.push(...morePages);
 // Chromium's fake camera (a test pattern) lets the QR scanner show its live view.
 const browser = await ENGINE.launch(ENGINE === chromium ? { args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"] } : {});
 const report = [];

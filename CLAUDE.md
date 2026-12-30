@@ -668,7 +668,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   the top nav. Both show as many tabs as fit, the rest in More (see **More**). iOS 26 standalone bug (WebKit 301108): in `(display-mode: standalone)` the shell uses
   `100lvh`, html `min-height: 100lvh`; don't pin html/body to `height: 100%`. While the on-screen keyboard is up (a text field focused and the visible area 120px+ shorter than before typing: `useKeyboardHidesTabBar`) `html.keyboard` hides the tab bar, which iOS would otherwise slide up above the keyboard. The tab bar ignores
   side safe-area insets and caps the bottom inset at 34px. After a resize (fold, rotate) `useRelayoutOnResize` forces a layout and gives `<main>` its own layer for
-  one frame (`html.repaint`): a layout alone left stale tiles of the old frame on screen. Print (`@media print`, end of styles.css) undoes the shell so the document flows (Safari's Print/PDF only takes the document's own height), hides bars and buttons, and keeps cards whole; `beforeprint`/`afterprint` (ui.tsx) switch to the light colours while printing.
+  one frame (`html.repaint`): a layout alone left stale tiles of the old frame on screen. Print (`@media print`, its own section in styles.css) undoes the shell so the document flows (Safari's Print/PDF only takes the document's own height), hides bars and buttons, and keeps cards whole; `beforeprint`/`afterprint` (ui.tsx) switch to the light colours while printing.
 - **More** (`#/more`, `More` in More.tsx) and the main tabs (owner's choice 2026-12-18): the tabs, in order, are Recipes, Stash, Log,
   Gear, Water, Insights, Discover (when on), Guide, Ratio Calculator (`#/brew/ratio`, the calculator as a page; Brew setup's own
   ratio card is the same thing, so it has no link to it: owner, 2026-12-29) and Settings (`#/more/settings/<tab>`, `Settings`, every preference card in tabs: Brewing (a list of pages), AI & Discover, Account,
@@ -730,7 +730,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   first-paint background); an inline script in index.html sets `data-theme`
   and `theme-color` before the first paint (`applyTheme` after a change). Don't use `prefers-color-scheme` in app CSS.
   README screenshots are all dark (`tests/e2e/screenshots.mjs`).
-  Type and cards (owner-approved card design, 2026-12-18): one type scale as `--fs-*` variables (styles.css "Foundations"); small
+  Type and cards (owner-approved card design, 2026-12-18): one type scale as `--fs-*` variables (top of styles.css); small
   capitals only for metric-card labels and month/date group headings (section headings and quiet-row labels are sentence case);
   metric cards (`MetricCards`, cards.tsx) sit on a 12-track grid: each card's span per container width keeps rows even (a short row is shared) and a card alone in its row is a strip, label left and number right (owner's choice 2026-12-18; Insights' Overview = a hero group of three with Brews made leading, then six); card tiers plain (`--surface`) / raised (`--surface-2`, nested or selected) / featured (`--card-gradient`: page headers and metric
   cards only), no shadows in dark mode. ⋯ and + menus (`.menu-pop`) are glass like iOS's (owner, 2026-12-29): `--menu-tint` over `--menu-glass`, `--card-radius`, a line only between `part`s; nothing they sit in may have its own `backdrop-filter` (the title bar's is on `.top::before`), or the page shows through sharp. What opens over a page (`.menu-pop`, suggestions, the column picker) uses `--pop` with a `--pop-line` outline, lighter than any card (theme.test.mjs). Selection uses the person's accent (segmented controls, tabs, switches, checkboxes, the
@@ -920,7 +920,9 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   - A page's section tabs (Insights, Settings, Discover, Gear: `nav.tabs` with `useTabRow`) are one row that scrolls sideways on every device, never wrapped: the open tab stays in view and a mouse
     wheel scrolls the row (owner's choice 2026-12-26; `tests/e2e/section-tabs.mjs`). Chips and the small in-page tabs wrap when there's a mouse.
   - Before styling anything, find the same thing elsewhere in the app and reuse its class or component. A new look for an existing kind of
-    element is the owner's decision. Change a look in its one rule, for every place at once, and delete the rule it replaces: no overrides piled up at the end of styles.css.
+    element is the owner's decision. Change a look in its one rule, for every place at once, and delete the rule it replaces: no overrides piled up at the end of styles.css. Its last section
+    ("where two parts meet") holds the few rules that only win by coming last. When only tidying the stylesheet, keep the built one from before (`dist/public/assets/index-*.css`) and run
+    `node tests/e2e/check-ui.mjs --same-css <that file>`: every screen, style and state has to come out exactly the same (`--all` for every size, `--light`).
   - **Boxes in a card** (owner, 2026-12-27): every card on the page has `--card-radius`. A box in a grouped form's row sits `--box-inset` (8px) from the
     card's side, top and bottom, with the corner that follows the card's (22 - 8 = 14px, `--radius`); its label and plain values stay 16px in. Rows that
     bring their own padding don't add it to the card's at the top or bottom. The layout audit measures both on every screen.
@@ -953,7 +955,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   - Empty states say what goes there and offer the action; an empty chart has no Table link.
   - Check a UI change in dark and light, on the phone and unfolded, before calling it done.
 - **Editors ask before dropping edits:** pass the form to `useDiscardGuard` and use what it returns for `onClose` and Cancel.
-- **Removing:** × in a tag or chip takes that tag off, × beside a field or row clears or removes it: `className="row-x"`, plain and muted, never a filled circle (two looks, end of styles.css; a test holds it); "Delete" is for a saved item, "Remove" for taking something out of one or off a list, both red. A plain "nothing picked" is "None". Every select has the app's own arrow; a card's title is `--fs-card-title` whatever its heading level.
+- **Removing:** × in a tag or chip takes that tag off, × beside a field or row clears or removes it: `className="row-x"`, plain and muted, never a filled circle (two looks, `.row-x` in styles.css; a test holds it); "Delete" is for a saved item, "Remove" for taking something out of one or off a list, both red. A plain "nothing picked" is "None". Every select has the app's own arrow; a card's title is `--fs-card-title` whatever its heading level.
 - **Back navigation** (always a way back): every dialog uses `FullScreen` — top-left "‹ Back"
   (aria-label "Back"), a history entry, and the left-edge swipe (`useEdgeSwipeBack`; it only counts if the screen kept its size since the touch began: a fold
   or rotation moves a resting thumb's coordinates, which closed Brew setup on an iPhone Duo). After a reload, `dropLeftoverDialogs` (main.tsx, before the first render) steps off the old dialogs' history entries. Never put the only exit at the

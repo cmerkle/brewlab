@@ -4,6 +4,8 @@
 //   --page <regex>   only these screens (names in layout-audit.mjs), while working on one
 //   --view <regex>   other sizes than the five usual ones (VIEWPORTS in layout-audit.mjs); --all: every size
 //   --light          in the light theme (a finding is a finding in both; colours are for the eye)
+//   --same-css <f>   for tidying styles.css: only checks that every screen looks exactly as with <f>, the stylesheet built before (dist/public/assets/index-*.css);
+//                    with months of made-up brews in it, or without them (--bare: a few dialogs look for the demo's own brews)
 //   --verify         runs nothing: fails unless the last full run passed on exactly the UI as it is now
 import { chromium } from "playwright";
 import { spawn } from "node:child_process";
@@ -29,17 +31,17 @@ if (has("--verify")) {
 const built = path.join(root, "dist/server.js"), newest = Math.max(...[...files(path.join(root, "src"))].map((f) => fs.statSync(f).mtimeMs));
 if (!fs.existsSync(built) || fs.statSync(built).mtimeMs < newest) { console.log("The build is older than the source: run `npm run build` first."); process.exit(1); }
 
-const page = val("--page"), view = val("--view"), usual = ["Duo outer portrait", "^iPhone \\(6.1.*portrait", "Split View portrait", "iPhone SE portrait", "Duo inner landscape", "Desktop"];
+const same = val("--same-css"), page = val("--page"), view = val("--view"), usual = ["Duo outer portrait", "^iPhone \\(6.1.*portrait", "Split View portrait", "iPhone SE portrait", "Duo inner landscape", "Desktop"];
 const sizes = has("--all") ? ["iPhone", "Duo outer", "Duo inner (portrait|landscape)", "Split View", "Large foldable", "Desktop"] : view ? [view] : page ? usual.slice(0, 3) : usual;
 const PARTS = 5, jobs = [];
 for (const s of sizes) { if (page) jobs.push({ view: s, part: "" }); else { for (let i = 1; i <= PARTS; i++) jobs.push({ view: s, part: `${i}/${PARTS}` }); jobs.push({ view: s, part: "auth" }); } }
-if (!page) jobs.push({ view: "", part: "fold" });
+if (!page && !same) jobs.push({ view: "", part: "fold" });
 // One browser and server each: about a gigabyte.
 const free = Number(/MemAvailable:\s+(\d+)/.exec(fs.existsSync("/proc/meminfo") ? fs.readFileSync("/proc/meminfo", "utf8") : "")?.[1] ?? os.freemem() / 1024) / 1024 / 1024;
 const lanes = Math.max(1, Math.min(jobs.length, os.cpus().length, 6, Math.floor(free)));
 
 const kept = fs.existsSync(stamp) ? fs.readFileSync(stamp) : null; // looking at a few screens doesn't undo a full check
-fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(path.join(out, "screens"), { recursive: true }); if (kept && (page || view)) fs.writeFileSync(stamp, kept);
+fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(path.join(out, "screens"), { recursive: true }); if (kept && (page || view || same)) fs.writeFileSync(stamp, kept);
 const freePort = () => new Promise((ok) => { const s = net.createServer().listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => ok(port)); }); });
 const servers = new Set(); process.on("exit", () => servers.forEach((s) => s.kill())); for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => process.exit(1));
 async function run(job, n) {
@@ -49,8 +51,10 @@ async function run(job, n) {
   try {
     for (let i = 0; i < 100; i++) { try { if ((await fetch(`${base}/api/health`)).ok) break; } catch {} await new Promise((r) => setTimeout(r, 200)); }
     for (const step of ["demo", "complete"]) { const r = await fetch(`${base}/api/setup/${step}`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }); if (!r.ok) throw new Error(`setup ${step}: ${r.status}`); }
-    const child = spawn("node", ["layout-audit.mjs"], { cwd: here, env: { ...process.env, BASE: base, ONLY: job.view, PART: job.part, PAGE_ONLY: page ?? "", THEME: has("--light") ? "light" : "", SPACING: path.join(out, `${n}.jsonl`), SHOTS: path.join(out, "screens") } });
-    let text = ""; child.stdout.on("data", (d) => (text += d)); child.stderr.on("data", (d) => (text += d));
+    // Months of brews, so every chart has something to draw.
+    if (same && !has("--bare")) await new Promise((ok, no) => spawn("node", ["screenshot-data.mjs"], { cwd: here, env: { ...process.env, BASE: base }, stdio: "ignore" }).on("close", (c) => (c ? no(new Error("the brewing history couldn't be added")) : ok())));
+    const child = spawn("node", ["layout-audit.mjs"], { cwd: here, env: { ...process.env, BASE: base, ONLY: job.view, PART: job.part, PAGE_ONLY: page ?? "", THEME: has("--light") ? "light" : "", SPACING: path.join(out, `${n}.jsonl`), SHOTS: path.join(out, "screens"), ...(same ? { CSS_SAME: path.resolve(same), CSS_TURN: String(n * 5) } : {}) } });
+    let text = ""; child.stdout.on("data", (d) => { text += d; if (same) fs.appendFileSync(path.join(out, "so-far.txt"), d); }); child.stderr.on("data", (d) => (text += d));
     const code = await new Promise((r) => child.on("close", r));
     return { ...job, code, text: died ? `✗ ${died}\n${text}` : text, screens: Number(/Audited (\d+)/.exec(text)?.[1] ?? 0) };
   } finally { server.kill(); servers.delete(server); fs.rmSync(data, { recursive: true, force: true }); }
@@ -78,5 +82,5 @@ fs.writeFileSync(path.join(out, "index.txt"), `${index.join("\n")}\n`);
 const screens = done.reduce((n, r) => n + r.screens, 0);
 if (report) console.log(`\n${report}`);
 console.log(`\n${bad.length ? "✗ Findings above (also .ui-check/report.txt)" : "✓ No findings"}: ${screens} screens in ${Math.round((Date.now() - t0) / 1000)} s. Now look at the ${sheets} sheets in .ui-check/ (index.txt says what's on each).`);
-if (!bad.length && !page && !view) fs.writeFileSync(stamp, JSON.stringify({ ui: checked, screens, at: new Date().toISOString() }));
+if (!bad.length && !page && !view && !same) fs.writeFileSync(stamp, JSON.stringify({ ui: checked, screens, at: new Date().toISOString() }));
 process.exit(bad.length ? 1 : 0);
