@@ -67,8 +67,8 @@ export const CatalogGear = z.object({
   profiles: z.string().optional(),
   /** The coffee filter shapes a brewer takes (ids in catalog/filter-fits.json); `methods` when only for some grind categories. */
   filterFits: z.array(FilterFitSchema).max(MAX_FITS).optional(),
-  /** The baskets it comes with and how much coffee each is made for, only as published (`basketsSource`, not installed). `fit`: a shape of its own. */
-  baskets: z.array(z.object({ id: z.string().regex(/^[a-z0-9-]+$/), name: z.string().min(1).max(100), grams: z.number().positive().max(200), fit: z.string().optional() })).min(1).max(MAX_BASKETS).optional(),
+  /** The baskets it comes with and, as published (`basketsSource`, not installed), how much coffee each is made for. `fits`: the shapes it takes, when not all the brewer's. `mode`: how an Aiden runs it. */
+  baskets: z.array(z.object({ id: z.string().regex(/^[a-z0-9-]+$/), name: z.string().min(1).max(100), grams: z.number().positive().max(200).optional(), fits: z.array(z.string()).max(MAX_FITS).optional(), mode: z.enum(["ss", "batch"]).optional() })).min(1).max(MAX_BASKETS).optional(),
   basketsSource: z.string().regex(/^https:\/\//, "basketsSource must be an https link").optional(),
   /** The same model's id in CoffeeJSON's gear registry (coffeejson.org), for opening and sharing CoffeeJSON recipes. A grinder
       only when it's the same grinder with the same dial; a brewer may be its family (the size is CoffeeJSON's variant). */
@@ -114,7 +114,8 @@ export const CatalogGear = z.object({
   if (g.baskets && g.type !== "brewer") issue("baskets is for brewers", ["baskets"]);
   if (g.baskets && !g.basketsSource) issue("baskets needs basketsSource: where the maker says how much each holds", ["basketsSource"]);
   if (new Set(g.baskets?.map((b) => b.id)).size !== (g.baskets?.length ?? 0) || new Set(g.baskets?.map((b) => b.name.toLowerCase())).size !== (g.baskets?.length ?? 0)) issue("two baskets have the same id or name", ["baskets"]);
-  for (const b of g.baskets ?? []) if (b.fit && !g.filterFits?.some((x) => x.fit === b.fit)) issue(`${b.name}: "${b.fit}" isn't one of this brewer's filterFits`, ["baskets"]);
+  for (const b of g.baskets ?? []) for (const x of b.fits ?? []) if (!g.filterFits?.some((f) => f.fit === x)) issue(`${b.name}: "${x}" isn't one of this brewer's filterFits`, ["baskets"]);
+  if (g.baskets && g.baskets.some((b) => Boolean(b.mode) !== Boolean(g.profiles))) issue("a basket's mode is for brewers with profiles, and each of theirs needs one", ["baskets"]);
   for (const x of g.filterFits ?? []) if (!filterShapes().some((s) => s.id === x.fit)) issue(`"${x.fit}" isn't a shape in catalog/filter-fits.json`, ["filterFits"]);
   if (g.type === "brewer" && !g.defaultMethod)
     issue("a brewer needs a grind category (defaultMethod): which grinder range it uses — espresso, pourover, immersion …", ["defaultMethod"]);
@@ -328,7 +329,7 @@ export function rangeInfoFromCatalog(c: CatalogGearT): GearRangeInfo | null {
 }
 
 /** Only the ones with a size: the library says how much each holds. */
-const entryBaskets = (l: Basket[]) => l.filter((b) => b.grams != null).map((b) => ({ id: b.id, name: b.name, grams: b.grams, ...(b.fit ? { fit: b.fit } : {}) }));
+const entryBaskets = (l: Basket[]) => l.map((b) => ({ id: b.id, name: b.name, ...(b.grams != null ? { grams: b.grams } : {}), ...(b.fits?.length ? { fits: b.fits } : {}), ...(b.mode ? { mode: b.mode } : {}) }));
 
 /**
  * A ready-to-submit library entry for a gear item: a NEW entry for custom gear, or an UPDATE of
@@ -755,6 +756,7 @@ const BrewVocabSchema = z.object({
   basketsAbout: z.string().optional(),
   basketsSources: z.array(z.string()).optional(),
   basketMethods: z.array(z.enum(METHODS)).optional(),
+  basketNames: z.partialRecord(z.enum(METHODS), z.string().min(1).max(20)).optional(),
   basketRoomG: z.number().min(0).max(10).optional(),
   filterNoMethods: z.array(z.enum(METHODS)).optional(),
   filterBuiltInMethods: z.array(z.enum(METHODS)).optional(),

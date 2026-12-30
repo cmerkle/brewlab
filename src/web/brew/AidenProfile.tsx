@@ -2,6 +2,7 @@
 // ratio, bloom, pulses, temperatures) offer only what the Aiden takes, and there's no separate profile to make. Also sending a recipe
 // (and its brew.link), importing a brew.link, and the Fellow account card in Settings → Brewing. All of it shows only when you can see
 // a brewer that takes Aiden profiles (gear `profiles`). Sending goes through Fellow's private service (src/server/fellow.ts).
+import { basketWords as basketName, inMode, usedBasket, type BasketUsed } from "../../shared/basket";
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, type Gear, type Recipe } from "../api";
 import { Switch, copyText, useData, useDemo, useTemp, cToF, FullScreen, Field, focusField, NumInput, TimeInput, CardHead } from "../ui";
@@ -93,8 +94,13 @@ export const aidenCold = (method: string | null | undefined) => method === "cold
  * Which basket, picked before the water (owner's choice 2026-12-25). `onPick` gets the basket and an amount on its dial: the same water
  * when it's there, else the nearest. Switching straight back gives back the water it was.
  */
-function AidenBasketField({ basket, waterG, onPick, idPrefix }: { basket: AidenBasket; waterG: number; onPick: (k: AidenBasket, waterG: number) => void; idPrefix: string }) {
-  const { settings } = useData();
+function AidenBasketField({ basket, waterG, onPick, idPrefix, brewerId, used, onBasket }: { basket: AidenBasket; waterG: number; onPick: (k: AidenBasket, waterG: number) => void; idPrefix: string } & AidenBaskets) {
+  const { settings, gear } = useData();
+  // The brewer's own list; a mode none of its baskets runs in is still there when this brew uses it.
+  const its = gear.find((g) => g.id === brewerId)?.baskets?.filter((b) => b.mode) ?? [], own = inMode(its, basket, used);
+  const list = [...its.map((b) => ({ id: b.id, name: basketName(b)!, mode: b.mode!, b: usedBasket(b) as BasketUsed })), ...(Object.keys(BASKETS) as AidenBasket[]).filter((k) => !its.length || (k === basket && !own)).map((k) => ({ id: `mode-${k}`, name: BASKETS[k], mode: k, b: null as BasketUsed }))];
+  const at = list.find((x) => (own ? x.id === own.id : x.id === `mode-${basket}`)) ?? list[0], both = list.length === 2 && list[0].mode !== list[1].mode && list.every((x) => x.name.length <= 14);
+  const choose = (id: string) => { const to = list.find((x) => x.id === id); if (!to || to.id === at.id) return; onBasket(to.b); pick(to.mode); };
   const moved = useRef<{ from: number; to: number } | null>(null);
   // Another amount picked since: there's nothing to go back to.
   useEffect(() => { if (moved.current && moved.current.to !== waterG) moved.current = null; }, [waterG]);
@@ -107,10 +113,14 @@ function AidenBasketField({ basket, waterG, onPick, idPrefix }: { basket: AidenB
   };
   return (
     <Field label="Basket" htmlFor={`${idPrefix}-basket`}>
-      <Seg big label="Basket" id={`${idPrefix}-basket`} value={basket} onChange={pick} options={(Object.keys(BASKETS) as AidenBasket[]).map((k) => [k, BASKETS[k], { testId: `${idPrefix}-basket-${k}` }] as const)} />
+      {both ? <Seg big label="Basket" id={`${idPrefix}-basket`} value={at.id} onChange={choose} options={list.map((x) => [x.id, x.name, { testId: `${idPrefix}-basket-${x.mode}` }] as const)} />
+        : <select id={`${idPrefix}-basket`} value={at.id} onChange={(e) => choose(e.target.value)}>{list.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}
     </Field>
   );
 }
+
+/** One of the two baskets it comes with (or none recorded): those have their own colours and filters to name. */
+const stock = (used: BasketUsed) => !used || Object.values(BASKETS).some((x) => x.toLowerCase() === used.name.trim().toLowerCase());
 
 /** An amount of water in a basket: the ratio it had, or the strongest the basket takes when that would be too much coffee, and the coffee for it. */
 const amountsIn = (g: number, k: AidenBasket, ratio: number) => {
@@ -119,8 +129,9 @@ const amountsIn = (g: number, k: AidenBasket, ratio: number) => {
 };
 
 /** The basket, right under the brewer (it's the Aiden's dripper; owner's choice 2026-12-27): the filter under it and the water further down follow. */
-export function AidenBasketPick({ recipe, onChange, idPrefix }: { recipe: Pick<AidenRecipe, "waterG" | "ratio" | "basket">; onChange: (doseG: number | null, waterG: number, basket: AidenBasket, ratio: number) => void; idPrefix: string }) {
-  return <AidenBasketField basket={recipe.basket} waterG={recipe.waterG} idPrefix={idPrefix} onPick={(k, g) => { const a = amountsIn(g, k, recipe.ratio); onChange(a.doseG, g, k, a.ratio); }} />;
+type AidenBaskets = { brewerId: string | null; /** Which of its baskets, as recorded. */ used: BasketUsed; onBasket: (b: BasketUsed) => void };
+export function AidenBasketPick({ recipe, onChange, idPrefix, ...its }: AidenBaskets & { recipe: Pick<AidenRecipe, "waterG" | "ratio" | "basket">; onChange: (doseG: number | null, waterG: number, basket: AidenBasket, ratio: number) => void; idPrefix: string }) {
+  return <AidenBasketField basket={recipe.basket} waterG={recipe.waterG} idPrefix={idPrefix} {...its} onPick={(k, g) => { const a = amountsIn(g, k, recipe.ratio); onChange(a.doseG, g, k, a.ratio); }} />;
 }
 
 /**
@@ -128,7 +139,7 @@ export function AidenBasketPick({ recipe, onChange, idPrefix }: { recipe: Pick<A
  * In Brew setup (`weighed`; owner's choice 2026-12-25) you can type the coffee you really use: the water and ratio stay, as they're what
  * the Aiden is set to, until either is picked again.
  */
-export function AidenAmountFields({ recipe, cold, onChange, idPrefix, weighed = false, past = false }: { recipe: Pick<AidenRecipe, "waterG" | "ratio" | "basket"> & { doseG: number | null }; cold: boolean;
+export function AidenAmountFields({ recipe, cold, onChange, idPrefix, weighed = false, past = false, used = null }: { /** The basket picked, when it's one you added. */ used?: BasketUsed; recipe: Pick<AidenRecipe, "waterG" | "ratio" | "basket"> & { doseG: number | null }; cold: boolean;
   onChange: (doseG: number | null, waterG: number, basket: AidenBasket, ratio: number) => void; idPrefix: string; weighed?: boolean; /** The log: the brew is made. */ past?: boolean }) {
   const { settings, limits } = useData();
   const { waterG, doseG, ratio, basket } = recipe, all = aidenAmounts(settings.aidenWater, cold ? undefined : basket), max = maxDose(basket, cold), ratios = aidenRatios(waterG, basket);
@@ -162,7 +173,7 @@ export function AidenAmountFields({ recipe, cold, onChange, idPrefix, weighed = 
       </>}
       {over ? <p className="note" role="status" id="sd-aiden-amounts" data-testid="aiden-dose-note">Fellow's limit for the batch basket is {max} g of coffee; more can overflow.{past ? "" : " Use less to go on."}</p>
         : weighed && !cold && waterG > 0 && doseG != null && Math.abs(doseG - asks) >= 0.05 ? <p className="muted small hint" role="status" data-testid="aiden-weighed">The Aiden {past ? "asked" : "will ask"} for {asks} g. With {doseG} g {past ? "it brewed" : "this brews"} at 1:{Math.round((waterG / doseG) * 10) / 10}. <button type="button" className="link" onClick={() => onChange(asks, waterG, basket, ratio)}>Use {asks} g</button></p> : null}
-      <p className="muted small hint" data-testid="aiden-basket">{BASKETS[basket]} basket: {basket === "ss" ? "#2 wedge filter" : "flat-bottom filter"}{max != null ? `, at most ${max} g of coffee` : ""}.</p>
+      <p className="muted small hint" data-testid="aiden-basket">{stock(used) ? `${BASKETS[basket]} basket: ${basket === "ss" ? "#2 wedge filter" : "flat-bottom filter"}` : `${used!.name}, run as ${BASKETS[basket].toLowerCase()}`}{max != null ? `, at most ${max} g of coffee` : ""}.</p>
     </>
   );
 }
@@ -291,9 +302,9 @@ export function AidenSetupCard({ recipe, theirs, cold, basket: k, program, onIt,
 /** "340 ml", "6½ cups": the number and its unit. */
 const dialParts = (label: string) => { const m = /^(\S+) (.+)$/.exec(label); return { value: m?.[1] ?? label, unit: m?.[2] }; };
 /** What to do at the machine, instead of the timer: the Aiden pours by itself. */
-export function AidenBrewScreen({ run, cold, basket, name, dose, water, grind, blade = "", ground = false, grinderName, filter = null, onResend }: {
+export function AidenBrewScreen({ run, cold, basket, used = null, name, dose, water, grind, blade = "", ground = false, grinderName, filter = null, onResend }: {
   /** The coffee filter(s) picked, in words. */ filter?: string | null;
-  run: AidenRun | null; cold: boolean; basket: AidenBasket;
+  run: AidenRun | null; cold: boolean; basket: AidenBasket; used?: BasketUsed;
   name: string; dose: number; water: number; grind: string; /** On a blade grinder: bladeHow. */ blade?: string; grinderName: string | null; /** Bought ground: weigh it, don't grind it. */ ground?: boolean;
   /** Send it again (removed on the Aiden since). */ onResend?: () => void;
 }) {
@@ -323,7 +334,7 @@ export function AidenBrewScreen({ run, cold, basket, name, dose, water, grind, b
       <section className="card">
         <ol className="aiden-do">
           {ground ? <li>Weigh <b>{dose} g</b> of ground coffee.</li> : <li>Grind <b>{dose} g</b>{grind && !blade ? <> at <b>{grind}</b></> : null}{grinderName ? ` on ${grinderName}` : ""}{blade ? <> <b>{blade}</b></> : null}.</li>}
-          {single ? <li>Put {filter ? <b>{filter}</b> : "a #2 wedge filter"} and the coffee in the green <b>single-serve</b> basket.</li>
+          {!stock(used) ? <li>Put {filter ? <b>{filter}</b> : "the filter"} and the coffee in the <b>{used!.name}</b> basket.</li> : single ? <li>Put {filter ? <b>{filter}</b> : "a #2 wedge filter"} and the coffee in the green <b>single-serve</b> basket.</li>
             : <li>Put {filter ? <b>{filter}</b> : "a flat-bottom filter"} and the coffee in the blue <b>batch</b> basket.</li>}
           <li>Turn the shower head to <b>{single ? "one green dot" : "three blue dots"}</b>.</li>
           <li>Fill the tank with at least {water} ml, and put {single ? `a mug that holds ${water} ml under the basket` : "the carafe in place with its lid on"}.</li>

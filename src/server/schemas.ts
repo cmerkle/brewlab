@@ -417,7 +417,7 @@ export const GearSchema = z.object({
   profiles: z.enum(Object.keys(PROFILE_FORMATS) as [string, ...string[]]).nullable().optional(),
   /** The filter shapes a brewer takes ([] = none said). Omit to keep them. */
   /** The baskets it has. Left out = kept. */
-  baskets: z.array(z.object({ id: str(120), name: z.string().trim().max(100), grams: z.number({ error: "A basket's size must be a number" }).positive("A basket's size must be more than 0 g").max(200, "A basket holds at most 200 g").nullable().optional(), fit: str(60) })).max(MAX_BASKETS).nullable().optional(),
+  baskets: z.array(z.object({ id: str(120), name: z.string().trim().max(100), grams: z.number({ error: "A basket's size must be a number" }).positive("A basket's size must be more than 0 g").max(200, "A basket holds at most 200 g").nullable().optional(), fits: z.array(z.string().min(1).max(60)).max(MAX_FITS).nullable().optional(), mode: z.enum(["ss", "batch"]).nullable().optional() })).max(MAX_BASKETS).nullable().optional(),
   filterFits: z.array(z.object({ fit: z.string().min(1).max(60), methods: z.array(z.enum(METHODS)).max(METHODS.length).optional() })).max(MAX_FITS).nullable().optional(),
   /** The same model's id in CoffeeJSON's gear registry ("hario-v60"), or null. Omit to keep it. */
   coffeejsonId: z.preprocess((x) => (typeof x === "string" ? x.trim().toLowerCase() : x),

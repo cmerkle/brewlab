@@ -1,6 +1,7 @@
 // Coffee filters: papers, cloths, metal discs and puck screens. (filters.ts and brewfilter.ts are the search filters.)
 // Shapes are data (catalog/filter-fits.json): a filter lists the ones it fits, a brewer the ones it takes. A mismatch is
 // never an error (people fold and trim papers): it only decides what's listed first.
+import { sameBasket, withBasket, type Basket, type BasketUsed } from "./basket.js";
 import type { Method } from "./grind.js";
 import { inUse } from "./gear.js";
 
@@ -114,9 +115,10 @@ export function filterField(method: string | null | undefined, brewer: { filterF
   return (v?.filterBuiltInMethods ?? []).includes(method as Method) && !brewer?.filterFits?.length ? "quiet" : "shown";
 }
 
-/** Any of these goes in the brewer, but not for this grind category: the Aiden's other basket. */
-export const otherBasketOnly = (l: FiltersUsed | undefined, mine: readonly { id: number; fits: string[] }[], brewer: { filterFits?: FilterFit[] | null } | null, method: Method | null): boolean =>
-  Boolean(brewer && method && l?.some((f) => { const own = mine.find((m) => m.id === f.id); return own && filterFitsBrewer(own.fits, brewer) === true && filterFitsBrewer(own.fits, brewer, method) === false; }));
+type TakesFilters = { filterFits?: FilterFit[] | null; baskets?: Basket[] | null };
+/** Any of these goes in the brewer, but not in this basket (`used`) or for this grind category: another basket's. */
+export const otherBasketOnly = (l: FiltersUsed | undefined, mine: readonly { id: number; fits: string[] }[], brewer: TakesFilters | null, method: Method | null, used?: BasketUsed): boolean =>
+  Boolean(brewer && (method || used) && l?.some((f) => { const own = mine.find((m) => m.id === f.id); return own && filterFitsBrewer(own.fits, brewer) === true && filterFitsBrewer(own.fits, withBasket(brewer, used)!, method) === false; }));
 
 export interface FilterStart { filters: FiltersUsed; why: "recipe" | "last" | "only" | null }
 /**
@@ -125,18 +127,18 @@ export interface FilterStart { filters: FiltersUsed; why: "recipe" | "last" | "o
  */
 export function startFilters(o: {
   plan: FiltersUsed | undefined; brews: readonly { brewerId: string | null; method?: string | null; brewedAt: string; filters?: FiltersUsed }[];
-  mine: readonly { id: number; name: string; fits: string[] }[]; brewer: { id: string; filterFits?: FilterFit[] | null } | null; method: Method | null; planMethod?: Method | null; vocab: FilterVocab | null | undefined;
+  mine: readonly { id: number; name: string; fits: string[] }[]; brewer: ({ id: string } & TakesFilters) | null; /** The basket it brews in, and the one planned. */ basket?: BasketUsed; planBasket?: BasketUsed; method: Method | null; planMethod?: Method | null; vocab: FilterVocab | null | undefined;
 }): FilterStart {
   const usable = (l: FiltersUsed | undefined): l is UsedFilter[] => l != null && l.every((f) => f.id != null && o.mine.some((m) => m.id === f.id));
   const here = (l: UsedFilter[]) => tidyFilters(l.map((f) => ({ ...f, place: placeFor(o.method, o.vocab, f.place) })));
-  const field = filterField(o.method, o.brewer, o.vocab);
+  const brewer = withBasket(o.brewer, o.basket), field = filterField(o.method, brewer, o.vocab);
   if (field === "hidden") return { filters: null, why: null };
-  const moved = o.planMethod !== undefined && o.planMethod !== o.method && otherBasketOnly(o.plan, o.mine, o.brewer, o.method);
+  const moved = ((o.planMethod !== undefined && o.planMethod !== o.method) || (o.basket != null && o.planBasket != null && !sameBasket(o.basket, o.planBasket))) && otherBasketOnly(o.plan, o.mine, o.brewer, o.method, o.basket);
   if (usable(o.plan) && !moved) return { filters: here(o.plan), why: "recipe" };
   if (!o.brewer) return { filters: null, why: null };
-  const last = o.brews.filter((b) => b.brewerId === o.brewer!.id && (b.method ?? null) === o.method && b.filters != null && !otherBasketOnly(b.filters, o.mine, o.brewer, o.method))
+  const last = o.brews.filter((b) => b.brewerId === o.brewer!.id && (b.method ?? null) === o.method && b.filters != null && !otherBasketOnly(b.filters, o.mine, o.brewer, o.method, o.basket))
     .reduce<{ brewedAt: string; filters?: FiltersUsed } | null>((m, b) => (!m || b.brewedAt > m.brewedAt ? b : m), null);
   if (usable(last?.filters)) return { filters: here(last!.filters!), why: "last" };
-  const fit = field === "shown" && !(o.vocab?.filterBuiltInMethods ?? []).includes(o.method as Method) ? o.mine.filter((f) => filterFitsBrewer(f.fits, o.brewer!, o.method) === true) : [];
+  const fit = field === "shown" && !(o.vocab?.filterBuiltInMethods ?? []).includes(o.method as Method) ? o.mine.filter((f) => filterFitsBrewer(f.fits, brewer!, o.method) === true) : [];
   return fit.length === 1 ? { filters: [{ id: fit[0].id, name: fit[0].name, n: 1, place: placeFor(o.method, o.vocab, null) }], why: "only" } : { filters: null, why: null };
 }

@@ -1,6 +1,6 @@
 import type { PuckPrep } from "../../shared/puckprep";
 import { PrepFields, PrepLines, prepPayload, usePrepStart } from "./PuckPrep";
-import { basketWords, type BasketUsed } from "../../shared/basket";
+import { basketOn, basketWords, type BasketUsed } from "../../shared/basket";
 import { BasketNote, BasketSelect, useBasketStart } from "./BasketSelect";
 import { GrindInput, HoldButton } from "./GrindInput";
 import { filtersWords, otherBasketOnly, type FiltersUsed } from "../../shared/coffeefilter";
@@ -431,9 +431,10 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
   const method = methodFor(aidenWater), otherBasket = method !== planMethod;
   // The filter follows the basket until one is picked here; what's shown is what's logged.
   const prepStart = usePrepStart(plan.puckPrep, plan.brewerId, method), prepNow = prepPick === undefined ? prepStart.prep : prepPick;
-  const basketStart = useBasketStart(plan.basket, plan.brewerId);
-  const basketNow = aiden ? null : basketPick === undefined ? basketStart.basket : basketPick;
-  const filterStart = useFilterStart(plan.filters, plan.brewerId, method, planMethod, basketNow);
+  const itsBaskets = gear.find((g) => g.id === plan.brewerId)?.baskets, basketStart = useBasketStart(plan.basket, plan.brewerId, aiden ? (cold ? null : aidenBasket) : undefined);
+  // On an Aiden the basket goes with the mode it brews in: one picked for the other mode gives way.
+  const basketNow = basketPick === undefined || (aiden && (cold || basketOn(itsBaskets, basketPick)?.mode !== aidenBasket)) ? basketStart.basket : basketPick;
+  const filterStart = useFilterStart(plan.filters, plan.brewerId, method, planMethod, basketNow, plan.basket);
   const filtersNow = filterPick === undefined ? filterStart.filters : filterPick;
   const [phase, setPhase] = useState<"setup" | "timer" | "aiden" | "machine" | "log" | "done">(resume?.phase ?? (startAtLog ? "log" : startAtTimer && !aiden ? (automatic ? "machine" : "timer") : "setup"));
   // Past setup the filter is settled: a brew logged elsewhere meanwhile doesn't change this one's after a reload.
@@ -879,13 +880,15 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
   // Another coffee says for itself whether it's ground.
   const pickBag = (id: number | null) => { setInventoryId(id); setGroundPick(null); setRoasterNoteScores([]); };
   const setAidenAmounts = (d: number | null, w: number, k: AidenBasket, r: number) => { setAidenMoved(false); if (k !== aidenBasket && otherBasketOnly(filterPick, allFilters, gear.find((g) => g.id === plan.brewerId) ?? null, BASKET_METHOD[k])) setFilterPick(undefined); setAidenPick(k); setRatioPick(r); setBoth(d, w); };
+  /** Another basket: a filter picked here that only goes in the last one stays behind. */
+  const pickBasket = (v: BasketUsed) => { setBasketPick(v); if (otherBasketOnly(filterPick, allFilters, gear.find((g) => g.id === plan.brewerId) ?? null, method, v)) setFilterPick(undefined); };
   /** The first groups, as in every brew form: what's brewed, on what; then the filters. */
   const headGroup = (idPrefix: string) => (
     <><div className="group" data-testid={`${idPrefix}-head`}>
       <div className="field static-row"><span className="label">Recipe</span><span className="muted">{plan.name}</span></div>
       <div className="field static-row"><span className="label">Brewer</span><span className="muted">{plan.brewerName ?? "None"}</span></div>
-      {idPrefix === "sd" && aiden && water && !cold ? <AidenBasketPick recipe={{ waterG: aidenWater, ratio: aidenSet, basket: aidenBasket }} onChange={setAidenAmounts} idPrefix="sd" /> : null}
-      {!aiden && <BasketSelect id={`${idPrefix}-basket`} value={basketNow} onChange={setBasketPick} brewerId={plan.brewerId} />}
+      {idPrefix === "sd" && aiden && water && !cold ? <AidenBasketPick recipe={{ waterG: aidenWater, ratio: aidenSet, basket: aidenBasket }} onChange={setAidenAmounts} idPrefix="sd" brewerId={plan.brewerId} used={basketNow} onBasket={pickBasket} /> : null}
+      {!aiden && <BasketSelect id={`${idPrefix}-basket`} value={basketNow} onChange={pickBasket} brewerId={plan.brewerId} />}
     </div>
     {filterPicker(`${idPrefix}-filter`)}</>
   );
@@ -998,7 +1001,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
           <div className="group">
             {aiden && water ? <>
               {aidenMoved && <p className="note" role="status" data-testid="aiden-water-note">Your Aiden can't be set to {fmtG(plan.doseG)} g of coffee with {fmtG(plan.waterG)} g of water, so this brew starts from the closest it can.</p>}
-              <AidenAmountFields recipe={{ waterG: aidenWater, doseG: dose, ratio: aidenSet, basket: aidenBasket }} cold={cold} weighed idPrefix="sd" onChange={setAidenAmounts} />
+              <AidenAmountFields recipe={{ waterG: aidenWater, doseG: dose, ratio: aidenSet, basket: aidenBasket }} cold={cold} weighed idPrefix="sd" used={basketNow} onChange={setAidenAmounts} />
             </> : <RatioFields held={held} idPrefix="sd" method={planMethod} waterLabel={waterLabel} />}
             <BasketNote basket={basketNow} doseG={dose} />
           {!(aiden && cold) && (!automatic || plan.tempC != null || tempC != null) && <Field label="Water temperature" htmlFor="sd-temp" hint={program && askedTemp != null && !onIt ? "Sent to the Aiden for this brew: see the Fellow Aiden card." : undefined}><TempInput id="sd-temp" value={shownTemp} onChange={(c) => { setTempC(c); setTempSet(true); }} /></Field>}
@@ -1061,7 +1064,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
       )}
 
       {phase === "aiden" && (
-        <AidenBrewScreen run={aidenRun ?? runNow()} cold={cold} basket={aidenBasket} name={plan.name} onResend={aidenRecipe && !aidenTheirs && fellow?.connected ? () => setAidenSheet("again") : undefined}
+        <AidenBrewScreen run={aidenRun ?? runNow()} cold={cold} basket={aidenBasket} used={basketNow} name={plan.name} onResend={aidenRecipe && !aidenTheirs && fellow?.connected ? () => setAidenSheet("again") : undefined}
           dose={dose ?? 0} water={water ?? 0} grind={grindSaid} blade={bladeDo} grinderName={choice.grinderName} ground={ground} filter={filtersWords(filtersNow)} />
       )}
 

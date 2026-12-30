@@ -399,7 +399,7 @@ input, select, textarea {
   width: 100%; min-width: 0; max-width: 100%; font: inherit; color: var(--text); background: var(--fill);
   border: 1px solid transparent; border-radius: var(--radius); padding: 10px 12px; min-height: var(--field-h);
 }
-/* Fields that belong together (a picker and your own text, a filter and its basket): one box with a line between its parts. */
+/* Fields that belong together (a picker and your own text): one box with a line between its parts. */
 .joined { background: var(--fill); border-radius: var(--radius); overflow: hidden; min-width: 0; }
 .joined > * { display: block; background-color: transparent; border: 0; border-radius: 0; }
 .joined > * + * { border-top: .5px solid var(--line-strong, var(--line)); }
@@ -1132,18 +1132,6 @@ div.group > .field.list-fields { flex-direction: column; align-items: stretch; g
 .list-line { display: flex; gap: 8px; align-items: center; }
 .grouped .list-line > .grow:first-child { padding-left: calc(16px - var(--box-inset)); } /* words start where the label does; boxes start further out */
 .list-line > input { flex: 1; min-width: 0; width: auto; text-align: left; }
-/* A basket: its name and size on a line, the shape it takes (when asked) under them; a line between two of those. */
-.list-line.basket-line { flex-wrap: wrap; }
-.list-line.basket-fit { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto; }
-@media (max-width: 429px) { /* both names whole: the filter under its basket */
-  .list-line.basket-fit { grid-template-columns: minmax(0, 1fr) auto; }
-  .list-line.basket-fit > .row-x { grid-area: 1 / 2; }
-  .list-line.basket-fit > select + select { grid-column: 1; }
-  .list-line.basket-fit + .basket-fit { border-top: .5px solid var(--line); padding-top: 12px; margin-top: 4px; }
-}
-.list-line.basket-line > .unit-box { flex: none; width: 96px; }
-.list-line.basket-line > .basket-shape { order: 1; flex: 1 0 100%; width: 100%; min-width: 0; max-width: 100%; text-align: left; }
-.list-line.basket-line:has(> .basket-shape) + .basket-line { border-top: .5px solid var(--line); padding-top: 12px; margin-top: 4px; }
 /* A shape, then what it's for under it; the × beside both. */
 .list-line.fit-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 .grouped .list-line.fit-line > select { grid-column: 1; width: 100%; min-width: 0; max-width: 100%; }
@@ -1228,7 +1216,7 @@ div.group > .tag-field .tag-chips { margin-top: 2px; }
 .prep-line > .prep-grip { position: relative; flex: none; display: grid; place-items: center; width: 30px; min-height: 44px; padding: 0; border: 0; background: none; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .prep-line > .prep-grip:is(:hover, :active) { background: none; opacity: 1; transform: none; }
 .is-lifted > .prep-grip { cursor: grabbing; }
-.grouped :is(.prep-line, .basket-fit) > :is(select, input) { width: 100%; min-width: 0; max-width: none; text-align: left; text-align-last: left; text-overflow: ellipsis; }
+.grouped .prep-line > :is(select, input) { width: 100%; min-width: 0; max-width: none; text-align: left; text-align-last: left; text-overflow: ellipsis; }
 @media (prefers-reduced-motion: reduce) { .prep-line { transition: none !important; } }
 .nowrap { white-space: nowrap; }
 .prep-lines > span { display: block; }

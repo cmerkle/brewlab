@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { useBasketNoun } from "./BasketSelect";
 import { PrepLines } from "./PuckPrep";
 import { basketWords as basketName } from "../../shared/basket";
 import { AIDEN_PROFILES, BASKETS, basketOf, basketWords } from "../../shared/aiden";
@@ -187,13 +188,13 @@ function BrewGear({ b }: { b: Brew }) {
   const brewer = gear.find((g) => g.id === b.brewerId), usual = brewer?.defaultMethod;
   // On an Aiden the method is which basket it went in, so that's what it says.
   const at = basketAt(b.waterG, basketOf(b.waterG, b.method), settings.aidenWater);
-  const basket = brewer?.profiles === AIDEN_PROFILES && b.method !== "coldbrew" ? `${BASKETS[at]} basket` : null;
+  const basket = brewer?.profiles === AIDEN_PROFILES && b.method !== "coldbrew" ? (b.basket ? basketName(b.basket) : `${BASKETS[at]} basket`) : null, noun = useBasketNoun(b.brewerId);
   const stacked = useStack(b);
   const rows: [string, ReactNode, string | null][] = [
     ["Brewer", b.brewerName, basket ?? (b.method && b.method !== usual ? METHOD_LABELS[b.method] : null)],
     ["Recipe", b.recipeName, null],
     ["Aiden profile", b.aidenProgram && basket ? `1:${b.aidenProgram.ratio} · ${basketWords(b.aidenProgram, at)}` : null, null],
-    ["Basket", basketName(b.basket), null],
+    [noun, basket ? null : basketName(b.basket), null],
     ["Puck prep", b.puckPrep && <PrepLines prep={b.puckPrep} />, null],
     ["Filter", stacked ? null : filtersWords(b.filters), null],
     ["Drink", drinkWords(b) || null, null],

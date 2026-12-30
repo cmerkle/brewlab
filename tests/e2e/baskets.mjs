@@ -24,18 +24,18 @@ try {
   await ready(0);
   await page.locator("#ge-baskets-g-0").fill("9");
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await page.getByText("Give basket 1 a name.").first().waitFor();
+  await page.getByText("Give the new basket a name.").first().waitFor();
   await page.locator("#ge-baskets-0").fill("Single");
   await page.getByTestId("ge-baskets-add").click();
   await ready(1);
   await page.locator("#ge-baskets-1").fill("Double"); await page.locator("#ge-baskets-g-1").fill("18");
-  await page.getByLabel("Filter shape for Double").selectOption("espresso-58");
+  await page.getByTestId("ge-baskets-group-1").getByRole("button", { name: "Remove filter 1" }).click(); // starts like the first: both shapes
   await shot("gear", page.getByTestId("ge-baskets-add"));
   await page.getByRole("button", { name: "Save", exact: true }).click(); await gone();
   const saved = (await send("GET", "/gear")).find((g) => g.id === m.id);
-  assert.deepEqual(saved.baskets, [{ id: "single", name: "Single", grams: 9, fit: null }, { id: "double", name: "Double", grams: 18, fit: "espresso-58" }]);
+  assert.deepEqual(saved.baskets, [{ id: "single", name: "Single", grams: 9, fits: ["espresso-54", "espresso-58"] }, { id: "double", name: "Double", grams: 18, fits: ["espresso-58"] }]);
   await card.locator("button[aria-expanded]").first().click();
-  await card.getByText("Single (9 g), Double (18 g)").waitFor();
+  await card.getByTestId("takes-filters").getByText(/^Double \(18 g\) · /).waitFor();
   await shot("card", card);
 
   // A recipe picks one; too much coffee for it is said.

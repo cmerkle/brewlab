@@ -122,9 +122,10 @@
     { "label": "Distribute", "aliases": ["level"], "tools": ["Distributor"] },
     { "label": "Tamp", "tools": ["Tamper"] }
   ],
-  "basketsAbout": "Brewers of the basketMethods can list their baskets (single, double). A dose is only called too big when it is more than basketRoomG over what the basket is made for: VST rates its 22 g basket for 21 to 23 g.",
+  "basketsAbout": "Brewers of the basketMethods can list their baskets (single, double), each with its own filters; so can any brewer that brews by itself. basketNames: what a method's brewers call them (an AeroPress has caps); those aren't asked how much coffee they hold. A dose is only called too big when it is more than basketRoomG over what the basket is made for: VST rates its 22 g basket for 21 to 23 g.",
   "basketsSources": ["https://www.essentialutensil.au/cdn/shop/files/VST-Precision-Filter-Basket-Spec-Sheet.pdf"],
-  "basketMethods": ["espresso"],
+  "basketMethods": ["espresso", "moka", "aeropress", "rapid", "batch"],
+  "basketNames": { "aeropress": "Cap" },
   "basketRoomG": 1,
   "filtersAbout": "How the coffee filter field behaves per method: filterPlaceMethods ask whether it sits under or over the coffee, filterNoMethods are brewed without one, and filterBuiltInMethods usually have the brewer's own filter, so the field waits behind Add a filter.",
   "filterPlaceMethods": ["espresso", "rapid", "aeropress"],

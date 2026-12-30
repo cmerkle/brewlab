@@ -11,7 +11,9 @@ import { AutoTextarea, asSuggestions, ErrorBox, Field, FullScreen, ListTextInput
 import { httpUrl } from "../../shared/url";
 import { AddPack, PastBrews } from "./FilterStock";
 import { brewersTaking, countable, isLow, leftWords, COLOR_LABELS, FILTER_COLORS, FILTER_MATERIALS, MATERIAL_LABELS, materialWords, MAX_FITS, type FilterFit } from "../../shared/coffeefilter";
-import { AIDEN_PROFILES, BASKET_METHOD, BASKETS, fitBasket, type AidenBasket } from "../../shared/aiden";
+import { BASKETS } from "../../shared/aiden";
+import { useBrewVocab } from "./Advice";
+import { basketNoun } from "../../shared/basket";
 import { METHOD_LABELS } from "../../shared/grind";
 import { RemoveButton } from "../parts";
 
@@ -24,7 +26,7 @@ export const withFilter = (list: CoffeeFilter[], f: CoffeeFilter) =>
 /** `openId`: opened by a link to one filter (`onLeft` once its editor closes). */
 export function FiltersTab({ openId = null, onLeft }: { openId?: number | null; onLeft?: () => void }) {
   const { filters, gear, loaded, brews, settings } = useData();
-  const cat = useFilterCatalog();
+  const cat = useFilterCatalog(), vocab = useBrewVocab();
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<CoffeeFilter | "new" | null>(null);
   const [copying, setCopying] = useState<CoffeeFilter | null>(null);
@@ -52,13 +54,13 @@ export function FiltersTab({ openId = null, onLeft }: { openId?: number | null; 
                 { label: "Duplicate", onClick: () => setCopying(f), testId: "duplicate" },
                 { label: "Export Brewlab JSON…", onClick: () => exportItem("filters", f.id), testId: "export-json" }]} />}
               always={() => low && <p className="note small" data-testid="filter-low">{f.left! > 0 ? `Running low: ${leftWords(f.left!)}` : leftWords(f.left!)}</p>}
-              summary={[f.left != null && !low ? leftWords(f.left) : null, f.brand && !f.name.toLowerCase().includes(f.brand.toLowerCase()) ? f.brand : null, materialWords(f), takes.length ? `fits ${takes.map((g) => takerWords(g, f.fits)).join(", ")}` : null].filter(Boolean).join(" · ")}>
+              summary={[f.left != null && !low ? leftWords(f.left) : null, f.brand && !f.name.toLowerCase().includes(f.brand.toLowerCase()) ? f.brand : null, materialWords(f), takes.length ? `fits ${takes.map((g) => takerWords(g, f.fits, basketNoun(g, vocab))).join(", ")}` : null].filter(Boolean).join(" · ")}>
               {f.notes && <p className="small muted">{f.notes}</p>}
               <dl className="rows">
                 <div><dt>Material</dt><dd>{materialWords(f)}</dd></div>
                 {f.size && <div><dt>Size</dt><dd>{f.size}</dd></div>}
                 {f.fits.length > 0 && <div><dt>Shape</dt><dd>{f.fits.map(shape).join(", ")}</dd></div>}
-                {takes.length > 0 && <div><dt>Fits your</dt><dd>{takes.map((g) => takerWords(g, f.fits)).join(", ")}</dd></div>}
+                {takes.length > 0 && <div><dt>Fits your</dt><dd>{takes.map((g) => takerWords(g, f.fits, basketNoun(g, vocab))).join(", ")}</dd></div>}
                 {used > 0 && <div><dt>Used in</dt><dd>{used} brew{used === 1 ? "" : "s"}</dd></div>}
                 {f.packSize != null && <div><dt>Pack</dt><dd>{f.packSize}</dd></div>}
                 {ownedRows(f).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
@@ -78,17 +80,18 @@ export function FiltersTab({ openId = null, onLeft }: { openId?: number | null; 
   );
 }
 
-/** "Hario V60 02", or the basket it's for where a brewer has two: "Fellow Aiden's single-serve basket". */
-const takerWords = (g: Gear, fits: string[]) => {
-  const its = g.filterFits?.filter((x) => fits.includes(x.fit)) ?? [], ms = its.some((x) => !x.methods?.length) ? [] : [...new Set(its.flatMap((x) => x.methods!))];
-  const where = ms.map((m) => (g.profiles === AIDEN_PROFILES ? `${BASKETS[m === "batch" ? "batch" : "ss"].toLowerCase()} basket` : METHOD_LABELS[m]));
-  return where.length ? `${g.name}'s ${where.join(" and ")}` : g.name;
+/** "Hario V60 02", or the baskets it's for when it doesn't go in all of them: "Fellow Aiden's single-serve basket". */
+const takerWords = (g: Gear, fits: string[], noun: string) => {
+  const its = g.baskets?.filter((b) => b.fits?.some((x) => fits.includes(x))) ?? [];
+  if (its.length && its.length < g.baskets!.length) return `${g.name}'s ${its.map((b) => (Object.values(BASKETS).includes(b.name) ? b.name.toLowerCase() : b.name)).join(" and ")} ${noun.toLowerCase()}${its.length > 1 ? "s" : ""}`;
+  const at = g.filterFits?.filter((x) => fits.includes(x.fit)) ?? [], ms = at.some((x) => !x.methods?.length) || g.baskets?.length ? [] : [...new Set(at.flatMap((x) => x.methods!))];
+  return ms.length ? `${g.name}'s ${ms.map((m) => METHOD_LABELS[m]).join(" and ")}` : g.name;
 };
 type Size = LibraryFilter["sizes"][number];
 /** A size's own line: the size, which of your brewers takes it and how many come in a pack. */
 function SizeFacts({ size: s }: { size: Size }) {
-  const { gear } = useData();
-  const fits = brewersTaking(s.fits, gear).map((g) => takerWords(g, s.fits)).join(", ");
+  const { gear } = useData(), vocab = useBrewVocab();
+  const fits = brewersTaking(s.fits, gear).map((g) => takerWords(g, s.fits, basketNoun(g, vocab))).join(", ");
   return <span className="small filter-size-facts"><strong>{s.label}</strong><span className="muted">{[fits && `fits your ${fits}`, s.packs?.length && `packs of ${s.packs.join(" or ")}`].filter(Boolean).map((x) => ` · ${x}`).join("")}</span></span>;
 }
 
@@ -205,33 +208,24 @@ function ShapeOptions({ cat, value, none }: { cat: FilterCatalog | null; value: 
   </>;
 }
 
-/** The filter shapes a brewer takes. `aiden`: each beside the basket it goes in (owner, 2026-12-29); any other brewer has a plain list, and what the library knows
- *  about a shape (`methods`) stays with it until the shape is changed. */
-export function FitFields({ id, label, info, values, onChange, aiden = false }: {
-  aiden?: boolean; id: string; label: string; info?: React.ReactNode; values: FilterFit[]; onChange: (v: FilterFit[]) => void;
-}) {
+/** The filters a brewer, or one of its baskets, takes: a plain list of shapes. What the library knows about one (`methods`) stays with it until it's changed. */
+export function FitFields({ id, label, info, values, onChange }: { id: string; label: string; info?: React.ReactNode; values: FilterFit[]; onChange: (v: FilterFit[]) => void }) {
   const cat = useFilterCatalog();
   const { button, panel } = useInfo(label, info);
   const add = useRef<HTMLButtonElement>(null);
-  const inBasket = (fit: string, b: string): FilterFit => (b ? { fit, methods: [BASKET_METHOD[b as AidenBasket]] } : { fit });
-  const bare = aiden ? (Object.keys(BASKETS) as AidenBasket[]).find((b) => !values.some((v) => (fitBasket(v) ?? b) === b)) ?? "" : "";
-  const what = aiden ? "filter" : "shape";
   return (
     <div className="field list-fields" role="group" aria-labelledby={`${id}-label`} data-testid={id}>
-      <div className="label-info"><span className="label" id={`${id}-label`}>{label}</span>{button}</div>
+      <div className="label-info"><span className="label" id={`${id}-label`}>{label}</span>{info ? button : null}</div>
       {panel}
       {values.map((v, i) => (
-        <div className={`list-line ${aiden ? "basket-fit" : ""}`} key={i}>
-          {aiden && <select id={`${id}-${i}-basket`} aria-label={`Basket for filter ${i + 1}`} value={fitBasket(v) ?? ""} onChange={(e) => onChange(values.map((x, j) => (j === i ? inBasket(x.fit, e.target.value) : x)))}>
-            {Object.entries(BASKETS).map(([b, word]) => <option key={b} value={b}>{word}</option>)}<option value="">Both baskets</option>
-          </select>}
-          <select id={`${id}-${i}`} aria-label={aiden ? `Filter ${i + 1}` : `Shape ${i + 1}`} value={v.fit} onChange={(e) => onChange(values.map((x, j) => (j === i ? (aiden ? { ...x, fit: e.target.value } : { fit: e.target.value }) : x)))}>
+        <div className="list-line" key={i}>
+          <select id={`${id}-${i}`} aria-label={`Filter ${i + 1}`} value={v.fit} onChange={(e) => onChange(values.map((x, j) => (j === i ? { fit: e.target.value } : x)))}>
             <ShapeOptions cat={cat} value={v.fit} none="Choose a shape…" />
           </select>
-          <RemoveButton label={`Remove ${what} ${i + 1}`} onClick={() => { onChange(values.filter((_, j) => j !== i)); add.current?.focus(); }} />
+          <RemoveButton label={`Remove filter ${i + 1}`} onClick={() => { onChange(values.filter((_, j) => j !== i)); add.current?.focus(); }} />
         </div>
       ))}
-      <button type="button" className="small-btn" ref={add} disabled={values.length >= MAX_FITS} data-testid={`${id}-add`} onClick={() => onChange([...values, inBasket("", bare)])}>+ Add {values.length ? "another" : "a"} {what}</button>
+      <button type="button" className="small-btn" ref={add} disabled={values.length >= MAX_FITS} data-testid={`${id}-add`} onClick={() => onChange([...values, { fit: "" }])}>+ Add {values.length ? "another" : "a"} filter</button>
     </div>
   );
 }

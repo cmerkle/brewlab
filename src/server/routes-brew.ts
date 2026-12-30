@@ -1,5 +1,5 @@
 import { asksPrep, prepKey, readPrep, tidyPrep, type PuckPrep } from "../shared/puckprep.js";
-import { basketKey, basketOn, readBasketWords, readBasket, readBaskets, tidyBaskets, usedBasket, type BasketUsed } from "../shared/basket.js";
+import { aidenBaskets, basketKey, basketOn, fitsOf, inMode, readBasketWords, readBasket, readBaskets, tidyBaskets, usedBasket, type BasketUsed } from "../shared/basket.js";
 import { GRIND_SIZES, GRIND_SIZE_LABELS, type GrindSize } from "../shared/grindsize.js";
 import { bladeValues, isBlade } from "../shared/blade.js";
 import { roasterNotes, roasterNoteAverage, type RoasterNoteScore } from "../shared/roaster-notes.js";
@@ -46,7 +46,7 @@ import { aidenWaterText, basketAt, fitAidenWater } from "../shared/aidenwater.js
 import { notifyAfterBrew } from "./notify.js";
 import type { Advice, AdviceChange } from "../shared/suggest.js";
 import { filterRow, filterValues } from "./routes-filters.js";
-import { placeFor, colorOf, filterField, filterFitsBrewer, filtersKey, filtersWords, readFilters, tidyFilters, type FiltersUsed } from "../shared/coffeefilter.js";
+import { placeFor, colorOf, filterField, filterFitsBrewer, filtersKey, filtersWords, readFilters, tidyFilters, type FilterFit, type FiltersUsed } from "../shared/coffeefilter.js";
 import { usedFilter } from "../shared/filtertime.js";
 import { keptProgram, type TrialRecipe, changedTrialFields, recipeEditsFromTrial, sameTrialPours, sameTrialSetup } from "../shared/brew-trial.js";
 import { asTrial, grinderOf, makeSuggestion, visibleSuggestionFor, pendingFor } from "./advice.js";
@@ -528,8 +528,8 @@ export function brewRouter(db: DB) {
     if (was && (was.type !== "other" || was.kind) && g.type !== was.type) return bad(res, `${was.name} is ${was.type === "other" ? "an accessory" : `a ${was.type}`}. One kind of gear can't become another: add it as new gear.`);
     const oddFit = g.filterFits?.find((x) => !filterShapes().some((s) => s.id === x.fit));
     if (oddFit) return bad(res, `Unknown filter shape "${oddFit.fit}"`);
-    const oddBasket = g.baskets?.find((x) => x.fit && !filterShapes().some((s) => s.id === x.fit));
-    if (oddBasket) return bad(res, `Unknown filter shape "${oddBasket.fit}"`);
+    const oddShape = g.baskets?.flatMap((x) => x.fits ?? []).find((x) => !filterShapes().some((s) => s.id === x));
+    if (oddShape) return bad(res, `Unknown filter shape "${oddShape}"`);
     let ranges = g.grindRanges ?? null;
     if (g.type === "grinder" && ranges) {
       const err = validateRanges(ranges.methods ?? {});
@@ -562,6 +562,11 @@ export function brewRouter(db: DB) {
     }
     if (g.photo && !(id && visibleRow(db, uidOf(req), "gear", id)?.photo === g.photo) && !mayUsePhoto(db, uidOf(req), g.photo)) return bad(res, photoRefused, 403);
     const t = nowIso();
+    // Left out (an older client): kept. An Aiden always has its two; on any other brewer a basket has no mode.
+    const kept = was && g.type === "brewer" ? db.prepare("SELECT baskets, filterFits, profiles FROM gear_items WHERE id=?").get(id) as { baskets: string | null; filterFits: string | null; profiles: string | null } : null;
+    const aiden = (g.profiles === undefined ? kept?.profiles : g.profiles) === AIDEN_PROFILES, own = g.filterFits === undefined ? parseJ(kept?.filterFits) as FilterFit[] | null : g.filterFits;
+    const said = g.type !== "brewer" ? null : g.baskets === undefined ? readBaskets(kept?.baskets) : g.baskets && tidyBaskets(g.baskets);
+    const baskets = g.type !== "brewer" ? null : aiden ? said ?? aidenBaskets(own) : said?.map(({ mode: _m, ...b }) => b) ?? null, fits = fitsOf(baskets, own);
     const row = {
       name: g.name, type: g.type, brand: g.brand ?? null, details: g.details ?? null, units: blade ? null : g.units ?? null, burrs: blade ? null : g.burrs ?? null,
       espressoCapable: null, variants: j(g.variants ?? null),
@@ -570,9 +575,10 @@ export function brewRouter(db: DB) {
       automatic: g.type === "brewer" ? ((g.automatic ?? AUTOMATIC_KINDS.includes(g.category ?? "")) ? 1 : 0) : null,
       profiles: g.type === "brewer" ? g.profiles ?? null : null,
       coffeejsonId: g.coffeejsonId ?? null,
-      filterFits: g.type === "brewer" && g.filterFits ? j(g.filterFits.map((x) => (x.methods?.length ? x : { fit: x.fit }))) : null,
+      // With baskets, the filters it takes are the ones they do.
+      filterFits: g.type === "brewer" && fits ? j(fits.map((x) => (x.methods?.length ? x : { fit: x.fit }))) : null,
       // Left out (an older client): kept. Null for a grinder.
-      baskets: g.type !== "brewer" ? null : g.baskets ? JSON.stringify(tidyBaskets(g.baskets)) : g.baskets === undefined ? (was ? db.prepare("SELECT baskets FROM gear_items WHERE id=?").pluck().get(id) as string | null : null) : null,
+      baskets: baskets && JSON.stringify(baskets),
 
       category: g.category ?? null, updatedAt: t,
       rangeInfo: blade ? null : g.type === "grinder" && g.rangeInfo !== undefined ? j(cleanRangeInfo(g.rangeInfo, ranges)) : undefined,
@@ -603,7 +609,7 @@ export function brewRouter(db: DB) {
         `UPDATE gear_items SET name=@name, type=@type, brand=@brand, details=@details, units=@units, burrs=@burrs, espressoCapable=@espressoCapable,
          variants=CASE WHEN @keepVariants THEN variants ELSE @variants END, grindRanges=@grindRanges, defaultMethod=@defaultMethod, automatic=CASE WHEN @keepAutomatic THEN automatic ELSE @automatic END, profiles=CASE WHEN @keepProfiles THEN profiles ELSE @profiles END, coffeejsonId=CASE WHEN @keepCj THEN coffeejsonId ELSE @coffeejsonId END, filterFits=CASE WHEN @keepFits THEN filterFits ELSE @filterFits END, category=COALESCE(@category, category), updatedAt=@updatedAt,
          care=CASE WHEN @keepCare THEN care ELSE @care END, baskets=@baskets, photo=@photo, kind=@kind, url=@url, acquiredDate=@acquiredDate, price=@price, retiredDate=@retiredDate, rangeInfo=CASE WHEN @keepInfo THEN rangeInfo ELSE @rangeInfo END WHERE id=@id`,
-      ).run({ ...row, rangeInfo: row.rangeInfo ?? null, keepInfo: row.rangeInfo === undefined && g.type === "grinder" ? 1 : 0, keepAutomatic: g.automatic == null && g.type === "brewer" && previous.type === "brewer" ? 1 : 0, keepProfiles: g.profiles === undefined && g.type === "brewer" ? 1 : 0, keepCj: g.coffeejsonId === undefined ? 1 : 0, keepFits: g.filterFits === undefined && g.type === "brewer" ? 1 : 0, keepCare: g.care === undefined ? 1 : 0,
+      ).run({ ...row, rangeInfo: row.rangeInfo ?? null, keepInfo: row.rangeInfo === undefined && g.type === "grinder" ? 1 : 0, keepAutomatic: g.automatic == null && g.type === "brewer" && previous.type === "brewer" ? 1 : 0, keepProfiles: g.profiles === undefined && g.type === "brewer" ? 1 : 0, keepCj: g.coffeejsonId === undefined ? 1 : 0, keepFits: g.filterFits === undefined && g.type === "brewer" && !row.baskets ? 1 : 0, keepCare: g.care === undefined ? 1 : 0,
         // A grinder's version is cleared with []: null or nothing is a client from before grinders had one.
         keepVariants: g.type === "grinder" && previous.type === "grinder" && g.variants == null ? 1 : 0, id });
       if (was && row.baskets !== was.baskets) followBaskets(id, readBaskets(row.baskets) ?? []);
@@ -1514,7 +1520,7 @@ export function brewRouter(db: DB) {
     if (brewers.length !== new Set(input.data.brewers).size || !ground && grinders.length !== new Set(input.data.grinders).size) return bad(res, "Selected gear is unavailable.");
     // Only what describes the gear: no owner, timestamps or library bookkeeping.
     const gearForPrompt = (g: any) => isBlade(g) ? { id: g.id, name: g.name, brand: g.brand, category: g.category, details: g.details } : describe(g);
-    const describe = ({ id, name, brand, category, details, units, burrs, variants, defaultMethod, grindRanges, baskets }: any) => ({ id, name, brand, category, details, units, burrs, variants, defaultMethod, grindRanges, ...(baskets?.length ? { baskets: baskets.map(({ name, grams }: any) => ({ name, madeForG: grams })) } : {}) });
+    const describe = ({ id, name, brand, category, details, units, burrs, variants, defaultMethod, grindRanges, baskets }: any) => ({ id, name, brand, category, details, units, burrs, variants, defaultMethod, grindRanges, ...(baskets?.length ? { baskets: baskets.map(({ name, grams }: any) => ({ name, ...(grams != null ? { madeForG: grams } : {}) })) } : {}) });
     const bag = inventoryRow(db, row, uid);
     const { others, photo, ownerId, id: _id, createdAt, updatedAt, source, ...coffee } = bag;
     coffee.url = await publicResearchUrl(coffee.url) ?? null;
@@ -1539,7 +1545,7 @@ export function brewRouter(db: DB) {
       ...(grinders.some((g: any) => isBlade(g)) ? [`${grinders.filter((g: any) => isBlade(g)).map((g: any) => g.name).join(", ")}: a blade grinder with no dial. If you choose it, set grindSetting and grindSecondary to null and grindSize to how coarse it should look (${GRIND_SIZES.join(", ")}); don't give a grinding time, since that depends on the grinder. It grinds unevenly with a lot of fines, so avoid espresso and prefer methods that forgive it.`] : []),
       ...(brewers.some((g: any) => g.profiles === AIDEN_PROFILES) ? [`${brewers.filter((g: any) => g.profiles === AIDEN_PROFILES).map((g: any) => g.name).join(", ")}: a programmable brewer that pours by itself, a bloom and then evenly spaced pulses. If you choose it, write the steps that way. ${aidenBrewText()} ${aidenWaterText(getSettings(db, uid).aidenWater)}`] : []),
       ...(selfBrewing.length ? [`${selfBrewing.map((g: any) => g.name).join(", ")}: brews by itself once started. If you choose it, nobody pours: give one step at 0 with the whole water amount (fill it and start), then only what the person does while or after it brews, if anything. No bloom, pulses, swirls or pours. Give a temperature only if the machine is known to let you set one, else null.`] : []),
-      ...(brewers.some((g: any) => g.baskets?.length) ? [`A brewer's baskets say how much coffee each is made for (madeForG). When the brewer you choose lists some, set basket to the one you'd use and keep the dose within ${loadBrewVocab().vocab.basketRoomG ?? 0} g over its size.`] : []),
+      ...(brewers.some((g: any) => g.baskets?.length) ? [`A brewer's baskets say how much coffee each is made for (madeForG). When the brewer you choose lists some, set basket to the one you'd use and keep the dose within ${loadBrewVocab().vocab.basketRoomG ?? 0} g over its size when it says one.`] : []),
       ...(filters.length ? ["filters lists the drinker's coffee filters and the brewers each fits (onlyFor: only with those methods). When one or more fit the brewer you choose, set filterId to the one you'd use, going by the drinker's notes and how past brews with it went; never one that doesn't fit, and null when none does. Don't state how fast a filter runs unless the history shows it."] : []),
       JSON.stringify({ coffee, freshness, ...(filters.length ? { filters: filters.map(({ f, fits }) => ({ id: f.id, name: f.name, brand: f.brand, material: f.material, color: f.color, notes: f.notes,
         fitsBrewers: fits.map((g: any) => { const only = g.filterFits.filter((x: any) => f.fits.includes(x.fit)); return { id: g.id, ...(only.every((x: any) => x.methods?.length) ? { onlyFor: only.flatMap((x: any) => x.methods) } : {}) }; }) })) } : {}), brewers: brewers.map(gearForPrompt), grinders: grinders.map(gearForPrompt), history, userNotes: input.data.notes }),
@@ -1577,7 +1583,7 @@ export function brewRouter(db: DB) {
       const milk = drinkValues({ ...out, milkG: out.milkG != null && out.milkG > 0 && out.milkG <= 2000 ? out.milkG : null });
       // The Aiden's other basket takes another shape: no filter then, rather than the wrong one.
       const fitted = paper && filterFitsBrewer(paper.fits, brewer, out.method) === true ? { filters: [{ id: paper.id, name: paper.name, n: 1, place: null }] } : {};
-      const inBasket = basketOn(brewer.baskets, readBasketWords(out.basket));
+      const inBasket = brewer.profiles === AIDEN_PROFILES ? (out.method === "coldbrew" ? null : inMode(brewer.baskets, out.method === "batch" ? "batch" : "ss", readBasketWords(out.basket))) : basketOn(brewer.baskets, readBasketWords(out.basket));
       const result = RecipeSchema.safeParse({ ...out, ...milk, ...fitted, basket: inBasket ? usedBasket(inBasket) : null, steps, brewerName: brewer.name, grinderId: grinder?.id ?? null, grinderName: grinder?.name ?? null, inventoryId: Number(row.id), coffee: bag.name, roastLevel: bag.roastLevel });
       if (!result.success) return bad(res, "The AI returned an invalid recipe. Try again.", 502);
       res.json(result.data);
@@ -1654,7 +1660,7 @@ export function brewRouter(db: DB) {
           : "You can't look prices up without web search: say so, and never give a price from memory."}`,
         "Coffee can be bought ground: a bag marked preGround (with its grindSize) has no grinder or grind setting, so leave both null for its brews, never suggest a different grind for it, and mention it when its size doesn't suit the method. A recipe can be for ground coffee too (preGround with grindSize, no grinder); left null, it goes by its coffee. For a new bag or recipe set preGround only when the person or the page says so.",
         "A grinder marked bladeGrinder has no dial, ranges or burrs: its brews and recipes have grindSize (how coarse it looks) and grindTimeSec (seconds it ran) in place of grindSetting, both optional. Never work a time out from another grinder's setting or from a dose, and never convert to or from one; use the times in its own brews, and advise grinding a little longer (finer) or shorter (coarser), in pulses with a shake between.",
-        "An espresso machine can list its baskets and how much coffee each is made for; a brew or recipe says which it used in basket, and without that it isn't recorded. In a brew or recipe draft set basket only to a name from that brewer's baskets. For a machine's baskets, use a gear draft's baskets; never guess a size. (A Fellow Aiden's single-serve and batch baskets belong to its profile instead.)",
+        "A brewer can list its baskets (an AeroPress its caps, such as a flow control cap) and how much coffee each is made for; a brew or recipe says which it used in basket, and without that it isn't recorded. In a brew or recipe draft set basket only to a name from that brewer's baskets. For a brewer's baskets or caps, use a gear draft's baskets; never guess a size. (Another basket for a Fellow Aiden is added in its gear editor, which asks how the Aiden runs it.)",
         `Puck prep: an espresso recipe or brew can say what was done before the shot and with which accessory, in puckPrep; without it it isn't recorded. The usual steps: ${(loadBrewVocab().vocab.prepSteps ?? []).map((x) => `${x.label}${x.tools ? ` (${x.tools.join(", ")})` : ""}`).join(", ")}; another step goes in the person's words. In a draft set puckPrep only when it's said or asked for, with the whole list in the order it's done; name a tool only by the id of one of their accessories.`,
         "Coffee filters (papers, cloths, metal filters, puck screens) are in the snapshot, and coffee_filters has more on them. A brew or recipe says which it used in filter; without that it isn't recorded, which is not the same as \"No filter\". In a brew or recipe draft, set filters by id when the person names one of theirs or the recipe it follows has one, leave it null when not said, and set noFilter true only when they say it was made without one. For a new filter, look for it with coffee_filters (library: true) and give its libraryId and size when it's there; otherwise fill only what's known. How many are left is worked out from the brews and only the person sets it: point them to the filter's editor in Gear, Filters (Count what's left, or add a pack). Say one filter runs faster or tastes better than another only from the person's own cups (compared in coffee_filters, or brew_troubleshoot), never from general knowledge as a fact, and don't change a grind for a filter by itself.",
         "Use the person's settings: when they give no ratio, use the snapshot's defaultRatio. For a brew or recipe based on an existing recipe at another dose, with another bag or another grinder, call brew_setup and use its numbers, the same ones Brew setup shows. For what to change to improve a brew (sour, bitter, weak, too fast…), call brew_troubleshoot, base the advice on its rules of thumb and say which brew and words it used. For a water draft, call water_recipes with library: true and use its base and additive ids and units; never invent mineral strengths.",

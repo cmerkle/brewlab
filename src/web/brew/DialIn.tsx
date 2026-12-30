@@ -28,6 +28,7 @@ import { timelineDiffs } from "../../shared/timeline";
 import { MetricCards, grindMetric, type Metric } from "../cards";
 import { useBrewVocab, SliderDots } from "./Advice";
 import { Seg } from "../parts";
+import { useBasketNoun } from "./BasketSelect";
 
 type Tab = "best" | "settings" | "compare" | "compass" | "progress";
 const TABS: { id: Tab; label: string }[] = [{ id: "best", label: "Best" }, { id: "settings", label: "Settings" }, { id: "compare", label: "Compare" }, { id: "compass", label: "Compass" }, { id: "progress", label: "Progress" }];
@@ -40,7 +41,8 @@ export function DialIn({ bag, brews, win, dialogs }: {
   const temp = useTemp();
   const [tab, setTab] = usePref<Tab>("coffee.dialInTab", "best");
   const grind = (b: DialBrew, n: number) => fmtGrind(n, gear.find((g) => g.id === b.grinderId) ?? null);
-  const fmt = useMemo(() => ({ grind, temp: (c: number) => temp.fmt(c) }), [gear, temp]); // eslint-disable-line react-hooks/exhaustive-deps
+  const noun = useBasketNoun([...brews].reverse().find((b) => b.basket)?.brewerId ?? null);
+  const fmt = useMemo(() => ({ grind, temp: (c: number) => temp.fmt(c), basket: noun }), [gear, temp, noun]); // eslint-disable-line react-hooks/exhaustive-deps
   const filter = useDialFilter(brews);
   const rated = brews.filter((b) => b.rating != null);
   if (!rated.length) return (
@@ -118,13 +120,13 @@ function cmpRows(bag: BagLife, gear: Gear[], fmt: Fmt): CmpRow[] {
     { label: "Recipe", get: (x) => x.recipeName },
     { label: "Brewer", get: (x) => x.brewerName },
     { label: "Water", get: (x) => x.waterName },
-    { label: "Basket", get: (x) => basketWords(x.basket) },
+    { label: fmt.basket, get: (x) => basketWords(x.basket) },
     { label: "Puck prep", get: (x) => prepWords(x.puckPrep) },
     { label: "Filter", get: (x) => filtersWords(x.filters) },
   ];
 }
 
-type Fmt = { grind: (b: DialBrew, n: number) => string; temp: (c: number) => string };
+type Fmt = { grind: (b: DialBrew, n: number) => string; temp: (c: number) => string; basket: string };
 
 function BestTab({ bag, brews, fmt, gear, dialogs, onAll }: { bag: BagLife; brews: Brew[]; fmt: Fmt; gear: Gear[]; dialogs: { open: (b: Brew) => void; rebrew: (b: Brew) => void }; onAll: () => void }) {
   const best = bestCup(brews)!;
@@ -317,6 +319,7 @@ function useDialFilter(brews: Brew[]) {
 }
 
 function FilterBar({ f }: { f: ReturnType<typeof useDialFilter> }) {
+  const noun = useBasketNoun(f.latest?.brewerId ?? null);
   const n = f.cups.filter((b) => b.rating != null).length;
   const latest = f.latest;
   const what = f.mode === "comparable" && latest ? [latest.brewerName ?? "no brewer", groundWith(latest) ?? "no grinder", basketWords(latest.basket), filtersWords(latest.filters)].filter(Boolean).join(" · ") : null;
@@ -332,7 +335,7 @@ function FilterBar({ f }: { f: ReturnType<typeof useDialFilter> }) {
             if (opts.length < 2) return null;
             return (
               <label key={k} className="dial-filter-pick">
-                <span className="muted small">{FILTER_LABELS[k]}</span>
+                <span className="muted small">{k === "basket" ? noun : FILTER_LABELS[k]}</span>
                 <select value={f.filter[k] == null ? "" : `=${f.filter[k]}`} onChange={(e) => f.setCustom({ ...f.filter, [k]: e.target.value === "" ? null : e.target.value.slice(1) })} data-testid={`dial-filter-${k}`}>
                   <option value="">Any</option>
                   {/* From Same setup: that filter, with the cups that don't say. */}
@@ -406,7 +409,7 @@ function SettingsTab({ bag, filter, gear, win, fmt, dialogs }: { bag: BagLife; f
   const choices = useMemo(() => ratingDrivers(cups, (b) => outcomeOf(b, outcome.id), [
     { id: "recipe", label: "Recipe", get: (b) => b.recipeName ?? "No recipe" },
     { id: "water", label: "Water recipe", get: (b) => b.waterName ?? "No water recipe" },
-    { id: "basket", label: "Basket", get: (b) => basketWords(b.basket) },
+    { id: "basket", label: fmt.basket, get: (b) => basketWords(b.basket) },
     { id: "prep", label: "Puck prep", get: (b) => prepWords(b.puckPrep) },
     { id: "filter", label: "Filter", get: (b) => filtersWords(b.filters) },
     { id: "brewer", label: "Brewer", get: (b) => b.brewerName },

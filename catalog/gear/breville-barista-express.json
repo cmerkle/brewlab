@@ -1,6 +1,6 @@
 {
   "id": "breville-barista-express",
-  "version": 2,
+  "version": 3,
   "name": "Breville Barista Express",
   "brand": "Breville",
   "type": "brewer",
@@ -8,14 +8,23 @@
   "category": "espresso-machine",
   "details": "Espresso machine — 54mm portafilter (not 58mm).",
   "variants": [
-    "54mm portafilter",
-    "Single basket",
-    "Double basket"
+    "54mm portafilter"
   ],
   "defaultMethod": "espresso",
   "filterFits": [
     {
       "fit": "espresso-54"
     }
-  ]
+  ],
+  "baskets": [
+    {
+      "id": "single",
+      "name": "Single"
+    },
+    {
+      "id": "double",
+      "name": "Double"
+    }
+  ],
+  "basketsSource": "https://www.breville.com/en-au/product/BES870"
 }

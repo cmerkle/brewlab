@@ -52,6 +52,7 @@ export interface BrewVocab {
   prepMethods?: Method[];
   /** Whose brewers have baskets to list, and how far over a basket's size a dose may go before it's called too big. */
   basketMethods?: Method[];
+  basketNames?: Partial<Record<Method, string>>;
   basketRoomG?: number;
   filterNoMethods?: Method[];
   filterBuiltInMethods?: Method[];

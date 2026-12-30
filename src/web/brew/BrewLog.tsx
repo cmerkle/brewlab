@@ -1,7 +1,7 @@
 import { prepWords, type PuckPrep } from "../../shared/puckprep";
 import { PrepFields, prepPayload, usePrepStart } from "./PuckPrep";
-import { basketWords, type BasketUsed } from "../../shared/basket";
-import { BasketNote, BasketSelect, useBasketStart } from "./BasketSelect";
+import { basketOn, basketWords, type BasketUsed } from "../../shared/basket";
+import { BasketNote, BasketSelect, useBasketNoun, useBasketStart } from "./BasketSelect";
 import { offered } from "../../shared/gear";
 import { GrindInput } from "./GrindInput";
 import { BladeFields, GroundFields, beansChange, bladeValue, groundValue, type GroundValue } from "./GrindFields";
@@ -354,6 +354,7 @@ export function BrewFacts({ brew: b, stepsOpen = false }: { brew: Brew; stepsOpe
   const grind = grindLabel(b, gear);
   const bt = b.targetSec ?? null;
   const caffeine = brewCaffeineMetric(b);
+  const noun = useBasketNoun(b.brewerId);
   const facts: [string, string | null, ReactNode?][] = [
     ["Brewer", b.brewerName],
     ["Grind category", b.method ? METHOD_LABELS[b.method] : null],
@@ -368,7 +369,7 @@ export function BrewFacts({ brew: b, stepsOpen = false }: { brew: Brew; stepsOpe
     ["Time", b.totalTimeSec != null ? `${fmtTime(b.totalTimeSec)}${bt != null ? ` · ${targetWords(b.totalTimeSec, bt, settings.targetMarginPct)}` : ""}` : null],
     ...(bt != null && b.totalTimeSec == null ? [["Target time", fmtTarget(bt)] as [string, string]] : []),
     ["Water recipe", b.waterName],
-    ["Basket", basketWords(b.basket)],
+    [noun, basketWords(b.basket)],
     ["Puck prep", prepWords(b.puckPrep)],
     ["Filter", filtersWords(b.filters)],
   ];
@@ -612,9 +613,12 @@ export function BrewForm({ brew, copyOf, onClose, draft, onSaved, resume, onEdit
     if (ran && (other || ratio !== ran.ratio)) setProgram({ ...ran, ratio }, k);
   };
   const filterMethod = itsMethod ?? logMethod ?? null;
-  const basketStart = useBasketStart(pickedRecipe?.basket, f.brewerId), basketNow = onAiden ? null : f.basket === undefined ? basketStart.basket : f.basket;
+  const basketStart = useBasketStart(pickedRecipe?.basket, f.brewerId, onAiden ? (aidenHot ? itsBasket : null) : undefined);
+  // On an Aiden the basket goes with the mode it ran in. A brew that never said which stays that way until one is picked.
+  const basketNow = f.basket === undefined || (onAiden && f.basket && (aidenIsCold || basketOn(knownBrewer?.baskets, f.basket)?.mode !== itsBasket)) ? basketStart.basket : f.basket;
+  const pickBasket = (v: BasketUsed) => setF((x) => ({ ...x, basket: v, ...(x.filters !== undefined && otherBasketOnly(x.filters, myFilters, knownBrewer ?? null, null, v) ? { filters: undefined } : {}) }));
   const prepStart = usePrepStart(pickedRecipe?.puckPrep, f.brewerId, logMethod ?? filterMethod), prepNow = f.puckPrep === undefined ? prepStart.prep : f.puckPrep;
-  const filterStart = useFilterStart(pickedRecipe?.filters, f.brewerId, filterMethod, pickedRecipe?.method as Method | undefined, basketNow);
+  const filterStart = useFilterStart(pickedRecipe?.filters, f.brewerId, filterMethod, pickedRecipe?.method as Method | undefined, basketNow, pickedRecipe?.basket);
   const filtersNow = f.filters === undefined ? filterStart.filters : f.filters;
   const drinkShown = logMethod ? Boolean(vocab && asksDrink(logMethod, vocab)) : Boolean(f.drink || f.milkG != null || f.milkType);
   const waterLabel = filterMethod === "espresso" ? "Yield" : "Water";
@@ -739,8 +743,8 @@ export function BrewForm({ brew, copyOf, onClose, draft, onSaved, resume, onEdit
               {offered(brewers, f.brewerId, brew?.brewerId).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
           </Field>
-        {!onAiden && <BasketSelect id="bl-basket" value={basketNow} onChange={(v) => set("basket", v)} brewerId={f.brewerId} />}
-        {aidenHot && <AidenBasketPick recipe={{ waterG: itsWater, ratio: itsRatio, basket: itsBasket }} onChange={setAidenAmounts} idPrefix="bl" />}
+        {!onAiden && <BasketSelect id="bl-basket" value={basketNow} onChange={pickBasket} brewerId={f.brewerId} />}
+        {aidenHot && <AidenBasketPick recipe={{ waterG: itsWater, ratio: itsRatio, basket: itsBasket }} onChange={setAidenAmounts} idPrefix="bl" brewerId={f.brewerId} used={basketNow} onBasket={pickBasket} />}
         </div>
         <FilterSelect id="bl-filter" value={filtersNow} onChange={(v) => set("filters", v)} brewerId={f.brewerId} basket={basketNow} method={filterMethod} whenNone note={aidenHot && otherBasketOnly(filtersNow, myFilters, knownBrewer ?? null, filterMethod as Method | null) ? `This goes in the ${BASKETS[itsBasket === "ss" ? "batch" : "ss"].toLowerCase()} basket.` : brew ? null : filterNote(filtersNow, filterStart, pickedRecipe?.filters)} />
         <div className="group">
@@ -772,7 +776,7 @@ export function BrewForm({ brew, copyOf, onClose, draft, onSaved, resume, onEdit
         </div>}
         <PrepFields idPrefix="bl" method={logMethod ?? filterMethod} value={prepNow} onChange={(v) => set("puckPrep", v)} />
         <div className="group">
-          {onAiden ? <AidenAmountFields recipe={{ waterG: itsWater, doseG: held.dose, ratio: itsRatio, basket: itsBasket }} cold={aidenIsCold} weighed past idPrefix="bl" onChange={setAidenAmounts} />
+          {onAiden ? <AidenAmountFields recipe={{ waterG: itsWater, doseG: held.dose, ratio: itsRatio, basket: itsBasket }} cold={aidenIsCold} weighed past idPrefix="bl" used={basketNow} onChange={setAidenAmounts} />
             : <RatioFields held={held} idPrefix="bl" method={filterMethod} waterLabel={waterLabel} />}
           <BasketNote basket={basketNow} doseG={held.dose} />
         {!ran && <Field label="Water temperature" htmlFor="bl-temp"><TempInput id="bl-temp" value={f.tempC} onChange={(n) => set("tempC", n)} /></Field>}

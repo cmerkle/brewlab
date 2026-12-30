@@ -14,9 +14,9 @@
   they're used up, so they aren't part of what your gear cost.
 - **Duplicate** is in the ⋯ menu of every recipe, brew, coffee, water, filter, grinder, brewer and accessory. It opens a new entry filled in from that one, and nothing is saved
   until you tap Save. (*Copy recipe* used to save straight away.)
-- **Baskets.** List an espresso machine's baskets in its editor, with how much coffee each is made for. Recipes and brews say which one they use, Brew setup starts with it, and a dose
-  that's too big for it is pointed out. Dialing in treats another basket as another setup, and Insights compares them. The Aiden's single-serve and batch baskets are still part of
-  its profile, and its editor shows each one beside the filter it takes.
+- **Baskets and caps.** List the baskets of any brewer in its editor, as many as you have, each with the filters that go in it and how much coffee it's made for. An AeroPress has caps instead, such as
+  Standard and Flow control. Recipes and brews say which one they use, Brew setup starts with it and offers its filters, and a dose that's too big for a basket is pointed out. Dialing in treats another
+  basket or cap as another setup, and Insights compares them. The Aiden's single-serve and batch baskets are listed the same way, and you can add your own.
 - **Puck prep.** Espresso recipes and brews can list how the puck was prepared: each step (spray, shake, WDT, distribute, tamp, or your own) with the gear you used for it, in the order you drag them
   into. Brew setup starts with the recipe's steps, or the last ones used on that machine, and the timer shows them before you start the shot. Dialing in points out when they changed.
 - A new espresso recipe starts at 18 g to 36 g with one step, or at your basket's size, and Log a brew starts at 1:2. The timer's words fit a shot too.

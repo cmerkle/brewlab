@@ -14,10 +14,10 @@ const NEW = "new", NONE = "none", KEPT = "kept";
 const nth = (i: number) => ["First filter", "Second filter", "Third filter"][i] ?? `Filter ${i + 1}`;
 
 /** What a brew starts with (`startFilters`, over your own brews), for a brewer and grind category; `ready` once everything it goes by has loaded. */
-export function useFilterStart(plan: FiltersUsed | undefined, brewerId: string | null, method: Method | null, planMethod?: Method | null, basket?: BasketUsed): FilterStart & { ready: boolean } {
+export function useFilterStart(plan: FiltersUsed | undefined, brewerId: string | null, method: Method | null, planMethod?: Method | null, basket?: BasketUsed, planBasket?: BasketUsed): FilterStart & { ready: boolean } {
   const { filters, brews, gear, loaded } = useData();
   const vocab = useBrewVocab();
-  return { ready: loaded && vocab != null, ...startFilters({ plan, planMethod, brews: brews.filter((b) => b.mine !== false), mine: filters, brewer: withBasket(gear.find((g) => g.id === brewerId) ?? null, basket), method, vocab }) };
+  return { ready: loaded && vocab != null, ...startFilters({ plan, planMethod, brews: brews.filter((b) => b.mine !== false), mine: filters, brewer: gear.find((g) => g.id === brewerId) ?? null, basket, planBasket, method, vocab }) };
 }
 /** Under the field in Brew setup: where the filter came from, that it isn't the recipe's, and when it's running out (`low`). */
 export function filterNote(value: FiltersUsed, start: FilterStart, recipe: FiltersUsed | undefined, low?: { filters: CoffeeFilter[]; at: number }): string | null {

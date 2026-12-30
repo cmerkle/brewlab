@@ -1,5 +1,6 @@
 // Idempotent seed import: upsert by id. Safe to re-run.
-import { tidyBaskets } from "../shared/basket.js";
+import { AIDEN_PROFILES } from "../shared/aiden.js";
+import { aidenBaskets, tidyBaskets } from "../shared/basket.js";
 import { currencyCode, DEFAULT_CURRENCY } from "../shared/money.js";
 import { isGrindSize } from "../shared/grindsize.js";
 import { asksDrink, normalizeDrink, normalizeMilk } from "../shared/drinks.js";
@@ -619,9 +620,12 @@ export function fillGearFilterFits(db: DB): string[] {
       db.prepare("UPDATE gear_items SET filterFits=? WHERE id=?").run(JSON.stringify(v), g.id);
       out.push(g.id);
     }
-    for (const g of db.prepare("SELECT id, catalogId FROM gear_items WHERE type='brewer' AND catalogId IS NOT NULL AND baskets IS NULL").all() as { id: string; catalogId: string }[]) {
-      const v = catalogGear(g.catalogId)?.baskets;
-      if (v?.length) db.prepare("UPDATE gear_items SET baskets=? WHERE id=?").run(JSON.stringify(tidyBaskets(v)), g.id);
+    // Baskets (and caps) that were words in its sizes ("Flow control cap") become ones you can pick; sizes of your own stay. An Aiden always has two.
+    for (const g of db.prepare("SELECT id, catalogId, profiles, variants, filterFits FROM gear_items WHERE type='brewer' AND baskets IS NULL AND (catalogId IS NOT NULL OR profiles=?)").all(AIDEN_PROFILES) as { id: string; catalogId: string | null; profiles: string | null; variants: string | null; filterFits: string | null }[]) {
+      const v = g.profiles === AIDEN_PROFILES ? aidenBaskets(JSON.parse(g.filterFits || "[]")) : tidyBaskets((g.catalogId && catalogGear(g.catalogId)?.baskets) || []).map(({ mode: _m, ...b }) => b);
+      if (!v.length) continue;
+      const names = new Set(v.map((b) => b.name.toLowerCase())), sizes = (JSON.parse(g.variants || "null") as string[] | null)?.filter((x) => !(/ (basket|cap)$/i.test(x.trim()) && names.has(x.trim().toLowerCase().replace(/ (basket|cap)$/, ""))));
+      db.prepare("UPDATE gear_items SET baskets=?, variants=? WHERE id=?").run(JSON.stringify(v), sizes ? JSON.stringify(sizes) : null, g.id);
     }
   })();
   return out;

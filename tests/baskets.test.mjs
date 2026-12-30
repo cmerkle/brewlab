@@ -30,8 +30,8 @@ const brew = async (id) => (await call("GET", "/brews")).body.find((r) => r.id =
 test.after(() => { server.close(); db.close(); });
 
 test("the list: one of each name, ids that stay, words", () => {
-  const l = B.tidyBaskets([{ name: " Double ", grams: 18 }, { name: "double", grams: 20 }, { name: "", grams: 7 }, { id: "x", name: "Triple", grams: null, fit: "espresso-58" }]);
-  assert.deepEqual(l, [{ id: "double", name: "Double", grams: 18, fit: null }, { id: "x", name: "Triple", grams: null, fit: "espresso-58" }]);
+  const l = B.tidyBaskets([{ name: " Double ", grams: 18 }, { name: "double", grams: 20 }, { name: "", grams: 7 }, { id: "x", name: "Triple", grams: null, fits: ["espresso-58"] }]);
+  assert.deepEqual(l, [{ id: "double", name: "Double", grams: 18, fits: null }, { id: "x", name: "Triple", grams: null, fits: ["espresso-58"] }]);
   assert.equal(B.tidyBaskets([{ id: "double", name: "Big", grams: 20 }, { name: "Double", grams: 18 }])[1].id, "double-2", "a renamed basket keeps its id");
   assert.deepEqual([{ name: "Double", grams: 18 }, { name: "18 g basket", grams: 18 }, { name: "18g VST", grams: 18 }, { name: "Triple" }, null].map(B.basketWords), ["Double (18 g)", "18 g basket", "18g VST", "Triple", null]);
   assert.deepEqual(B.readBasketWords("Double (18.5 g)"), { id: null, name: "Double", grams: 18.5 });
@@ -58,7 +58,7 @@ test("what a brew starts with: the recipe's, the last used on this brewer, its o
 test("saved with a recipe and a brew; renaming follows, removing keeps the name, older clients keep it", async () => {
   let m = (await call("POST", "/gear", { type: "brewer", name: "Example Machine", defaultMethod: "espresso", filterFits: [{ fit: "espresso-58" }], baskets: [{ name: "Single", grams: 9 }, { name: "Double", grams: 18 }] })).body;
   assert.deepEqual(m.baskets.map((b) => b.id), ["single", "double"]);
-  assert.equal((await call("PUT", `/gear/${m.id}`, { type: "brewer", name: "Example Machine", baskets: [{ name: "Odd", grams: 9, fit: "nope" }] })).status, 400);
+  assert.equal((await call("PUT", `/gear/${m.id}`, { type: "brewer", name: "Example Machine", baskets: [{ name: "Odd", grams: 9, fits: ["nope"] }] })).status, 400);
   assert.equal((await call("PUT", `/gear/${m.id}`, { type: "brewer", name: "Example Machine", baskets: [{ name: "Odd", grams: 0 }] })).status, 400);
   const base = { name: "Shot", brewerId: m.id, method: "espresso", doseG: 18, waterG: 36, steps: [] };
   const r = (await call("POST", "/recipes", { ...base, basket: { name: "double" } })).body;
@@ -152,4 +152,49 @@ test("suggesting it to the library: baskets only with the maker's page", async (
   const page = await entry("https://maker.example/manual");
   assert.deepEqual([page.issues, JSON.parse(page.json).baskets.length, JSON.parse(page.json).basketsSource], [[], 1, "https://maker.example/manual"]);
   assert.match((await entry("not a link")).issues.join(), /https link/);
+});
+
+test("each basket has its own filters, and the brewer takes what its baskets do", async () => {
+  const F = await import("../dist/shared/coffeefilter.js");
+  const m = (await call("POST", "/gear", { type: "brewer", name: "Example Dripper", defaultMethod: "batch", baskets: [{ name: "Cone", fits: ["wedge-2", "cone-02"] }, { name: "Flat", fits: ["basket-8-12"] }] })).body;
+  assert.deepEqual(m.filterFits, [{ fit: "wedge-2" }, { fit: "cone-02" }, { fit: "basket-8-12" }]);
+  assert.deepEqual(B.withBasket(m, m.baskets[1]).filterFits, [{ fit: "basket-8-12" }]);
+  const mine = [{ id: 1, name: "Wedge", fits: ["wedge-2"] }, { id: 2, name: "Flat paper", fits: ["basket-8-12"] }], [cone, flat] = m.baskets.map(B.usedBasket), wedge = [{ id: 1, name: "Wedge", n: 1, place: null }];
+  assert.deepEqual([F.otherBasketOnly(wedge, mine, m, "batch", flat), F.otherBasketOnly(wedge, mine, m, "batch", cone)], [true, false]);
+  const start = (basket) => F.startFilters({ plan: wedge, brews: [], mine, brewer: m, basket, planBasket: cone, method: "batch", planMethod: "batch", vocab: loadBrewVocab().vocab }).filters?.[0].name;
+  assert.deepEqual([start(cone), start(flat)], ["Wedge", "Flat paper"], "the filter follows the basket");
+  // A basket that never said its filters takes any the brewer does.
+  const s = (await call("POST", "/gear", { type: "brewer", name: "Example Two", defaultMethod: "espresso", filterFits: [{ fit: "espresso-54" }], baskets: [{ name: "Single" }] })).body;
+  assert.deepEqual([s.filterFits, s.baskets[0].fits], [[{ fit: "espresso-54" }], null]);
+  assert.equal("mode" in (await call("PUT", `/gear/${s.id}`, { ...s, baskets: [{ name: "Single", mode: "ss" }] })).body.baskets[0], false, "a mode is for an Aiden");
+});
+
+test("the Aiden's baskets are ordinary ones that say how they're run; older copies get them once", async () => {
+  const g = (await call("POST", "/gear/from-catalog", { catalogId: "fellow-aiden" })).body;
+  assert.deepEqual(g.baskets.map((b) => [b.name, b.mode, b.fits]), [["Single-serve", "ss", ["wedge-2"]], ["Batch", "batch", ["basket-8-12"]]]);
+  db.prepare("UPDATE gear_items SET baskets=NULL, variants=?, filterFits=? WHERE id=?").run(JSON.stringify(["Single-serve basket", "Batch basket", "My size"]), JSON.stringify([{ fit: "wedge-2", methods: ["pourover"] }, { fit: "basket-4-6", methods: ["batch"] }, { fit: "cone-02" }]), g.id);
+  fillGearFilterFits(db);
+  const old = (await call("GET", "/gear")).body.find((x) => x.id === g.id);
+  assert.deepEqual([old.variants, old.baskets.map((b) => b.fits)], [["My size"], [["wedge-2", "cone-02"], ["basket-4-6", "cone-02"]]], "its own filters and sizes are kept");
+  const more = (await call("PUT", `/gear/${g.id}`, { ...old, baskets: [...old.baskets, { name: "Mesh cone", fits: ["cone-02", "cone-01"], mode: "ss" }] })).body;
+  assert.deepEqual(more.filterFits, [{ fit: "wedge-2", methods: ["pourover"] }, { fit: "cone-02" }, { fit: "basket-4-6", methods: ["batch"] }, { fit: "cone-01", methods: ["pourover"] }]);
+  const mesh = B.usedBasket(more.baskets[2]);
+  assert.deepEqual([B.inMode(more.baskets, "ss", mesh).name, B.inMode(more.baskets, "batch", mesh).name, B.inMode(more.baskets, "ss", null).name], ["Mesh cone", "Batch", "Single-serve"]);
+  const own = (await call("POST", "/gear", { type: "brewer", name: "Example Own Aiden", defaultMethod: "batch", profiles: "aiden" })).body;
+  assert.equal(own.baskets.length, 2, "one you enter yourself has them too");
+  const r = (await call("POST", "/recipes", { name: "Asked mesh", brewerId: g.id, method: "pourover", doseG: 20, waterG: 320, basket: mesh, steps: [] })).body;
+  const out = assistantContext(db, 1, getSettings(db, 1)).tools.find((t) => t.name === "brew_setup").run({ recipeId: r.id }).result;
+  assert.equal(out.basket, "Mesh cone");
+  assert.equal(assistantContext(db, 1, getSettings(db, 1)).tools.find((t) => t.name === "brew_setup").run({ recipeId: r.id, basket: "Batch" }).result.basket, "Batch");
+});
+
+test("an AeroPress has caps; an older copy's flow control cap was a size", async () => {
+  const g = (await call("POST", "/gear/from-catalog", { catalogId: "aeropress" })).body;
+  assert.deepEqual([g.baskets.map((b) => b.name), g.variants?.length ?? 0], [["Standard", "Flow control"], 0]);
+  db.prepare("UPDATE gear_items SET baskets=NULL, variants=? WHERE id=?").run(JSON.stringify(["Flow control cap", "Travel"]), g.id);
+  fillGearFilterFits(db);
+  const old = (await call("GET", "/gear")).body.find((x) => x.id === g.id);
+  assert.deepEqual([old.variants, old.baskets.length, old.filterFits], [["Travel"], 2, [{ fit: "aeropress" }]]);
+  const v = loadBrewVocab().vocab;
+  assert.deepEqual([B.basketNoun({ defaultMethod: "aeropress" }, v), B.basketNoun({ defaultMethod: "espresso" }, v), B.basketNoun(null, v)], ["Cap", "Basket", "Basket"]);
 });

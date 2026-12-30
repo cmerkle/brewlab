@@ -2,7 +2,7 @@
 // tasted (everyone who drank it) and how it went (the brewer), with the rules of thumb in
 // catalog/brew-vocab.json or, when the person uses AI, the AI provider. Saved in brew_suggestions.
 import { prepWords, readPrep, samePrep } from "../shared/puckprep.js";
-import { basketMost, basketWords, readBasket, sameBasket } from "../shared/basket.js";
+import { basketMost, basketWords, readBasket, readBaskets, sameBasket, withBasket } from "../shared/basket.js";
 import { filtersWords, readFilters, sameFilters } from "../shared/coffeefilter.js";
 import { filterTrial, usedFilter, type TimedBrew } from "../shared/filtertime.js";
 import { filterRow } from "./routes-filters.js";
@@ -51,8 +51,8 @@ function filterTrialFor(db: DB, brew: any, method: Method | null, grinder: Grind
   if (mine.length < 2) return null;
   const timed = (b: any): TimedBrew => ({ ...b, method: methodOf(db, b), doseG: numberOrNull(b.doseG), grindSetting: numberOrNull(b.grindSetting), filters: readFilters(b.filters), timeline: parse(b.timeline) });
   const brews = (db.prepare("SELECT * FROM brews WHERE userId=? AND recipeId=? AND brewedAt<=?").all(brew.userId, brew.recipeId, brew.brewedAt) as any[]).map(timed);
-  const brewer = db.prepare("SELECT filterFits FROM gear_items WHERE id=?").get(brew.brewerId) as { filterFits: string | null } | undefined;
-  return filterTrial({ ...timed(brew), method }, brews, mine, { filterFits: parse(brewer?.filterFits) }, grinder);
+  const brewer = db.prepare("SELECT filterFits, baskets FROM gear_items WHERE id=?").get(brew.brewerId) as { filterFits: string | null; baskets: string | null } | undefined;
+  return filterTrial({ ...timed(brew), method }, brews, mine, withBasket({ filterFits: parse(brewer?.filterFits), baskets: readBaskets(brewer?.baskets) }, readBasket(brew.basket)), grinder);
 }
 
 /** Everything a suggestion is made from: the brew, the brewer's process tags, everyone's taste tags and ratings. */

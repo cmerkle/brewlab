@@ -1,19 +1,27 @@
 {
   "id": "aeropress",
-  "version": 2,
+  "version": 3,
   "name": "AeroPress",
   "brand": "AeroPress",
   "type": "brewer",
   "coffeejsonId": "aeropress",
   "category": "aeropress",
-  "details": "With flow control cap.",
-  "variants": [
-    "Flow control cap"
-  ],
+  "details": "With the standard and flow control caps.",
   "defaultMethod": "aeropress",
   "filterFits": [
     {
       "fit": "aeropress"
     }
-  ]
+  ],
+  "baskets": [
+    {
+      "id": "standard",
+      "name": "Standard"
+    },
+    {
+      "id": "flow-control",
+      "name": "Flow control"
+    }
+  ],
+  "basketsSource": "https://aeropress.com/products/aeropress-flow-control-filter-cap"
 }

@@ -1,5 +1,5 @@
 import { asksPrep, prepWords, startPrep, type PuckPrep } from "../shared/puckprep.js";
-import { basketFull, basketOn, basketWords as espressoBasket, readBasketWords, startBasket, usedBasket, withBasket, type BasketUsed } from "../shared/basket.js";
+import { basketFull, basketOn, inMode, basketWords as espressoBasket, readBasketWords, startBasket, usedBasket, withBasket, type BasketUsed } from "../shared/basket.js";
 import { bladeWords, isBlade, lastBladeUse, runTime } from "../shared/blade.js";
 // The assistant's read-only lookups: the model asks for what it needs instead of getting every record
 // in its prompt. Every tool runs as the person asking (visibleRows / recipeScope / brewLog), returns
@@ -355,7 +355,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
         if (!g) return { label: "gear", result: { error: "No gear with that id is visible to this person." } };
         const { ownerId, createdAt, updatedAt, builtin, catalogVersion, espressoCapable, photo, ...rest } = g;
         if (g.type === "other") return { label: `gear: ${g.name}`, result: { ...gearBrief(g), notes: g.details, url: g.url, care: g.care } };
-        return { label: `gear: ${g.name}`, result: { ...rest, ...(g.type === "brewer" ? { takesFilters: g.filterFits?.map((x: any) => ({ shape: shapeLabel(x.fit), ...(x.methods?.length ? { onlyFor: x.methods } : {}) })) ?? null,
+        return { label: `gear: ${g.name}`, result: { ...rest, ...(g.baskets?.some((b: any) => b.fits) ? { baskets: g.baskets.map((b: any) => ({ name: espressoBasket(b), takesFilters: b.fits?.map(shapeLabel) ?? null, ...(b.mode ? { aidenRunsItAs: BASKETS[b.mode as AidenBasket] } : {}) })) } : {}), ...(g.type === "brewer" ? { takesFilters: g.filterFits?.map((x: any) => ({ shape: shapeLabel(x.fit), ...(x.methods?.length ? { onlyFor: x.methods } : {}) })) ?? null,
           yourFiltersThatFit: filters().filter((f) => filterFitsBrewer(f.fits, g) === true).map((f) => ({ id: f.id, name: f.name })) } : {}) } };
       },
     },
@@ -375,7 +375,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
       name: "brew_stats",
       description: "Insights over a period: brews made, coffee drunk (the person’s share), Use coffee taps, average rating for cups drunk, average ratio for brews made, bags finished and what was spent on bags (spent) and on gear (gearSpent) and coffee filters, every pack (filtersSpent), by the day acquired ( gear without a price or date is left out). Coffee groups give counts of brews made, grams drunk or taken with Use coffee, and ratings of cups drunk. Gear, recipe and filter groups use brews made and their full doses. Best-rated groups use cups drunk.",
       input: z.object({ period: z.enum(Object.keys(PERIODS) as [Period, ...Period[]]).default("30d"), from: day.optional().describe("overrides period"), to: day.optional().describe("inclusive; alone: the period ending that day"),
-        groupBy: z.enum(["coffee", "roaster", "origin", "processMethod", "roastLevel", "brewer", "grinder", "recipe", "method", "basket", "filter"]).default("coffee").describe("basket = the espresso machine's basket; filter = coffee filter: a brew with two counts under each, and brews that don't say theirs are left out") }),
+        groupBy: z.enum(["coffee", "roaster", "origin", "processMethod", "roastLevel", "brewer", "grinder", "recipe", "method", "basket", "filter"]).default("coffee").describe("basket = the brewer's basket or cap; filter = coffee filter: a brew with two counts under each, and brews that don't say theirs are left out") }),
       run: (a) => {
         const brews = allBrews(), all = bags(), byId = new Map(all.map((b: any) => [b.id, b]));
         const uses = db.prepare("SELECT inventoryId, grams, usedAt FROM coffee_uses WHERE userId=?").all(uid) as InsightUse[];
@@ -641,7 +641,8 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
         if (a.grinderId != null && !target) return { label: "Brew setup", result: { error: "That grinder isn't in this person's gear." } };
         const brewer: any = gearRows.find((g: any) => g.id === r.brewerId);
         const why: string[] = [];
-        const onAiden = brewer?.profiles === AIDEN_PROFILES ? aidenSetup(r, r.method ?? brewer.defaultMethod ?? null, a, why) : null;
+        const inBasket = a.basket == null ? null : basketOn(brewer?.baskets, readBasketWords(a.basket));
+        const onAiden = brewer?.profiles === AIDEN_PROFILES ? aidenSetup(r, r.method ?? brewer.defaultMethod ?? null, { ...a, aidenBasket: inBasket?.mode ?? a.aidenBasket }, why) : null;
         const written = (onAiden?.written ?? r.method ?? brewer?.defaultMethod ?? null) as Method | null, method = (onAiden?.method ?? written) as Method | null;
         let setting: number | null = isBlade(target) ? null : r.grindSetting;
         const source = grinder(r.grinderId);
@@ -695,15 +696,15 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
         // The filter as Brew setup fills it: the one asked for, else the recipe's, the last used here, or the only one that fits.
         const asked = a.filterId == null ? null : filters().find((f) => f.id === a.filterId);
         if (a.filterId != null && !asked) return { label: "Brew setup", result: { error: "No coffee filter with that id is visible to this person." } };
-        const inBasket = onAiden ? null : a.basket == null ? null : basketOn(brewer?.baskets, readBasketWords(a.basket));
-        if (a.basket != null && !inBasket && !onAiden) why.push(`${brewer?.name ?? "This brewer"} has no basket called ${a.basket}.`);
-        const basket = onAiden ? null : inBasket ? usedBasket(inBasket) : startBasket({ plan: r.basket, brewer: brewer ?? null, brews: ownBrews() }).basket;
+        if (a.basket != null && !inBasket) why.push(`${brewer?.name ?? "This brewer"} has no basket called ${a.basket}.`);
+        const ran = onAiden && (method === "coldbrew" ? null : inMode(brewer.baskets, method === "batch" ? "batch" : "ss", inBasket ?? r.basket));
+        const basket = onAiden ? ran && usedBasket(ran) : inBasket ? usedBasket(inBasket) : startBasket({ plan: r.basket, brewer: brewer ?? null, brews: ownBrews() }).basket;
         const prep = asksPrep(method, loadBrewVocab().vocab) ? startPrep({ plan: r.puckPrep, brewerId: brewer?.id ?? null, brews: ownBrews() }) : null;
         const full = basketFull(basket, dose, loadBrewVocab().vocab.basketRoomG ?? 0);
         if (full) why.push(full);
         const start = asked ? { filters: [{ id: asked.id, name: asked.name, n: 1, place: null }] as FiltersUsed, why: null }
-          : startFilters({ plan: r.filters, brews: ownBrews(), mine: filters(), brewer: withBasket(brewer ?? null, basket), method, planMethod: written, vocab: loadBrewVocab().vocab });
-        if (start.filters?.length) why.push(asked ? (brewer && filterFitsBrewer(asked.fits, brewer, method) === false ? `${asked.name} isn't a shape ${brewer.name} takes.` : `With ${asked.name}.`)
+          : startFilters({ plan: r.filters, brews: ownBrews(), mine: filters(), brewer: brewer ?? null, basket, planBasket: r.basket, method, planMethod: written, vocab: loadBrewVocab().vocab });
+        if (start.filters?.length) why.push(asked ? (brewer && filterFitsBrewer(asked.fits, withBasket(brewer, basket)!, method) === false ? `${asked.name} isn't a shape ${brewer.name}${basket ? `'s ${basket.name}` : ""} takes.` : `With ${asked.name}.`)
           : start.why === "last" ? `Filter: ${filtersWords(start.filters)}, the same as last time.` : start.why === "only" ? `Filter: ${filtersWords(start.filters)}, the only one that fits.` : `Filter: ${filtersWords(start.filters)}, the recipe's.`);
         const time = r.filters == null || start.filters == null ? null : filterTimeLine(ownBrews(), { recipeId: r.id, brewerId: r.brewerId, grinderId: ground ? null : target?.id ?? null, method, doseG: dose, grindSetting: setting,
           preGround: ground, grindSize: ground ? itsGround.grindSize ?? null : bladeSize, grindTimeSec: isBlade(target) && sameBlade ? r.grindTimeSec ?? null : null, filters: start.filters }, r.filters, target ?? null);

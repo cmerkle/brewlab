@@ -298,9 +298,6 @@ export const bothBaskets = (p: AidenProfile, from: AidenBasket): AidenProfile =>
 };
 /** The grind category closest to a basket: Fellow's settings for the cone are its pour-over ones, well finer than for a batch. */
 export const BASKET_METHOD: Record<AidenBasket, "pourover" | "batch"> = { ss: "pourover", batch: "batch" };
-/** The basket a filter shape goes in (a brewer's `filterFits`), or null for both. */
-export const fitBasket = (x: { methods?: string[] }): AidenBasket | null =>
-  x.methods?.length ? (["ss", "batch"] as const).find((b) => x.methods!.every((m) => m === BASKET_METHOD[b])) ?? null : null;
 /** The most coffee Fellow allows in the batch basket, whatever the water (more can overflow); it states none for the single-serve one. */
 export const maxDose = (basket: AidenBasket, cold = false): number | null => basket === "ss" ? null : cold ? AIDEN_LIMITS.batchMaxColdDoseG : AIDEN_LIMITS.batchMaxDoseG;
 

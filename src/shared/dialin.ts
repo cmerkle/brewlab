@@ -86,7 +86,7 @@ export interface Change { field: "grinder" | "grind" | "temp" | "ratio" | "dose"
  * What changed from one cup to the next, in words ("Grind 24 → 25 clicks"). `grind` formats a setting on the cup's
  * grinder and `temp` a temperature (the person's units). A different grinder is one change (its setting isn't comparable).
  */
-export function changesBetween(prev: DialBrew, cur: DialBrew, fmt: { grind: (b: DialBrew, n: number) => string; temp: (c: number) => string }): Change[] {
+export function changesBetween(prev: DialBrew, cur: DialBrew, fmt: { grind: (b: DialBrew, n: number) => string; temp: (c: number) => string; /** What the brewer calls its basket. */ basket?: string }): Change[] {
   const out: Change[] = [];
   const sameGrinder = !prev.preGround && !cur.preGround && (prev.grinderId ?? prev.grinderName) === (cur.grinderId ?? cur.grinderName);
   // Pre-ground coffee, or another size of it, in place of a grinder.
@@ -109,7 +109,7 @@ export function changesBetween(prev: DialBrew, cur: DialBrew, fmt: { grind: (b: 
   if ((prev.brewerName ?? "") !== (cur.brewerName ?? "")) out.push({ field: "brewer", text: `Brewer → ${cur.brewerName ?? "none"}` });
   if ((prev.waterName ?? "") !== (cur.waterName ?? "")) out.push({ field: "water", text: `Water recipe → ${cur.waterName ?? "none"}` });
   if (!samePrep(prev.puckPrep, cur.puckPrep)) out.push({ field: "prep", text: `Puck prep ${prepWords(prev.puckPrep)} → ${prepWords(cur.puckPrep)}` });
-  if (!sameBasket(prev.basket, cur.basket)) out.push({ field: "basket", text: `Basket ${nameOf(prev.basket)} → ${nameOf(cur.basket)}` });
+  if (!sameBasket(prev.basket, cur.basket)) out.push({ field: "basket", text: `${fmt.basket ?? "Basket"} ${nameOf(prev.basket)} → ${nameOf(cur.basket)}` });
   if (!sameFilters(prev.filters, cur.filters)) out.push({ field: "filter", text: `Filter ${prev.filters!.length ? filtersWords(prev.filters) : "none"} → ${cur.filters!.length ? filtersWords(cur.filters) : "none"}` });
   return out;
 }

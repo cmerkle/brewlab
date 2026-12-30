@@ -1,7 +1,7 @@
 import { prepSteps, type PuckPrep } from "../../shared/puckprep";
 import { PrepFields, PrepLines, prepPayload } from "./PuckPrep";
-import { basketOn, basketWords, usedBasket, type BasketUsed } from "../../shared/basket";
-import { BasketNote, BasketSelect } from "./BasketSelect";
+import { basketOn, basketWords, inMode, usedBasket, withBasket, type BasketUsed } from "../../shared/basket";
+import { BasketNote, BasketSelect, useBasketNoun } from "./BasketSelect";
 import { copyName } from "../../shared/copy";
 import { groundWith, preGroundWords, recipeGround, sizeLabel, type GrindSize } from "../../shared/grindsize";
 import { bladeWords, byBlade, isBlade } from "../../shared/blade";
@@ -223,6 +223,7 @@ export function RecipeCard({ r, brews = [], onBrew, onEdit, onDuplicate, onEditG
   const [sharingCj, setSharingCj] = useState(false);
   const bag = bags.find((b) => b.id === r.inventoryId);
   const espresso = methodOf(r, gear) === "espresso";
+  const noun = useBasketNoun(r.brewerId);
   const usual = gear.find((g) => g.id === r.brewerId)?.defaultMethod;
   const method = r.method !== usual ? r.method : null, stacked = useStack(r);
   const grinder = gear.find((g) => g.id === r.grinderId)?.name ?? r.grinderName;
@@ -296,7 +297,7 @@ export function RecipeCard({ r, brews = [], onBrew, onEdit, onDuplicate, onEditG
           ]} />
           {(r.brewerName || method || r.roastLevel || r.coffee || bag || r.waterName || r.filters) && <dl className="rows">
             {r.brewerName && <div><dt>Brewer</dt><dd>{r.brewerName}{!r.brewerId ? " (removed from gear)" : ""}</dd></div>}
-            {r.basket && <div data-testid="recipe-basket"><dt>Basket</dt><dd>{basketWords(r.basket)}</dd></div>}
+            {r.basket && <div data-testid="recipe-basket"><dt>{noun}</dt><dd>{basketWords(r.basket)}</dd></div>}
             {r.puckPrep && <div data-testid="recipe-prep"><dt>Puck prep</dt><dd><PrepLines prep={r.puckPrep} /></dd></div>}
             {method && <div><dt>Grind category</dt><dd>{METHOD_LABELS[method]}</dd></div>}
             {r.roastLevel && <div><dt>Roast</dt><dd>{r.roastLevel}</dd></div>}
@@ -503,6 +504,15 @@ export function RecipeEditor({ recipe, copyOf, onClose, draft, onBrew, initial, 
     if (f.basket) basketWas.current = f.basket;
     setF((x) => ({ ...x, brewerId: id, basket, ...(wrong ? { filters: fit.length === 1 ? [{ id: fit[0].id, name: fit[0].name, n: 1, place: null }] : null } : {}) }));
   };
+  /** What it's brewed in: on an Aiden the one picked for the mode it runs in, else the first that does. */
+  const itsBaskets = gear.find((g) => g.id === f.brewerId)?.baskets, aidenOwn = fitted && !cold ? inMode(itsBaskets, fitted.basket, f.basket) : null;
+  const basketNow = isAiden ? aidenOwn && usedBasket(aidenOwn) : f.basket;
+  /** Another basket: a filter that only goes in the last one gives way to the only one of yours that fits, else to none. */
+  const pickBasket = (v: BasketUsed) => {
+    const its = gear.find((g) => g.id === f.brewerId) ?? null, same = !isAiden || basketOn(itsBaskets, v)?.mode === fitted?.basket;
+    const wrong = same && otherBasketOnly(f.filters, filters, its, null, v), fit = wrong ? filters.filter((x) => filterFitsBrewer(x.fits, withBasket(its, v)!) === true) : [];
+    setF((x) => ({ ...x, basket: v, ...(wrong ? { filters: fit.length === 1 ? [{ id: fit[0].id, name: fit[0].name, n: 1, place: null }] : null } : {}) }));
+  };
   const filterBasket = useRef<{ method: string; filters: FiltersUsed } | null>(null);
   const grindBasket = useRef<{ method: string; setting: number | null } | null>(null);
   const setAidenAmounts = (doseG: number | null, waterG: number, basket: AidenBasket) => {
@@ -554,7 +564,7 @@ export function RecipeEditor({ recipe, copyOf, onClose, draft, onBrew, initial, 
     if ((draft || initial || aiSteps) && !(cold && !out.steps.length)) { const problem = validateBrewPlan(out.name, out.doseG, out.waterG, finalSteps); if (problem) { showPlanError(problem); return; } }
     setSaving(true);
     try {
-      const body = { ...out, ...finalTarget, coffee: f.coffee || null, notes: f.notes || null, puckPrep: prepPayload(f.puckPrep),
+      const body = { ...out, ...finalTarget, coffee: f.coffee || null, notes: f.notes || null, basket: basketNow, puckPrep: prepPayload(f.puckPrep),
         steps: finalSteps.map((s) => ({ ...s, detail: s.detail || null })), ...(carried && savedId == null ? { coffeejson: carried } : {}) };
       // What the Aiden runs is saved with the recipe, in one go. Imported and unchanged, its brew.link still gives it.
       const profile = fitted?.profile ?? null;
@@ -581,7 +591,7 @@ export function RecipeEditor({ recipe, copyOf, onClose, draft, onBrew, initial, 
     const problem = validateBrewPlan(out.name, out.doseG, out.waterG, finalSteps);
     if (problem) { showPlanError(problem); return; }
     const brewer = brewers.find((g) => g.id === f.brewerId), grinder = grinders.find((g) => g.id === f.grinderId);
-    onBrew?.({ ...out, ...finalTarget, recipeId: id, name: f.name, brewerName: brewer?.name ?? f.brewerName, grinderName: out.grinderId == null ? out.grinderName : grinder?.name ?? f.grinderName,
+    onBrew?.({ ...out, ...finalTarget, basket: basketNow, recipeId: id, name: f.name, brewerName: brewer?.name ?? f.brewerName, grinderName: out.grinderId == null ? out.grinderName : grinder?.name ?? f.grinderName,
       doseG: out.doseG!, waterG: out.waterG!, steps: finalSteps, coffee: f.coffee || null, grindSecondary: out.grindSecondary || null, notes: f.notes || null }, mode);
   };
 
@@ -612,13 +622,13 @@ export function RecipeEditor({ recipe, copyOf, onClose, draft, onBrew, initial, 
               {offered(brewers, f.brewerId, source?.brewerId).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
           </Field>
-          {!isAiden && <BasketSelect id="re-basket" value={f.basket} onChange={(v) => set("basket", v)} brewerId={f.brewerId} />}
+          {!isAiden && <BasketSelect id="re-basket" value={f.basket} onChange={pickBasket} brewerId={f.brewerId} />}
           {isAiden ? <Field label="Brew" htmlFor="re-aiden-kind" hint={cold ? "Uses the Aiden's own Cold Brew profile (in Guided Brew), so there's nothing to send." : undefined}>
             <Seg big label="Brew" id="re-aiden-kind" value={cold} onChange={(v) => set("method", v ? "coldbrew" : null)} options={[[false, "Hot"], [true, "Cold brew"]]} />
           </Field> : null}
-          {fitted && !cold && <AidenBasketPick recipe={fitted} onChange={setAidenAmounts} idPrefix="re" />}
+          {fitted && !cold && <AidenBasketPick recipe={fitted} onChange={setAidenAmounts} idPrefix="re" brewerId={f.brewerId} used={basketNow} onBasket={pickBasket} />}
         </div>
-        <FilterSelect id="re-filter" value={f.filters} onChange={(v) => { filterBasket.current = null; set("filters", v); }} brewerId={f.brewerId} basket={f.basket} method={effMethod} whenNone />
+        <FilterSelect id="re-filter" value={f.filters} onChange={(v) => { filterBasket.current = null; set("filters", v); }} brewerId={f.brewerId} basket={basketNow} method={effMethod} whenNone />
         {sendNow && <AidenSendSheet auto recipe={allRecipes.find((x) => x.id === sendNow.id) ?? sendNow} onClose={() => { setSendNow(null); if (!draft && !(initial && onBrew)) onClose(); }} />}
         <div className="group">
         <CoffeeField idPrefix="re" inventoryId={f.inventoryId} coffee={f.coffee} bags={bags} onChange={(v, bag) => {
@@ -670,7 +680,7 @@ export function RecipeEditor({ recipe, copyOf, onClose, draft, onBrew, initial, 
         </div>}
         <PrepFields idPrefix="re" method={effMethod} value={f.puckPrep} onChange={(v) => set("puckPrep", v)} />
         <div className="group">
-          {fitted ? <AidenAmountFields recipe={fitted} cold={cold} onChange={setAidenAmounts} idPrefix="re" />
+          {fitted ? <AidenAmountFields recipe={fitted} cold={cold} used={basketNow} onChange={setAidenAmounts} idPrefix="re" />
             : <RatioFields held={held} idPrefix="re" method={effMethod} waterLabel={effMethod === "espresso" ? "Yield" : "Water"} note={<>The steps' water targets follow the {effMethod === "espresso" ? "yield" : "water"}.</>} />}
         {!isAiden && <BasketNote basket={f.basket} doseG={held.dose} />}
         {draft && !isAiden && f.doseG !== draft.doseG && f.steps.some((s) => (s.atSec ?? 0) > 0) && <>
