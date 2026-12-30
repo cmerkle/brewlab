@@ -1,7 +1,7 @@
 import { prepWords, type PuckPrep } from "../../shared/puckprep";
 import { PrepFields, prepPayload, usePrepStart } from "./PuckPrep";
 import { basketOn, basketWords, type BasketUsed } from "../../shared/basket";
-import { BasketNote, BasketSelect, useBasketNoun, useBasketStart } from "./BasketSelect";
+import { BasketNote, BasketSelect, useBasketLabels, useBasketNoun, useBasketStart } from "./BasketSelect";
 import { offered } from "../../shared/gear";
 import { GrindInput } from "./GrindInput";
 import { BladeFields, GroundFields, beansChange, bladeValue, groundValue, type GroundValue } from "./GrindFields";
@@ -68,7 +68,7 @@ export function BrewLog({ bagId = null }: { bagId?: number | null }) {
   }, [who]);
   const brews = who === "me" ? myBrews : theirs?.who === who ? theirs.brews : [];
   const viewingOther = who !== "me";
-  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  const [filters, setFilters] = useState<Filters>(NO_FILTERS), facets = useBasketLabels().label(BREW_FACETS);
   const [sheet, setSheet] = useState(false);
   const [q, setQ] = useState("");
   const dialogs = useBrewDialogs(viewingOther ? { whose: others.find((u) => String(u.id) === who)?.name ?? null, selfId: Number(who) } : undefined);
@@ -124,7 +124,7 @@ export function BrewLog({ bagId = null }: { bagId?: number | null }) {
         )}
       </div>
       {bagId != null && <BagFilterChip name={bags.find((b) => b.id === bagId)?.name ?? "This coffee"} onClear={() => location.replace("#/brew/log")} />}
-      <ActiveFilters facets={BREW_FACETS} dates={BREW_DATES} filters={filters} onChange={setFilters} />
+      <ActiveFilters facets={facets} dates={BREW_DATES} filters={filters} onChange={setFilters} />
       {!loaded && <p className="muted">Loading…</p>}
       {loaded && brews.length === 0 && (viewingOther ? <p className="muted">No brews logged yet.</p> : <section className="card stack" data-testid="log-empty">
         <h2>No brews logged yet</h2>
@@ -155,7 +155,7 @@ export function BrewLog({ bagId = null }: { bagId?: number | null }) {
         </section>
       ))}
       {view === "list" && shown.length > limit && <LoadMore onMore={() => setLimit((n) => n + BATCH)} left={shown.length - limit} />}
-      {sheet && <FilterSheet title="Filter brews" items={items} facets={BREW_FACETS} dates={BREW_DATES} filters={filters} onChange={setFilters} onClose={() => setSheet(false)}
+      {sheet && <FilterSheet title="Filter brews" items={items} facets={facets} dates={BREW_DATES} filters={filters} onChange={setFilters} onClose={() => setSheet(false)}
         query={(b) => brewMatchesQuery(b, q)} noun={["brew", "brews"]} />}
       {dialogs.dialogs}
     </div>
@@ -776,7 +776,7 @@ export function BrewForm({ brew, copyOf, onClose, draft, onSaved, resume, onEdit
         </div>}
         <PrepFields idPrefix="bl" method={logMethod ?? filterMethod} value={prepNow} onChange={(v) => set("puckPrep", v)} />
         <div className="group">
-          {onAiden ? <AidenAmountFields recipe={{ waterG: itsWater, doseG: held.dose, ratio: itsRatio, basket: itsBasket }} cold={aidenIsCold} weighed past idPrefix="bl" used={basketNow} onChange={setAidenAmounts} />
+          {onAiden ? <AidenAmountFields recipe={{ waterG: itsWater, doseG: held.dose, ratio: itsRatio, basket: itsBasket }} cold={aidenIsCold} weighed past idPrefix="bl" brewerId={f.brewerId} used={basketNow} onChange={setAidenAmounts} />
             : <RatioFields held={held} idPrefix="bl" method={filterMethod} waterLabel={waterLabel} />}
           <BasketNote basket={basketNow} doseG={held.dose} />
         {!ran && <Field label="Water temperature" htmlFor="bl-temp"><TempInput id="bl-temp" value={f.tempC} onChange={(n) => set("tempC", n)} /></Field>}

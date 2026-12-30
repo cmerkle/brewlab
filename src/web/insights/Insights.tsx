@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useData, useBandedBags, usePref, useMoney, useTabRow } from "../ui";
 import { api, type Brew, type Gear } from "../api";
 import { useBrewDialogs } from "../brew/BrewLog";
+import { useBasketLabels } from "../brew/BasketSelect";
 import { useBrewVocab } from "../brew/Advice";
 import { methodOf } from "../grindui";
 import { accessoryGroups } from "../../shared/gear";
@@ -102,7 +103,7 @@ function delta(now: number | null, prev: number | null, period: Period, f: (n: n
 type BestBy = CoffeeField | "coffee" | "recipe" | "brewer" | "grinder" | "water" | "basket" | "filter";
 const BEST_BY: { field: BestBy; label: string }[] = [
   { field: "coffee", label: "Coffees" }, ...COFFEE_FIELDS, // Varieties is one of them (after Species)
-  { field: "recipe", label: "Recipes" }, { field: "brewer", label: "Brewers" }, { field: "grinder", label: "Grinders" }, { field: "water", label: "Waters" }, { field: "basket", label: "Baskets and caps" }, { field: "filter", label: "Filters" },
+  { field: "recipe", label: "Recipes" }, { field: "brewer", label: "Brewers" }, { field: "grinder", label: "Grinders" }, { field: "water", label: "Waters" }, { field: "basket", label: "Baskets" }, { field: "filter", label: "Filters" },
 ];
 
 type Bought = { bag: InsightBag; gear?: never } | { gear: Owned; bag?: never };
@@ -188,7 +189,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
   const [coffeeChart, setCoffeeChart] = usePref<"bars" | "donut">("insights.coffeeChart", "bars");
   // The Setup tab's (stored under its old name, so the choice is kept).
   const [setupChart, setSetupChart] = usePref<"bars" | "donut">("insights.gearChart", "bars");
-  const brewVocab = useBrewVocab();
+  const brewVocab = useBrewVocab(), basketLabels = useBasketLabels();
   const p: Period = period in PERIODS ? period : "30d";
   const [clock, setClock] = useState(() => new Date());
   useEffect(() => {
@@ -329,7 +330,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
     { title: "Recipes", key: (b) => b.recipeName },
     { title: "Grind categories", key: (b) => (b.method ? METHOD_LABELS[b.method as Method] ?? b.method : null) },
     { title: "Waters", key: (b) => b.waterName ?? null },
-    { title: "Baskets and caps", key: (b) => basketWords(b.basket), only: (b) => b.basket != null },
+    { title: basketLabels.many, key: (b) => basketWords(b.basket), only: (b) => b.basket != null },
     // Two filters in one brew count under each, like the Coffee filter filter. Methods brewed without one are left out.
     { title: "Filters", many: (b) => filterNames(b.filters) ?? [], only: (b) => b.filters != null || filterField(methodOf(b, gear), null, brewVocab) !== "hidden" },
     { title: "Drinks", key: kindOf, only: (b) => drinkBrew(b) || kindOf(b) != null },
@@ -349,7 +350,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
       const shares = (rows: typeof r.rows) => split && total > 0 ? rows.map((x) => ({ ...x, share: (measure === "grams" ? x.value : x.count) / total })) : rows;
       return { g, split, total, r: { ...r, rows: shares(r.rows) }, full: { ...r, rows: shares(r.all) } };
     })
-    .filter(({ g, r }) => g.title === "Drinks" || g.title === "Baskets and caps" ? r.rows.length > 1 : !["Waters", "Filters", "Milks"].includes(g.title) || r.rows.length > 0);
+    .filter(({ g, r }) => g.title === "Drinks" || g.title === basketLabels.many ? r.rows.length > 1 : !["Waters", "Filters", "Milks"].includes(g.title) || r.rows.length > 0);
   // What you rate highest: a bag field, the coffee itself (the bag's name, else what was typed), a variety (a bag with
   // several counts toward each), the recipe, brewer, grinder or water; optionally for one recipe (which coffee / water
   // suits it best). Each value against the average of the same brews; values with one or two cups are drawn paler.
@@ -367,7 +368,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
     (x) => x.rating, 1, Infinity);
   const bestShow = showAllOf("best", bestAll.length, BEST_ROWS, bestAll.length > BEST_ROWS);
   const best = bestShow?.open ? bestAll : bestAll.slice(0, BEST_ROWS);
-  const bestLabel = BEST_BY.find((f) => f.field === bestBy)!.label;
+  const bestBys = BEST_BY.map((f) => (f.field === "basket" ? { ...f, label: basketLabels.many } : f)), bestLabel = bestBys.find((f) => f.field === bestBy)!.label;
   const bestTitle = who === "me" ? "What you rate highest" : person ? `What ${person.name} rates highest` : "What the household rates highest";
 
   // Nothing brewed or used yet: one place to start instead of a page of empty cards. The Coffee tab still has your bags.
@@ -604,7 +605,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
           controls={
             <div className="row wrap chart-picks">
               <select className="pill-select small-select" aria-label="Rate by" value={bestBy} onChange={(e) => setBestBy(e.target.value as BestBy)}>
-                {BEST_BY.map((f) => <option key={f.field} value={f.field}>{f.label}</option>)}
+                {bestBys.map((f) => <option key={f.field} value={f.field}>{f.label}</option>)}
               </select>
               {bestRecipes.length > 1 && bestBy !== "recipe" && (
                 <select className="pill-select small-select" aria-label="For recipe" value={recipePick} onChange={(e) => setBestRecipe(e.target.value)} data-testid="best-recipe">

@@ -1001,7 +1001,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
           <div className="group">
             {aiden && water ? <>
               {aidenMoved && <p className="note" role="status" data-testid="aiden-water-note">Your Aiden can't be set to {fmtG(plan.doseG)} g of coffee with {fmtG(plan.waterG)} g of water, so this brew starts from the closest it can.</p>}
-              <AidenAmountFields recipe={{ waterG: aidenWater, doseG: dose, ratio: aidenSet, basket: aidenBasket }} cold={cold} weighed idPrefix="sd" used={basketNow} onChange={setAidenAmounts} />
+              <AidenAmountFields recipe={{ waterG: aidenWater, doseG: dose, ratio: aidenSet, basket: aidenBasket }} cold={cold} weighed idPrefix="sd" brewerId={plan.brewerId} used={basketNow} onChange={setAidenAmounts} />
             </> : <RatioFields held={held} idPrefix="sd" method={planMethod} waterLabel={waterLabel} />}
             <BasketNote basket={basketNow} doseG={dose} />
           {!(aiden && cold) && (!automatic || plan.tempC != null || tempC != null) && <Field label="Water temperature" htmlFor="sd-temp" hint={program && askedTemp != null && !onIt ? "Sent to the Aiden for this brew: see the Fellow Aiden card." : undefined}><TempInput id="sd-temp" value={shownTemp} onChange={(c) => { setTempC(c); setTempSet(true); }} /></Field>}
@@ -1064,7 +1064,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
       )}
 
       {phase === "aiden" && (
-        <AidenBrewScreen run={aidenRun ?? runNow()} cold={cold} basket={aidenBasket} used={basketNow} name={plan.name} onResend={aidenRecipe && !aidenTheirs && fellow?.connected ? () => setAidenSheet("again") : undefined}
+        <AidenBrewScreen run={aidenRun ?? runNow()} cold={cold} basket={aidenBasket} brewerId={plan.brewerId} used={basketNow} name={plan.name} onResend={aidenRecipe && !aidenTheirs && fellow?.connected ? () => setAidenSheet("again") : undefined}
           dose={dose ?? 0} water={water ?? 0} grind={grindSaid} blade={bladeDo} grinderName={choice.grinderName} ground={ground} filter={filtersWords(filtersNow)} />
       )}
 

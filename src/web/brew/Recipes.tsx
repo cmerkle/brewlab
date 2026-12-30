@@ -680,7 +680,7 @@ export function RecipeEditor({ recipe, copyOf, onClose, draft, onBrew, initial, 
         </div>}
         <PrepFields idPrefix="re" method={effMethod} value={f.puckPrep} onChange={(v) => set("puckPrep", v)} />
         <div className="group">
-          {fitted ? <AidenAmountFields recipe={fitted} cold={cold} used={basketNow} onChange={setAidenAmounts} idPrefix="re" />
+          {fitted ? <AidenAmountFields recipe={fitted} cold={cold} brewerId={f.brewerId} used={basketNow} onChange={setAidenAmounts} idPrefix="re" />
             : <RatioFields held={held} idPrefix="re" method={effMethod} waterLabel={effMethod === "espresso" ? "Yield" : "Water"} note={<>The steps' water targets follow the {effMethod === "espresso" ? "yield" : "water"}.</>} />}
         {!isAiden && <BasketNote basket={f.basket} doseG={held.dose} />}
         {draft && !isAiden && f.doseG !== draft.doseG && f.steps.some((s) => (s.atSec ?? 0) > 0) && <>

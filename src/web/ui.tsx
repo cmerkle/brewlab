@@ -723,7 +723,7 @@ export function WaterInput({
 
 const CUSTOM_CHOICE = "__custom";
 /** A vocabulary choice with an editable custom value. */
-export function ChoiceField({ id, label, value, options, onChange, groupOf }: { id: string; label: string; value: string; options: string[]; onChange: (v: string) => void; /** Options under a heading of the list. */ groupOf?: (option: string) => string | undefined }) {
+export function ChoiceField({ id, label, value, options, onChange, groupOf, required, maxLength }: { /** Always one of them: no "Not set". */ required?: boolean; maxLength?: number; id: string; label: string; value: string; options: string[]; onChange: (v: string) => void; /** Options under a heading of the list. */ groupOf?: (option: string) => string | undefined }) {
   const groups = [...new Set(options.map((o) => groupOf?.(o)))].filter((g): g is string => g != null);
   const known = options.find((o) => o.toLowerCase() === value.trim().toLowerCase());
   const [custom, setCustom] = useState(Boolean(value.trim()) && !known);
@@ -733,12 +733,12 @@ export function ChoiceField({ id, label, value, options, onChange, groupOf }: { 
       if (e.target.value === CUSTOM_CHOICE) { setCustom(true); if (known) onChange(""); }
       else { setCustom(false); onChange(e.target.value); }
     }}>
-      <option value="">Not set</option>
+      {!required && <option value="">Not set</option>}
       {options.filter((o) => !groupOf?.(o)).map((o) => <option key={o} value={o}>{o}</option>)}
       {groups.map((g) => <optgroup key={g} label={g}>{options.filter((o) => groupOf!(o) === g).map((o) => <option key={o} value={o}>{o}</option>)}</optgroup>)}
       <option value={CUSTOM_CHOICE}>Custom…</option>
     </select>
-    {custom && <input id={`${id}-custom`} aria-label={`${label} (your own)`} value={value} onChange={(e) => onChange(e.target.value)} placeholder={`Your own ${label.toLowerCase()}`} />}</div>
+    {custom && <input id={`${id}-custom`} aria-label={`${label} (your own)`} maxLength={maxLength} value={value} onChange={(e) => onChange(e.target.value)} placeholder={required ? "Your own word" : `Your own ${label.toLowerCase()}`} />}</div>
   </Field>;
 }
 

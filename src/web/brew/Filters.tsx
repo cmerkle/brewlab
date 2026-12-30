@@ -13,7 +13,7 @@ import { AddPack, PastBrews } from "./FilterStock";
 import { brewersTaking, countable, isLow, leftWords, COLOR_LABELS, FILTER_COLORS, FILTER_MATERIALS, MATERIAL_LABELS, materialWords, MAX_FITS, type FilterFit } from "../../shared/coffeefilter";
 import { BASKETS } from "../../shared/aiden";
 import { useBrewVocab } from "./Advice";
-import { basketNoun } from "../../shared/basket";
+import { basketNoun, nouns } from "../../shared/basket";
 import { METHOD_LABELS } from "../../shared/grind";
 import { RemoveButton } from "../parts";
 
@@ -83,7 +83,7 @@ export function FiltersTab({ openId = null, onLeft }: { openId?: number | null; 
 /** "Hario V60 02", or the baskets it's for when it doesn't go in all of them: "Fellow Aiden's single-serve basket". */
 const takerWords = (g: Gear, fits: string[], noun: string) => {
   const its = g.baskets?.filter((b) => b.fits?.some((x) => fits.includes(x))) ?? [];
-  if (its.length && its.length < g.baskets!.length) return `${g.name}'s ${its.map((b) => (Object.values(BASKETS).includes(b.name) ? b.name.toLowerCase() : b.name)).join(" and ")} ${noun.toLowerCase()}${its.length > 1 ? "s" : ""}`;
+  if (its.length && its.length < g.baskets!.length) return `${g.name}'s ${its.map((b) => (Object.values(BASKETS).includes(b.name) ? b.name.toLowerCase() : b.name)).join(" and ")} ${(its.length > 1 ? nouns(noun) : noun).toLowerCase()}`;
   const at = g.filterFits?.filter((x) => fits.includes(x.fit)) ?? [], ms = at.some((x) => !x.methods?.length) || g.baskets?.length ? [] : [...new Set(at.flatMap((x) => x.methods!))];
   return ms.length ? `${g.name}'s ${ms.map((m) => METHOD_LABELS[m]).join(" and ")}` : g.name;
 };

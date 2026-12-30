@@ -1,4 +1,4 @@
-import { aidenBaskets, basketNoun, mergeBaskets } from "../../shared/basket";
+import { aidenBaskets, basketNoun, mergeBaskets, nouns, usualNoun } from "../../shared/basket";
 import { useBasketFields, type BasketForm } from "./BasketSelect";
 import { useBrewVocab } from "./Advice";
 import { copyName } from "../../shared/copy";
@@ -183,6 +183,7 @@ export function GearEditor({ item, copyOf, startType = "grinder", template, onCl
     coffeejsonId: src?.coffeejsonId ?? "",
     filterFits: (src?.filterFits ?? []) as FilterFit[],
     baskets: (src?.baskets ?? mergeBaskets(null, draft?.baskets ?? [])) as BasketForm[],
+    basketName: (src?.basketName ?? null) as string | null,
     step: base?.step ?? null as number | null,
     stepless: base?.stepless === true,
     min: base?.min ?? null as number | null,
@@ -280,10 +281,8 @@ export function GearEditor({ item, copyOf, startType = "grinder", template, onCl
         missing.length ? `Couldn't estimate ${missing.join(", ")}.` : ""].filter(Boolean).join(" "),
     );
   };
-  // Brewers with a basket (or an AeroPress's cap) to swap can list them.
-  const hasBaskets = f.type === "brewer" && (f.baskets.length > 0 || f.automatic || Boolean(f.profiles) || Boolean(brewVocab?.basketMethods?.includes(f.defaultMethod as Method)));
   const noun = basketNoun(f, brewVocab), aiden = f.profiles === AIDEN_PROFILES;
-  const baskets = useBasketFields({ id: "ge-baskets", noun, values: f.baskets, own: f.filterFits, aiden, onChange: (v, own) => setF((x) => ({ ...x, baskets: v, ...(own ? { filterFits: own } : {}) })) });
+  const usual = usualNoun(f, brewVocab), baskets = useBasketFields({ id: "ge-baskets", noun, called: f.basketName ?? usual, words: [...new Set([...(brewVocab?.basketWords ?? []), usual])], onCalled: (v) => set("basketName", v), values: f.baskets, own: f.filterFits, aiden, onChange: (v, own) => setF((x) => ({ ...x, baskets: v, ...(own ? { filterFits: own } : {}) })) });
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
   // A blade grinder has no dial, burrs or ranges: none of that is asked for, or saved.
   const blade = f.type === "grinder" && f.category === BLADE_GRINDER, dial = f.type === "grinder" && !blade;
@@ -325,10 +324,10 @@ export function GearEditor({ item, copyOf, startType = "grinder", template, onCl
     // Its own care intervals: sent only when changed (always left alone while reminders are off, when the fields aren't shown).
     const ownCare = JSON.stringify(f.care) === JSON.stringify(careForm(has?.care)) ? null : careFromForm(f.care, f, care.tasks);
     if (ownCare && "error" in ownCare) return setError(ownCare.error);
-    const nameless = hasBaskets ? f.baskets.findIndex((x) => !x.name.trim()) : -1;
+    const nameless = f.type === "brewer" ? f.baskets.findIndex((x) => !x.name.trim()) : -1;
     if (nameless >= 0) { setError(`Give the new ${noun.toLowerCase()} a name.`); document.getElementById(`ge-baskets-${nameless}`)?.focus(); return; }
-    const twice = hasBaskets ? f.baskets.find((x, i) => x.name.trim() && f.baskets.some((y, j) => j < i && y.name.trim().toLowerCase() === x.name.trim().toLowerCase())) : undefined;
-    if (twice) return setError(`Two ${noun.toLowerCase()}s are called ${twice.name.trim()}. Give each its own name.`);
+    const twice = f.type === "brewer" ? f.baskets.find((x, i) => x.name.trim() && f.baskets.some((y, j) => j < i && y.name.trim().toLowerCase() === x.name.trim().toLowerCase())) : undefined;
+    if (twice) return setError(`Two ${nouns(noun).toLowerCase()} are called ${twice.name.trim()}. Give each its own name.`);
     const body = {
       ...(ownCare ? { care: ownCare.care } : {}),
       name: f.name, type: f.type, brand: f.brand || null, details: f.details || null,
@@ -341,6 +340,7 @@ export function GearEditor({ item, copyOf, startType = "grinder", template, onCl
       ...(f.photo !== (has?.photo ?? null) ? { photo: f.photo } : {}),
       // Unchanged: left as it is (library gear keeps following the library's id until you set one).
       ...(f.type === "brewer" && (copyOf?.library || JSON.stringify(f.baskets) !== JSON.stringify(has?.baskets ?? [])) ? { baskets: f.baskets.map((x) => ({ ...x, fits: x.fits?.filter(Boolean) ?? null })) } : {}),
+      ...(f.type === "brewer" ? { basketName: f.basketName?.trim() && f.basketName.trim().toLowerCase() !== usual.toLowerCase() ? f.basketName.trim() : null } : {}),
       ...(f.type === "brewer" && (copyOf?.library || JSON.stringify(f.filterFits) !== JSON.stringify(has?.filterFits ?? [])) ? { filterFits: f.filterFits.filter((x: FilterFit) => x.fit) } : {}),
       ...(f.coffeejsonId.trim() !== ((copyOf?.library ? copyOf : has)?.coffeejsonId ?? "") ? { coffeejsonId: f.coffeejsonId.trim().toLowerCase() } : {}),
       ...(dial
@@ -567,7 +567,7 @@ export function GearEditor({ item, copyOf, startType = "grinder", template, onCl
               <Switch id="ge-automatic" checked={f.automatic} onChange={(v) => set("automatic", v)} aria-label="Brews by itself" />
             </Field>}
             {!f.baskets.length && <FitFields id="ge-fits" label="Filters it takes" values={f.filterFits} onChange={(v) => set("filterFits", v)} info="The shapes of filter that go in it." />}
-            {hasBaskets && !f.baskets.length && baskets.first}
+            {!f.baskets.length && baskets.first}
             <Field label="Brew profiles" htmlFor="ge-profiles" info="For a brewer you can program. Its own settings then replace the standard ones in its recipes, and a recipe can be sent straight to it. For a Fellow Aiden, connect your Fellow account in Settings → Brewing. Leave it at None for any other brewer.">
               <select id="ge-profiles" value={f.profiles ?? ""} onChange={(e) => {
                 const profiles = e.target.value || null, on = profiles === AIDEN_PROFILES;

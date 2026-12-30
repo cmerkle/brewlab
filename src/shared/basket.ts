@@ -61,8 +61,21 @@ export const inMode = (baskets: readonly Basket[] | null | undefined, mode: Aide
   const own = basketOn(baskets, used);
   return own?.mode === mode ? own : baskets?.find((b) => b.mode === mode) ?? null;
 };
-/** What a brewer calls them (catalog/brew-vocab.json `basketNames`): an AeroPress has caps. */
-export const basketNoun = (brewer: { defaultMethod?: string | null } | null | undefined, v: { basketNames?: Partial<Record<string, string>> } | null | undefined): string => v?.basketNames?.[brewer?.defaultMethod ?? ""] ?? "Basket";
+type BasketVocab = { basketWords?: string[]; basketNames?: Partial<Record<string, string>> } | null | undefined;
+type Called = { defaultMethod?: string | null; basketName?: string | null } | null | undefined;
+/** What brewers like this one call them until they say otherwise (catalog/brew-vocab.json): an AeroPress has caps. */
+export const usualNoun = (brewer: Called, v: BasketVocab): string => v?.basketNames?.[brewer?.defaultMethod ?? ""] ?? v?.basketWords?.[0] ?? "Basket";
+/** What this brewer calls them. */
+export const basketNoun = (brewer: Called, v: BasketVocab): string => brewer?.basketName?.trim() || usualNoun(brewer, v);
+export const nouns = (one: string) => (/(s|x|z|ch|sh)$/i.test(one) ? `${one}es` : `${one}s`);
+export const aNoun = (one: string) => `${/^[aeiou]/i.test(one) ? "an" : "a"} ${one}`;
+/** One label for several brewers' ("Basket or cap", "Baskets and caps"): the words your own use. */
+export function basketLabels(gear: readonly (NonNullable<Called> & { baskets?: Basket[] | null })[], v: BasketVocab): { one: string; many: string } {
+  const words = [...new Map(gear.filter((g) => g.baskets?.length).map((g) => { const w = basketNoun(g, v); return [key(w), w] as const; })).values()];
+  if (!words.length) words.push(usualNoun(null, v));
+  const join = (l: string[], by: string) => l.map((w, i) => (i ? w.toLowerCase() : w)).join(l.length > 2 ? `, ` : ` ${by} `);
+  return { one: join(words, "or"), many: join(words.map(nouns), "and") };
+}
 const size = (g: number) => `${Math.round(g * 10) / 10} g`;
 /** "Double (18 g)"; a name that already says its size isn't repeated. Null when not recorded. */
 export const basketWords = (raw: unknown): string | null => {

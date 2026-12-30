@@ -69,6 +69,8 @@ export const CatalogGear = z.object({
   filterFits: z.array(FilterFitSchema).max(MAX_FITS).optional(),
   /** The baskets it comes with and, as published (`basketsSource`, not installed), how much coffee each is made for. `fits`: the shapes it takes, when not all the brewer's. `mode`: how an Aiden runs it. */
   baskets: z.array(z.object({ id: z.string().regex(/^[a-z0-9-]+$/), name: z.string().min(1).max(100), grams: z.number().positive().max(200).optional(), fits: z.array(z.string()).max(MAX_FITS).optional(), mode: z.enum(["ss", "batch"]).optional() })).min(1).max(MAX_BASKETS).optional(),
+  /** What this brewer calls them, when it isn't the usual word for its method (basketNames in brew-vocab.json). */
+  basketName: z.string().min(1).max(20).optional(),
   basketsSource: z.string().regex(/^https:\/\//, "basketsSource must be an https link").optional(),
   /** The same model's id in CoffeeJSON's gear registry (coffeejson.org), for opening and sharing CoffeeJSON recipes. A grinder
       only when it's the same grinder with the same dial; a brewer may be its family (the size is CoffeeJSON's variant). */
@@ -112,6 +114,7 @@ export const CatalogGear = z.object({
   if (g.profiles !== undefined && !PROFILE_FORMATS[g.profiles]) issue(`profiles must be one of: ${Object.keys(PROFILE_FORMATS).join(", ")}`, ["profiles"]);
   if (g.filterFits && g.type !== "brewer") issue("filterFits is for brewers", ["filterFits"]);
   if (g.baskets && g.type !== "brewer") issue("baskets is for brewers", ["baskets"]);
+  if (g.basketName && !g.baskets) issue("basketName needs baskets", ["basketName"]);
   if (g.baskets && !g.basketsSource) issue("baskets needs basketsSource: where the maker says how much each holds", ["basketsSource"]);
   if (new Set(g.baskets?.map((b) => b.id)).size !== (g.baskets?.length ?? 0) || new Set(g.baskets?.map((b) => b.name.toLowerCase())).size !== (g.baskets?.length ?? 0)) issue("two baskets have the same id or name", ["baskets"]);
   for (const b of g.baskets ?? []) for (const x of b.fits ?? []) if (!g.filterFits?.some((f) => f.fit === x)) issue(`${b.name}: "${x}" isn't one of this brewer's filterFits`, ["baskets"]);
@@ -308,7 +311,7 @@ export const slugify = (s: string) =>
 export interface GearRowForEntry {
   id: string; name: string; type: string; brand: string | null; category: string | null; details: string | null;
   units: string | null; burrs: string | null; variants: string[] | null;
-  defaultMethod: string | null; grindRanges: GrindRanges | null; catalogId: string | null; automatic?: boolean | number | null; profiles?: string | null; filterFits?: FilterFit[] | null; baskets?: Basket[] | null; coffeejsonId?: string | null;
+  defaultMethod: string | null; grindRanges: GrindRanges | null; catalogId: string | null; automatic?: boolean | number | null; profiles?: string | null; filterFits?: FilterFit[] | null; baskets?: Basket[] | null; basketName?: string | null; coffeejsonId?: string | null;
   rangeInfo?: GearRangeInfo | null;
 }
 
@@ -350,7 +353,7 @@ export function libraryEntryFor(g: GearRowForEntry, info: { confidence?: string;
     : undefined;
   // Baskets go along only with the maker's page that lists them: without one the rest can still be suggested.
   const basketsSource = info.basketsSource?.trim() || base?.basketsSource;
-  const baskets = g.type === "brewer" && g.baskets?.length && basketsSource ? { baskets: entryBaskets(g.baskets), basketsSource } : { baskets: base?.baskets, basketsSource: base?.basketsSource };
+  const baskets = g.type === "brewer" && g.baskets?.length && basketsSource ? { baskets: entryBaskets(g.baskets), basketName: g.basketName ?? undefined, basketsSource } : { baskets: base?.baskets, basketName: base?.basketName, basketsSource: base?.basketsSource };
   const clean = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== null && !(Array.isArray(v) && !v.length)));
   let kind: "new" | "update";
   let entry: Record<string, unknown>;
@@ -372,7 +375,7 @@ export function libraryEntryFor(g: GearRowForEntry, info: { confidence?: string;
     });
     if (!("brand" in entry)) entry = { ...entry, brand: null };
     // Keep the library's key order (id, version, name, brand, …).
-    entry = Object.fromEntries(["id", "version", "name", "brand", "type", "coffeejsonId", "category", "details", "units", "burrs", "variants", "defaultMethod", "automatic", "profiles", "filterFits", "baskets", "basketsSource", "grindRanges", "rangeInfo"].filter((k) => k in entry).map((k) => [k, entry[k]]));
+    entry = Object.fromEntries(["id", "version", "name", "brand", "type", "coffeejsonId", "category", "details", "units", "burrs", "variants", "defaultMethod", "automatic", "profiles", "filterFits", "baskets", "basketName", "basketsSource", "grindRanges", "rangeInfo"].filter((k) => k in entry).map((k) => [k, entry[k]]));
   }
   const id = String(entry.id);
   const issues: string[] = [];
@@ -431,7 +434,7 @@ export function gearFromCatalog(c: CatalogGearT) {
     automatic: c.type === "brewer" ? (c.automatic ? 1 : 0) : null,
     profiles: c.profiles ?? null,
     filterFits: c.filterFits ? JSON.stringify(c.filterFits) : null,
-    baskets: c.baskets ? JSON.stringify(tidyBaskets(c.baskets)) : null,
+    baskets: c.baskets ? JSON.stringify(tidyBaskets(c.baskets)) : null, basketName: c.basketName ?? null,
     coffeejsonId: c.coffeejsonId ?? null,
     catalogId: c.id,
     catalogVersion: c.version,
@@ -755,7 +758,7 @@ const BrewVocabSchema = z.object({
   prepSteps: z.array(z.object({ label: z.string().min(1).max(60), aliases: z.array(z.string().min(1).max(60)).optional(), tools: z.array(z.string().min(1).max(60)).optional() })).max(MAX_PREP).optional(),
   basketsAbout: z.string().optional(),
   basketsSources: z.array(z.string()).optional(),
-  basketMethods: z.array(z.enum(METHODS)).optional(),
+  basketWords: z.array(z.string().min(1).max(20)).min(1).max(10).optional(),
   basketNames: z.partialRecord(z.enum(METHODS), z.string().min(1).max(20)).optional(),
   basketRoomG: z.number().min(0).max(10).optional(),
   filterNoMethods: z.array(z.enum(METHODS)).optional(),

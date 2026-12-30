@@ -87,7 +87,7 @@ export const BREW_FACETS: readonly FacetDef<BrewItem>[] = [
   // In words: pre-ground coffee, and what came out of a blade grinder.
   { id: "grindSize", label: "Grind size", get: (b) => sizeLabel(b.grindSize) },
   { id: "water", label: "Water", get: (b) => b.waterName },
-  { id: "basket", label: "Basket or cap", get: (b) => basketWords(b.basket) },
+  { id: "basket", label: "Basket", get: (b) => basketWords(b.basket) },
   { id: "prep", label: "Puck prep", get: (b) => prepSteps(b.puckPrep) },
   { id: "filter", label: "Coffee filter", get: (b) => filterNames(b.filters) },
   { id: "drink", label: "Drink", get: (b) => drinkOrEspresso(b, b.itsMethod ?? b.method) },

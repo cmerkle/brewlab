@@ -68,7 +68,7 @@ try {
   for (const name of ["Standard", "Flow control"]) await page.getByRole("button", { name: `Remove ${name}`, exact: true }).click();
   assert.match(await page.getByTestId("ge-baskets-add").innerText(), /Add a cap/); await shot("caps-none", page.getByTestId("ge-fits"));
   await page.getByTestId("ge-baskets-add").click(); await page.locator("#ge-baskets-0").fill("Standard");
-  assert.equal(await page.locator("#ge-baskets-fits-0-0").inputValue(), had[0].fit); assert.equal(await page.locator("#ge-baskets-g-0").count(), 0, "a cap has no size");
+  assert.equal(await page.locator("#ge-baskets-fits-0-0").inputValue(), had[0].fit); assert.equal(await page.locator("#ge-baskets-g-0").count(), 1, "asked for a cap too");
   await page.getByTestId("ge-baskets-add").click(); await page.locator("#ge-baskets-1").fill("Flow control");
   await shot("caps", page.getByTestId("ge-baskets")); await save();
   assert.deepEqual((await gear(press.id)).baskets.map((b) => b.name), ["Standard", "Flow control"]); assert.deepEqual((await gear(press.id)).filterFits.map((x) => x.fit), had.map((x) => x.fit));
@@ -83,6 +83,15 @@ try {
   for (let i = 0; i < 2; i++) await group(0).getByRole("button", { name: /^Remove (Standard|Flow control)$/ }).click();
   assert.equal(await page.locator("#ge-fits-0").inputValue(), had[0].fit); await save();
   assert.deepEqual([(await gear(press.id)).baskets, (await gear(press.id)).filterFits.map((x) => x.fit)], [[], had.map((x) => x.fit)]);
+  // A plain dripper can have them too, called what you like.
+  const cone = (await send("GET", "/gear")).find((g) => /V60/.test(g.name));
+  await go("brew/gear/brewers"); await edit(cone.id); await page.getByTestId("ge-baskets-add").click(); await page.locator("#ge-baskets-0").fill("Steel mesh");
+  assert.deepEqual(await page.locator("#ge-baskets-called option").allTextContents(), ["Basket", "Cap", "Insert", "Custom…"]);
+  await page.locator("#ge-baskets-called").selectOption("Insert"); assert.match(await page.getByTestId("ge-baskets").innerText(), /Inserts and filters/);
+  await page.locator("#ge-baskets-called").selectOption({ label: "Custom…" }); await page.locator("#ge-baskets-called-custom").fill("Mesh"); await shot("called", page.getByTestId("ge-baskets")); await save();
+  assert.equal((await gear(cone.id)).basketName, "Mesh");
+  await go("brew/log"); await page.getByRole("button", { name: /^Log a brew/ }).first().click(); await page.locator("#bl-brewer").selectOption(cone.id);
+  assert.match(await page.locator("label[for=bl-basket]").innerText(), /^Mesh$/);
   assert.deepEqual(errors, []);
   console.log("basket-sections OK");
 } catch (e) { if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/bs-fail.png` }); throw e; } finally { await browser.close(); }

@@ -197,4 +197,18 @@ test("an AeroPress has caps; an older copy's flow control cap was a size", async
   assert.deepEqual([old.variants, old.baskets.length, old.filterFits], [["Travel"], 2, [{ fit: "aeropress" }]]);
   const v = loadBrewVocab().vocab;
   assert.deepEqual([B.basketNoun({ defaultMethod: "aeropress" }, v), B.basketNoun({ defaultMethod: "espresso" }, v), B.basketNoun(null, v)], ["Cap", "Basket", "Basket"]);
+  assert.deepEqual([B.nouns("Mesh"), B.aNoun("insert"), B.aNoun("cap")], ["Meshes", "an insert", "a cap"]);
+  const b = [{ id: "a", name: "A", grams: null, fits: null }];
+  assert.deepEqual(B.basketLabels([{ defaultMethod: "espresso", baskets: b }, { defaultMethod: "aeropress", baskets: b }, { basketName: "Insert" }], v), { one: "Basket or cap", many: "Baskets and caps" });
+  assert.deepEqual(B.basketLabels([], v), { one: "Basket", many: "Baskets" });
+});
+
+test("a brewer's own word for them: kept when left out, null follows its method, in exports", async () => {
+  const g = (await call("POST", "/gear", { type: "brewer", name: "Example Cone", defaultMethod: "pourover", baskets: [{ name: "Steel" }], basketName: " Insert " })).body;
+  assert.equal(g.basketName, "Insert");
+  const { basketName: _b, ...old } = g;
+  assert.equal((await call("PUT", `/gear/${g.id}`, old)).body.basketName, "Insert", "an older client doesn't lose it");
+  const press = { defaultMethod: "aeropress", basketName: null }, v = loadBrewVocab().vocab;
+  assert.deepEqual([B.basketNoun(g, v), B.basketNoun(press, v)], ["Insert", "Cap"]);
+  assert.equal((await call("PUT", `/gear/${g.id}`, { ...g, basketName: "" })).body.basketName, null);
 });

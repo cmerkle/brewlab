@@ -563,7 +563,7 @@ export function brewRouter(db: DB) {
     if (g.photo && !(id && visibleRow(db, uidOf(req), "gear", id)?.photo === g.photo) && !mayUsePhoto(db, uidOf(req), g.photo)) return bad(res, photoRefused, 403);
     const t = nowIso();
     // Left out (an older client): kept. An Aiden always has its two; on any other brewer a basket has no mode.
-    const kept = was && g.type === "brewer" ? db.prepare("SELECT baskets, filterFits, profiles FROM gear_items WHERE id=?").get(id) as { baskets: string | null; filterFits: string | null; profiles: string | null } : null;
+    const kept = was && g.type === "brewer" ? db.prepare("SELECT baskets, basketName, filterFits, profiles FROM gear_items WHERE id=?").get(id) as { baskets: string | null; basketName: string | null; filterFits: string | null; profiles: string | null } : null;
     const aiden = (g.profiles === undefined ? kept?.profiles : g.profiles) === AIDEN_PROFILES, own = g.filterFits === undefined ? parseJ(kept?.filterFits) as FilterFit[] | null : g.filterFits;
     const said = g.type !== "brewer" ? null : g.baskets === undefined ? readBaskets(kept?.baskets) : g.baskets && tidyBaskets(g.baskets);
     const baskets = g.type !== "brewer" ? null : aiden ? said ?? aidenBaskets(own) : said?.map(({ mode: _m, ...b }) => b) ?? null, fits = fitsOf(baskets, own);
@@ -579,6 +579,7 @@ export function brewRouter(db: DB) {
       filterFits: g.type === "brewer" && fits ? j(fits.map((x) => (x.methods?.length ? x : { fit: x.fit }))) : null,
       // Left out (an older client): kept. Null for a grinder.
       baskets: baskets && JSON.stringify(baskets),
+      basketName: g.type !== "brewer" ? null : (g.basketName === undefined ? kept?.basketName : g.basketName) || null,
 
       category: g.category ?? null, updatedAt: t,
       rangeInfo: blade ? null : g.type === "grinder" && g.rangeInfo !== undefined ? j(cleanRangeInfo(g.rangeInfo, ranges)) : undefined,
@@ -608,7 +609,7 @@ export function brewRouter(db: DB) {
       db.prepare(
         `UPDATE gear_items SET name=@name, type=@type, brand=@brand, details=@details, units=@units, burrs=@burrs, espressoCapable=@espressoCapable,
          variants=CASE WHEN @keepVariants THEN variants ELSE @variants END, grindRanges=@grindRanges, defaultMethod=@defaultMethod, automatic=CASE WHEN @keepAutomatic THEN automatic ELSE @automatic END, profiles=CASE WHEN @keepProfiles THEN profiles ELSE @profiles END, coffeejsonId=CASE WHEN @keepCj THEN coffeejsonId ELSE @coffeejsonId END, filterFits=CASE WHEN @keepFits THEN filterFits ELSE @filterFits END, category=COALESCE(@category, category), updatedAt=@updatedAt,
-         care=CASE WHEN @keepCare THEN care ELSE @care END, baskets=@baskets, photo=@photo, kind=@kind, url=@url, acquiredDate=@acquiredDate, price=@price, retiredDate=@retiredDate, rangeInfo=CASE WHEN @keepInfo THEN rangeInfo ELSE @rangeInfo END WHERE id=@id`,
+         care=CASE WHEN @keepCare THEN care ELSE @care END, baskets=@baskets, basketName=@basketName, photo=@photo, kind=@kind, url=@url, acquiredDate=@acquiredDate, price=@price, retiredDate=@retiredDate, rangeInfo=CASE WHEN @keepInfo THEN rangeInfo ELSE @rangeInfo END WHERE id=@id`,
       ).run({ ...row, rangeInfo: row.rangeInfo ?? null, keepInfo: row.rangeInfo === undefined && g.type === "grinder" ? 1 : 0, keepAutomatic: g.automatic == null && g.type === "brewer" && previous.type === "brewer" ? 1 : 0, keepProfiles: g.profiles === undefined && g.type === "brewer" ? 1 : 0, keepCj: g.coffeejsonId === undefined ? 1 : 0, keepFits: g.filterFits === undefined && g.type === "brewer" && !row.baskets ? 1 : 0, keepCare: g.care === undefined ? 1 : 0,
         // A grinder's version is cleared with []: null or nothing is a client from before grinders had one.
         keepVariants: g.type === "grinder" && previous.type === "grinder" && g.variants == null ? 1 : 0, id });
@@ -624,8 +625,8 @@ export function brewRouter(db: DB) {
       while (db.prepare("SELECT 1 FROM gear_items WHERE id=? UNION ALL SELECT 1 FROM meta WHERE key=?").get(newId, `gear-gone:${newId}`)) newId = `${base}-${n++}`;
       id = newId;
       db.prepare(
-        `INSERT INTO gear_items (id, name, type, brand, details, units, burrs, espressoCapable, variants, grindRanges, rangeInfo, defaultMethod, automatic, profiles, coffeejsonId, filterFits, baskets, category, care, photo, kind, url, acquiredDate, price, retiredDate, builtin, ownerId, createdAt, updatedAt)
-         VALUES (@id, @name, @type, @brand, @details, @units, @burrs, @espressoCapable, @variants, @grindRanges, @rangeInfo, @defaultMethod, @automatic, @profiles, @coffeejsonId, @filterFits, @baskets, @category, @care, @photo, @kind, @url, @acquiredDate, @price, @retiredDate, 0, @ownerId, @createdAt, @updatedAt)`,
+        `INSERT INTO gear_items (id, name, type, brand, details, units, burrs, espressoCapable, variants, grindRanges, rangeInfo, defaultMethod, automatic, profiles, coffeejsonId, filterFits, baskets, basketName, category, care, photo, kind, url, acquiredDate, price, retiredDate, builtin, ownerId, createdAt, updatedAt)
+         VALUES (@id, @name, @type, @brand, @details, @units, @burrs, @espressoCapable, @variants, @grindRanges, @rangeInfo, @defaultMethod, @automatic, @profiles, @coffeejsonId, @filterFits, @baskets, @basketName, @category, @care, @photo, @kind, @url, @acquiredDate, @price, @retiredDate, 0, @ownerId, @createdAt, @updatedAt)`,
       ).run({ ...row, rangeInfo: row.rangeInfo ?? null, id, ownerId: uidOf(req), createdAt: t });
     }
     if (oldPhoto && oldPhoto !== row.photo) removeUpload(db, oldPhoto);
@@ -669,8 +670,8 @@ export function brewRouter(db: DB) {
     const same = visibleRows(db, uidOf(req), "gear", { where: "catalogId=?", args: [row.catalogId], cols: "id" }).length;
     const t = nowIso();
     db.prepare(
-      `INSERT INTO gear_items (id, name, type, brand, details, units, burrs, espressoCapable, variants, grindRanges, rangeInfo, defaultMethod, automatic, profiles, coffeejsonId, filterFits, baskets, builtin, catalogId, catalogVersion, category, ownerId, createdAt, updatedAt)
-       VALUES (@id, @name, @type, @brand, @details, @units, @burrs, @espressoCapable, @variants, @grindRanges, @rangeInfo, @defaultMethod, @automatic, @profiles, @coffeejsonId, @filterFits, @baskets, 0, @catalogId, @catalogVersion, @category, @ownerId, @t, @t)`,
+      `INSERT INTO gear_items (id, name, type, brand, details, units, burrs, espressoCapable, variants, grindRanges, rangeInfo, defaultMethod, automatic, profiles, coffeejsonId, filterFits, baskets, basketName, builtin, catalogId, catalogVersion, category, ownerId, createdAt, updatedAt)
+       VALUES (@id, @name, @type, @brand, @details, @units, @burrs, @espressoCapable, @variants, @grindRanges, @rangeInfo, @defaultMethod, @automatic, @profiles, @coffeejsonId, @filterFits, @baskets, @basketName, 0, @catalogId, @catalogVersion, @category, @ownerId, @t, @t)`,
     ).run({ ...row, id, name: same ? `${row.name} (${same + 1})` : row.name, ownerId: uidOf(req), t });
     res.json(gearRow(db.prepare("SELECT * FROM gear_items WHERE id=?").get(id)));
   });

@@ -496,7 +496,9 @@ function migrate(db: DB) {
   if (!has("gear_items", "automatic")) db.exec("ALTER TABLE gear_items ADD COLUMN automatic INTEGER");
   // The filter shapes a brewer takes (JSON; NULL = follow the library, filled by fillGearFilterFits; [] = none said).
   if (!has("gear_items", "filterFits")) db.exec("ALTER TABLE gear_items ADD COLUMN filterFits TEXT");
-  // The baskets a brewer has, JSON [{id, name, grams, fit}] (NULL = follow the library, filled by fillGearBaskets; [] = none), and the one a recipe or brew used {id, name, grams}.
+  // What a brewer calls its baskets (NULL = the usual word for its method).
+  if (!has("gear_items", "basketName")) db.exec("ALTER TABLE gear_items ADD COLUMN basketName TEXT");
+  // The baskets a brewer has, JSON [{id, name, grams, fits, mode}] (NULL = follow the library, filled by fillGearBaskets; [] = none), and the one a recipe or brew used {id, name, grams}.
   for (const [t, c] of [["gear_items", "baskets"], ["recipes", "basket"], ["brews", "basket"]]) if (!has(t, c)) db.exec(`ALTER TABLE ${t} ADD COLUMN ${c} TEXT`);
   // Puck prep, JSON [{step, id, name}] (the accessory used); NULL = not recorded.
   for (const t of ["recipes", "brews"]) if (!has(t, "puckPrep")) db.exec(`ALTER TABLE ${t} ADD COLUMN puckPrep TEXT`);

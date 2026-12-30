@@ -50,8 +50,8 @@ export interface BrewVocab {
   /** Puck prep (puckprep.ts): the steps, and the methods that ask about it. */
   prepSteps?: PrepStepDef[];
   prepMethods?: Method[];
-  /** Whose brewers have baskets to list, and how far over a basket's size a dose may go before it's called too big. */
-  basketMethods?: Method[];
+  /** What baskets can be called, the word a method's brewers start with, and how far over a basket's size a dose may go before it's called too big. */
+  basketWords?: string[];
   basketNames?: Partial<Record<Method, string>>;
   basketRoomG?: number;
   filterNoMethods?: Method[];

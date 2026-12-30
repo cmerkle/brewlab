@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode } from "react";
-import { basketNoun, basketWords } from "../../shared/basket";
+import { basketNoun, basketWords, nouns } from "../../shared/basket";
 import { METHOD_LABELS } from "../../shared/grind";
 import { isBlade } from "../../shared/blade";
 import { useBrewVocab } from "./Advice";
@@ -68,7 +68,7 @@ export function GearCard({ gear: g, photos, onEdit, onDuplicate }: { gear: Gear;
     ] : []),
     ...(!grinder && g.defaultMethod ? [["Brews as", METHOD_LABELS[g.defaultMethod]] as [string, string]] : []),
     ...(g.variants?.length ? [[grinder ? "Version" : "Variants", g.variants.join(", ")] as [string, string]] : []),
-    ...(g.baskets?.length && !perBasket ? [[`${noun}s`, <>{g.baskets.map((b, i) => <Fragment key={b.id}>{i > 0 && " "}<span className="nowrap">{basketWords(b)}{i < g.baskets!.length - 1 && ","}</span></Fragment>)}</>] as [string, ReactNode]] : []),
+    ...(g.baskets?.length && !perBasket ? [[nouns(noun), <>{g.baskets.map((b, i) => <Fragment key={b.id}>{i > 0 && " "}<span className="nowrap">{basketWords(b)}{i < g.baskets!.length - 1 && ","}</span></Fragment>)}</>] as [string, ReactNode]] : []),
     ...(usedWords ? [["Used by", usedWords] as [string, string]] : []),
     ...owned(g),
   ];
@@ -80,7 +80,7 @@ export function GearCard({ gear: g, photos, onEdit, onDuplicate }: { gear: Gear;
       {g.details && <p className="small muted">{g.details}</p>}
       <dl className="rows">
         {rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
-        {!grinder && (perBasket ? <div data-testid="takes-filters"><dt>{noun}s and filters</dt><dd>{g.baskets!.map((b) => <div key={b.id}>{b.fits?.length ? <><span className="muted">{basketWords(b)} · </span>{b.fits.map(shape).join(", ")}</> : basketWords(b)}</div>)}</dd></div>
+        {!grinder && (perBasket ? <div data-testid="takes-filters"><dt>{nouns(noun)} and filters</dt><dd>{g.baskets!.map((b) => <div key={b.id}>{b.fits?.length ? <><span className="muted">{basketWords(b)} · </span>{b.fits.map(shape).join(", ")}</> : basketWords(b)}</div>)}</dd></div>
           : !!g.filterFits?.length && <div data-testid="takes-filters"><dt>Filters</dt><dd>{g.filterFits.map((x, i) => <div key={i}>{shape(x.fit)}</div>)}</dd></div>)}
       </dl>
     </FoldCard>

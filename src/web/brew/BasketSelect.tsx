@@ -2,10 +2,10 @@
 // gear editor. Shown for a brewer that has baskets (src/shared/basket.ts).
 import { useRef } from "react";
 import { BASKETS, type AidenBasket } from "../../shared/aiden";
-import { basketFull, basketNoun, basketOn, basketWords, MAX_BASKETS, startBasket, usedBasket, type BasketStart, type BasketUsed } from "../../shared/basket";
+import { aNoun, basketFull, basketLabels, basketNoun, basketOn, basketWords, MAX_BASKETS, nouns, startBasket, usedBasket, type BasketStart, type BasketUsed } from "../../shared/basket";
 import type { FilterFit } from "../../shared/coffeefilter";
 import { ItemHead } from "../parts";
-import { Field, focusField, Info, UnitInput, useData } from "../ui";
+import { ChoiceField, Field, focusField, Info, UnitInput, useData } from "../ui";
 import { useBrewVocab } from "./Advice";
 import { FitFields } from "./Filters";
 
@@ -20,6 +20,12 @@ export function useBasketStart(plan: BasketUsed | undefined, brewerId: string | 
 export function useBasketNoun(brewerId: string | null): string {
   const { gear } = useData();
   return basketNoun(gear.find((g) => g.id === brewerId), useBrewVocab());
+}
+
+/** "Basket or cap": one label for all your brewers' baskets, for filters and charts, and a list of facets with it. */
+export function useBasketLabels() {
+  const { gear } = useData(), l = basketLabels(gear, useBrewVocab());
+  return { ...l, label: <T extends { id: string; label: string }>(list: readonly T[]): T[] => list.map((x) => (x.id === "basket" ? { ...x, label: l.one } : x)) };
 }
 
 /** Beside the brewer. Nothing for a brewer without baskets, unless one is recorded. */
@@ -48,8 +54,8 @@ export interface BasketForm { id: string | null; name: string; grams: number | n
 const shapes = (l: string[] | null | undefined): FilterFit[] => (l ?? []).map((fit) => ({ fit }));
 /** A brewer's filters in the gear editor. Without baskets a plain list; with them a group each, holding its own filters (owner, 2026-12-29: any
  *  brewer, as many baskets as you like). `own`: what the brewer takes, for baskets that never said theirs. `aiden`: each says how it's run. */
-export function useBasketFields({ id, noun, values, onChange, own, aiden }: { id: string; noun: string; values: BasketForm[]; onChange: (v: BasketForm[], own?: FilterFit[]) => void; own: FilterFit[]; aiden: boolean }) {
-  const add = useRef<HTMLButtonElement>(null), one = noun.toLowerCase(), sized = noun === "Basket";
+export function useBasketFields({ id, noun, called, words, onCalled, values, onChange, own, aiden }: { id: string; noun: string; /** The word as typed so far, the ones offered. */ called: string; words: string[]; onCalled: (v: string) => void; values: BasketForm[]; onChange: (v: BasketForm[], own?: FilterFit[]) => void; own: FilterFit[]; aiden: boolean }) {
+  const add = useRef<HTMLButtonElement>(null), one = noun.toLowerCase(), many = nouns(noun);
   const set = (i: number, patch: Partial<BasketForm>) => onChange(values.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   const fitsOfOne = (b: BasketForm) => b.fits ?? own.map((x) => x.fit);
   const more = () => {
@@ -64,16 +70,17 @@ export function useBasketFields({ id, noun, values, onChange, own, aiden }: { id
     onChange(rest, rest.length ? undefined : shapes(fitsOfOne(values[i])));
     requestAnimationFrame(() => focusField(add.current ?? document.querySelector<HTMLElement>(`[data-testid="${id}-add"]`)));
   };
-  const first = <div className="field"><span className="label">{noun}s</span><button type="button" className="link" data-testid={`${id}-add`} onClick={more}>Add a {one}</button></div>;
+  const first = <div className="field"><span className="label">{many}</span><button type="button" className="link" data-testid={`${id}-add`} onClick={more}>Add {aNoun(one)}</button></div>;
   const groups = values.length > 0 && <>
-    <div className="group-title inline-info" data-testid={id}><h3>{noun}s and filters</h3><Info about={`${one}s`}>{`Each ${one} and the filters that go in it. Recipes and brews then say which they use, and offer the filters that fit.${sized ? " With a size, Brewlab tells you when a dose is too big for it." : ""}`}</Info></div>
+    <div className="group-title inline-info" data-testid={id}><h3>{many} and filters</h3><Info about={many.toLowerCase()}>{`Each ${one} and the filters that go in it. Recipes and brews then say which they use, and offer the filters that fit. With a size, Brewlab tells you when a dose is too big for it.`}</Info></div>
+    <div className="group"><ChoiceField id={`${id}-called`} label="Called" required maxLength={20} value={called} options={words} onChange={onCalled} /></div>
     {values.map((b, i) => {
       const what = b.name.trim() || `New ${one}`;
       return (
         <div className="group" key={i} role="group" aria-label={what} data-testid={`${id}-group-${i}`}>
           <ItemHead title={what} removeLabel={`Remove ${what}`} onRemove={() => remove(i)} />
-          <Field label="Name" htmlFor={`${id}-${i}`}><input id={`${id}-${i}`} placeholder={sized ? "e.g. Double" : "e.g. Flow control"} maxLength={100} autoComplete="off" value={b.name} onChange={(e) => set(i, { name: e.target.value })} /></Field>
-          {sized && <Field label="Made for" htmlFor={`${id}-g-${i}`}><UnitInput unit="g" id={`${id}-g-${i}`} value={b.grams} onChange={(grams) => set(i, { grams })} min={1} max={200} decimals={1} placeholder="—" /></Field>}
+          <Field label="Name" htmlFor={`${id}-${i}`}><input id={`${id}-${i}`} maxLength={100} autoComplete="off" value={b.name} onChange={(e) => set(i, { name: e.target.value })} /></Field>
+          <Field label="Made for" htmlFor={`${id}-g-${i}`}><UnitInput unit="g" id={`${id}-g-${i}`} value={b.grams} onChange={(grams) => set(i, { grams })} min={1} max={200} decimals={1} placeholder="—" /></Field>
           {aiden && <Field label="Runs as" htmlFor={`${id}-mode-${i}`} info="The Aiden brews as single-serve or batch. This is the one you use with this basket: it decides the water amounts and the grind category."><select id={`${id}-mode-${i}`} value={b.mode ?? "ss"} onChange={(e) => set(i, { mode: e.target.value as AidenBasket })}>{Object.entries(BASKETS).map(([k, word]) => <option key={k} value={k}>{word}</option>)}</select></Field>}
           <FitFields id={`${id}-fits-${i}`} label="Filters" values={shapes(fitsOfOne(b))} onChange={(l) => set(i, { fits: l.map((x) => x.fit) })} />
         </div>

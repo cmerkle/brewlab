@@ -158,6 +158,8 @@ export interface Gear {
   filterFits?: FilterFit[] | null;
   /** The baskets a brewer has (null = never said). */
   baskets?: Basket[] | null;
+  /** What it calls them (null = the usual word for its method). */
+  basketName?: string | null;
   /** The same model's id in CoffeeJSON's gear registry ("" = none, null = follow the library). */
   coffeejsonId?: string | null;
   /** This gear's own care: override and added reminders (src/shared/care.ts); null = follows Settings. */
