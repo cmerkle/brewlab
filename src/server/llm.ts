@@ -359,7 +359,8 @@ const BrewDraftOut = z.object({
     .describe("How it brewed / Flavour scale answers the person gave: scale id and stop 1-5 (3 = the middle); empty when they gave none"),
 });
 /** Where a photo for a draft of gear, a bag or a filter comes from: one the person sent, or its product page (Brewlab reads the page itself). */
-const photoFields = { photoNumber, photoPages: z.array(z.string().max(2000)).max(5).default([]).describe("https product pages for this exact item, each on a different site, whose photo could be used, best first; else empty") };
+export const MAX_PHOTO_PAGES = 8;
+const photoFields = { photoNumber, photoPages: z.array(z.string().max(2000)).max(MAX_PHOTO_PAGES).default([]).describe("https product pages for this exact item, each on a different site, whose photo could be used, best first: as many as the search found; else empty") };
 const NUM = z.number().min(-1000).max(1000);
 /** A Fellow Aiden profile on a recipe draft; loose here, checked against the Aiden's limits by checkAidenProfile. */
 const AidenDraftOut = z.object({
@@ -376,7 +377,7 @@ const RecipeDraftOut = z.object({ editId: editId("recipe"), name: z.string().max
   aidenProfile: AidenDraftOut.nullable().describe("for every new recipe whose brewer takesAidenProfiles; else null") });
 /** What gear or a pack of filters cost and when it was bought. */
 const ownedOut = {
-  acquiredDate: z.string().max(10).nullable().default(null).describe("the day the person got it, YYYY-MM-DD; only when stated"), price: z.number().min(0).max(100_000_000).nullable().default(null).describe("what the person paid, when stated; or, only when they ask for prices to be looked up, the price on a page the search found"), priceCurrency: z.string().max(10).nullable().default(null),
+  acquiredDate: z.string().max(10).nullable().default(null).describe("the day the person got it, YYYY-MM-DD; only when stated"), price: z.number().min(0).max(100_000_000).nullable().default(null).describe("what the person paid, when stated; else, for a new item or when they ask for prices, the current price on a page the search found"), priceCurrency: z.string().max(10).nullable().default(null),
   priceSource: z.string().max(2000).nullable().default(null).describe("the https page a looked-up price came from; null for a price the person stated; 'photo' for one read from a photo they sent"),
 };
 const GearDraftOut = z.object({ editId: z.string().max(100).nullable().describe("id of the person's gear to change (only the fields to change are filled), or null for new gear"), name: z.string().max(200).nullable(), type: z.enum(["grinder", "brewer", "other"]).nullable().describe("other = an accessory: a kettle, scale, server, storage, puck prep tool or anything else that isn't a grinder, brewer or filter"),
@@ -471,9 +472,10 @@ export function normUrl(url: unknown): string | null {
     const u = new URL(url);
     if (u.protocol !== "https:" && u.protocol !== "http:") return null;
     u.hash = "";
-    for (const k of [...u.searchParams.keys()]) if (/^utm_/i.test(k)) u.searchParams.delete(k);
-    const host = u.hostname.replace(/^www\./, "").toLowerCase();
-    return `${host}${u.pathname.replace(/\/+$/, "")}${u.search}`;
+    // The same page under another link: tracking, a shop's search position and its picked variant (Shopify), or the collection it was reached from.
+    for (const k of [...u.searchParams.keys()]) if (/^(?:utm_.*|srsltid|gclid|gbraid|wbraid|fbclid|msclkid|variant|_pos|_sid|_ss|_psq|_fid|_v)$/i.test(k)) u.searchParams.delete(k);
+    const host = u.hostname.replace(/^www\./, "").toLowerCase(), at = u.pathname.replace(/\/+$/, "").replace(/\/collections\/[^/]+(?=\/products\/)/, "");
+    return `${host}${at}${u.search}`;
   } catch { return null; }
 }
 /** Collects what a search returned, across the rounds of one reply. */

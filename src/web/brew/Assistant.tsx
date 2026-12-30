@@ -86,7 +86,9 @@ const FIELDS: Record<Kind, [key: string, label: string, unit?: "size" | "kind" |
   filters: [["name", "Name"], ["brand", "Brand"], ["material", "Material", "material"], ["color", "Color", "color"], ["size", "Size"], ["packSize", "Filters in a pack"], ["acquiredDate", "Date acquired", "date"], ["price", "Price", "money"], ["notes", "Notes", "text"]],
 };
 /** A draft's photo from its product page: what was found, and the one picked (the first until another is tapped). */
-type Found = { state: "loading" | "ready" | "none"; photos: string[]; picked: string | null; /** Pages not read yet. */ rest: string[]; message?: string; /** A shop was only busy. */ again?: boolean };
+type Found = { state: "loading" | "ready" | "none"; photos: string[]; picked: string | null; /** Pages not read yet. */ rest: string[]; message?: string; /** Looking again may work: a shop was only busy, or the web can be searched. */ again?: boolean; /** What it's doing now, in words. */ doing?: string };
+/** Drafts a new one of which is looked up on the web when its pages gave no photo (or, for gear and filters, no price). */
+const LOOKED_UP: Kind[] = ["gear", "bags", "filters"];
 /** Photos are looked up by themselves for replies this fresh; an older card asks with a button, so reopening the assistant doesn't visit every shop again. */
 const FRESH_MS = 60 * 60_000;
 /** Photos of the conversation sent with a message (the server takes as many). */
@@ -134,13 +136,14 @@ function contextOf(m: Message): string {
 function DraftPhoto({ name, old, photo, gone, page, disabled, onFind, onPick, onNone }: { name: string; old: string | null; photo: string | null; /** A photo sent in a visit that's over: only its preview is left. */ gone: boolean; page?: Found; disabled: boolean; onFind: () => void; onPick: (token: string) => void; onNone: () => void }) {
   if (gone) return <p className="muted small" data-testid="assistant-photo-gone">Send the photo again to use it.</p>;
   if (!photo && !page) return <div><button type="button" className="small-btn" onClick={onFind} data-testid="assistant-find-photo">Show photos</button></div>;
-  if (!photo && page!.state === "loading") return <p className="muted small" role="status">Finding photos…</p>;
+  if (!photo && page!.state === "loading") return <p className="muted small" role="status">{page!.doing ?? "Finding photos…"}</p>;
   if (!photo && page!.state === "none") return <div className="draft-photo"><p className="muted small" data-testid="assistant-no-photo">{page!.message}</p>
-    {page!.again && <div><button type="button" className="small-btn" onClick={onFind} data-testid="assistant-photo-again">Try again</button></div>}</div>;
+    {page!.again && <div><button type="button" className="small-btn" onClick={onFind} data-testid="assistant-photo-again">Search again</button></div>}</div>;
   return <div className="draft-photo" data-testid="assistant-photo">
     {old && old !== photo && <figure><Photo src={old} alt={`Photo of ${name} now`} /><figcaption className="muted small">Now</figcaption></figure>}
     {photo ? <figure><Photo src={photo} alt={`New photo of ${name}`} />{old && old !== photo && <figcaption className="muted small">New</figcaption>}</figure>
       : <PagePhotoChoices photos={page!.photos} picked={page!.picked} onPick={onPick} disabled={disabled} onNone={onNone} />}
+    {page?.doing && <p className="muted small" role="status">{page.doing}</p>}
   </div>;
 }
 
@@ -581,26 +584,64 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   /** By the reply's own time, not its place in the chat: a new conversation's cards never get an earlier one's photos. */
   const photoKey = (index: number, kind: Kind, item: number) => `${messages[index]?.at}:${kind}:${item}`;
-  /** Reads a draft's pages in turn until one has photos. */
-  const findPhotos = (key: string, pages: string[], again = false) => {
+  /** A new gear or filter draft without a price yet, not opened in its editor: one found on the web is filled in. */
+  const wantsPrice = (d: any, key: Editing) => d.editId == null && (key.kind === "gear" || key.kind === "filters") && d.price == null && !edits.current[editKey(key)];
+  /** Looked up by itself: a new one short of a photo or a price, once (`looked` stays with the kept conversation). */
+  const wantsLookup = (d: any, key: Editing) => search && !d.looked && d.editId == null && LOOKED_UP.includes(key.kind) && Boolean(d.name) && ((!d.photo && !d.photoId) || wantsPrice(d, key));
+  /**
+   * A draft's photo and price: its pages in turn until one has photos, then a search of its own for other shops when there's still no photo
+   * (or no price for a new one). `again`: asked for with the button, so it searches whatever was tried before.
+   */
+  const findPhotos = (at: Editing, d: any, pages: string[], again = false) => {
+    const key = photoKey(at.index, at.kind, at.item), reply = messages[at.index]?.at;
     if (asked.current.has(key) && !again) return;
     asked.current.add(key);
-    const put = (f: Found) => { if (alive.current) setFound((all) => ({ ...all, [key]: f })); };
-    put({ state: "loading", photos: [], picked: null, rest: [] });
+    const hasPhoto = Boolean(d.photo || d.photoId), was = target(at.kind, d) as any, name = d.name ?? was?.name, brand = d.brand ?? d.roaster ?? was?.brand ?? was?.roaster ?? null;
+    const canSearch = search && LOOKED_UP.includes(at.kind) && Boolean(name);
+    let state: Found = { state: "loading", photos: [], picked: null, rest: [] }, price = wantsPrice(d, at);
+    // A photo tapped meanwhile stays the picked one.
+    const put = (f: Partial<Found>) => { state = { ...state, ...f }; const now = state; if (alive.current) setFound((all) => ({ ...all, [key]: { ...now, picked: now.state === "ready" && all[key]?.picked && now.photos.includes(all[key].picked!) ? all[key].picked : now.picked } })); };
+    // By the reply's time, so a new conversation's cards never get it.
+    const patch = (change: (x: any) => any) => { if (alive.current) setMessages((all) => all.map((m) => (m.role === "assistant" && m.at === reply && m.drafts ? { ...m, drafts: { ...m.drafts, [at.kind]: (m.drafts[at.kind] as any[]).map((x, n) => (n === at.item ? change(x) : x)) } } : m))); };
+    const takePrice = (found?: number | null, notes: string[] = []) => {
+      if (!price || found == null) return;
+      price = false;
+      patch((x) => (x.price != null || edits.current[editKey(at)] ? x : { ...x, price: found, warnings: [...new Set([...(x.warnings ?? []), ...notes])] }));
+    };
+    if (!hasPhoto) put({ doing: undefined });
     void inTurn(async () => {
-      const failed: { site: string; message: string; busy: boolean }[] = [];
-      for (const [i, url] of pages.entries()) {
-        if (!alive.current) return;
-        try { const r = await findPagePhotos(url); return put({ state: "ready", photos: r.photos, picked: r.photos[0], rest: pages.slice(i + 1) }); }
-        catch (e: any) { failed.push({ site: new URL(url).hostname.replace(/^www\./, ""), message: e instanceof Error ? e.message : "No photo was found.", busy: e?.body?.busy === true }); }
+      const failed: { site: string; message: string; busy: boolean }[] = [], site = (url: string) => new URL(url).hostname.replace(/^www\./, "");
+      const read = async (list: string[]) => {
+        for (const [i, url] of list.entries()) {
+          if (!alive.current || hasPhoto) return;
+          try { const r = await findPagePhotos(url); put({ state: "ready", photos: r.photos, picked: r.photos[0], rest: list.slice(i + 1), doing: undefined }); takePrice(r.price, r.notes); return; }
+          catch (e: any) { failed.push({ site: site(url), message: e instanceof Error ? e.message : "No photo was found.", busy: e?.body?.busy === true }); }
+        }
+      };
+      await read(pages);
+      const missing = () => !hasPhoto && state.state !== "ready";
+      // By itself once: a new one short of either, or a photo asked for that none of its pages had.
+      if (alive.current && canSearch && (again ? missing() : !d.looked && (missing() || price))) {
+        put({ doing: missing() ? "Looking in more shops…" : "Looking for a price…" });
+        patch((x) => ({ ...x, looked: true }));
+        try {
+          const r = await api.post<{ pages: string[]; price: number | null; notes: string[] }>("/api/assistant/product", { kind: at.kind, name, brand, tried: [...new Set([...(d.photoPages ?? []).map(site), ...failed.map((x) => x.site)])].slice(0, 20) });
+          takePrice(r.price, r.notes);
+          if (missing()) await read(r.pages);
+        } catch { /* the pages tried are named below */ }
       }
-      put({ state: "none", photos: [], picked: null, rest: [], message: failed.length === 1 ? failed[0].message : failed.length ? `No photo could be read from ${failed.map((x) => x.site).join(", ")}.` : "The photos found couldn't be loaded.", again: failed.some((x) => x.busy) });
+      if (hasPhoto || state.state === "ready") return put({ doing: undefined });
+      put({ state: "none", doing: undefined, message: failed.length === 1 && !canSearch ? failed[0].message : failed.length || !pages.length ? "No photo was found in the shops tried." : "The photos found couldn't be loaded.", again: canSearch || failed.some((x) => x.busy) });
     });
   };
   useEffect(() => {
     messages.forEach((m, index) => {
       if (!m.drafts || Date.now() - (m.at ?? 0) > FRESH_MS) return;
-      for (const kind of KINDS) (m.drafts[kind] as any[]).forEach((d, item) => { if (d.photoPages?.length && !d.photo && !m.done?.[keyOf(kind, item)] && target(kind, d) !== undefined) findPhotos(photoKey(index, kind, item), d.photoPages); });
+      for (const kind of KINDS) (m.drafts[kind] as any[]).forEach((d, item) => {
+        if (m.done?.[keyOf(kind, item)] || target(kind, d) === undefined) return;
+        const at = { kind, index, item };
+        if ((d.photoPages?.length && !d.photo && !d.photoId) || wantsLookup(d, at)) findPhotos(at, d, d.photoPages ?? []);
+      });
     });
   }, [messages]); // eslint-disable-line react-hooks/exhaustive-deps
   /** The draft with its picked photo copied to Brewlab: kept on the draft, so it's copied once. */
@@ -656,7 +697,7 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
   } : null;
   const initial: Partial<Recipe> | undefined = editing?.kind === "recipes" && !was && cur ? { name: cur.name ?? "", brewerId: cur.brewerId, grinderId: cur.grinderId, inventoryId: cur.inventoryId, coffee: cur.inventoryId != null ? bagName(cur.inventoryId) ?? null : cur.coffee ?? null, method: cur.method, roastLevel: cur.roastLevel, doseG: cur.doseG ?? undefined, waterG: cur.waterG ?? undefined, tempC: cur.tempC, grindSetting: cur.grindSetting, preGround: cur.preGround ?? null, grindSize: cur.grindSize ?? null, grindTimeSec: cur.grindTimeSec ?? null, targetSec: cur.targetSec ?? null, drink: cur.drink ?? null, milkG: cur.milkG ?? null, milkType: cur.milkType ?? null, basket: cur.basket ?? null, puckPrep: cur.puckPrep ?? null, filters: cur.filters ?? null, notes: cur.notes, steps: cur.steps } : undefined;
 
-  const privacy = <details className="assistant-privacy small"><summary>What gets sent?</summary><p>Your last 20 messages and a short summary go to your AI provider: your gear (with dates and what you paid) and coffee filters, the bags in your Stash, your recipe names, your 5 latest brews and your Brew setup settings, plus the bag, recipe or brew you asked about. The assistant looks up anything else it needs (only what you can see in Brewlab) and each reply says what it looked at. Photos you add go with your messages (the latest six); photos on your own brews go only when you ask about how they look. It can't change anything: drafts are saved only when you choose Save, changes only when you tap Apply or Save, and actions only when you tap them. {keepDays > 0 ? `This conversation is kept on this device for ${keepDays === 1 ? "a day" : `${keepDays} days`} (Settings → AI & Discover), never on the server.` : "Conversations last only while open."} {search ? "When your records don't cover something, the assistant may search the web; pages it used are listed under its answer." : "The assistant does not search the web."}</p></details>;
+  const privacy = <details className="assistant-privacy small"><summary>What gets sent?</summary><p>Your last 20 messages and a short summary go to your AI provider: your gear (with dates and what you paid) and coffee filters, the bags in your Stash, your recipe names, your 5 latest brews and your Brew setup settings, plus the bag, recipe or brew you asked about. The assistant looks up anything else it needs (only what you can see in Brewlab) and each reply says what it looked at. With web search on, a new item with no photo or price found gets one more search with just its name and brand. Photos you add go with your messages (the latest six); photos on your own brews go only when you ask about how they look. It can't change anything: drafts are saved only when you choose Save, changes only when you tap Apply or Save, and actions only when you tap them. {keepDays > 0 ? `This conversation is kept on this device for ${keepDays === 1 ? "a day" : `${keepDays} days`} (Settings → AI & Discover), never on the server.` : "Conversations last only while open."} {search ? "When your records don't cover something, the assistant may search the web; pages it used are listed under its answer." : "The assistant does not search the web."}</p></details>;
   return <InsideAssistant.Provider value={true}>
     <FullScreen title="Brewlab assistant" onClose={close} footer={<div className="assistant-foot">
       {attached.length > 0 && <ul className="plain chat-attached" aria-label="Photos to send" data-testid="assistant-attached">{attached.map((p, i) => <li key={p.id}><RemovablePhoto src={p.thumb} alt={`Photo ${i + 1} to send`} label={`Remove photo ${i + 1}`} disabled={busy} onRemove={() => { setAttached((all) => all.filter((x) => x.id !== p.id)); setPictures(({ [p.id]: _, ...rest }) => rest); }} /></li>)}</ul>}
@@ -699,9 +740,9 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
                   <div className="assistant-offer-text"><strong>{title}</strong>
                     {!was && title !== `New ${NOUN[k]}` && <span className="muted small">New {NOUN[k]}{gist(k, d) && ` · ${gist(k, d)}`}{match ? " · from the library" : ""}{k === "recipes" && d.aidenProfile ? <span data-testid="assistant-aiden"> · for the Fellow Aiden</span> : ""}</span>}
                     {lines.length > 0 && <ul className="assistant-changes small" data-testid="assistant-changes">{lines.map((l, n) => <li key={n}>{l}</li>)}</ul>}
-                    {(d.photoPages?.length > 0 || d.photo || d.photoId) && !edits.current[editKey(key)] && <DraftPhoto name={title} old={was?.photo ?? null} photo={d.photo ?? (d.photoId && pictures[d.photoId] ? `data:image/jpeg;base64,${pictures[d.photoId]}` : null)} gone={Boolean(d.photoId && !d.photo && !pictures[d.photoId])} page={page} disabled={opening || !!running[`apply:${i}:${j}:${k}`]}
-                      onFind={() => findPhotos(pageKey, d.photoPages, true)} onPick={(picked) => setFound((all) => ({ ...all, [pageKey]: { ...all[pageKey], picked } }))}
-                      onNone={() => findPhotos(pageKey, page?.rest ?? [], true)} />}
+                    {(d.photoPages?.length > 0 || d.photo || d.photoId || page) && !edits.current[editKey(key)] && <DraftPhoto name={title} old={was?.photo ?? null} photo={d.photo ?? (d.photoId && pictures[d.photoId] ? `data:image/jpeg;base64,${pictures[d.photoId]}` : null)} gone={Boolean(d.photoId && !d.photo && !pictures[d.photoId])} page={page} disabled={opening || !!running[`apply:${i}:${j}:${k}`]}
+                      onFind={() => findPhotos(key, d, d.photoPages ?? [], true)} onPick={(picked) => setFound((all) => ({ ...all, [pageKey]: { ...all[pageKey], picked } }))}
+                      onNone={() => findPhotos(key, d, page?.rest ?? [], true)} />}
                     {noPhoto && !d.photoPages?.length && !d.warnings?.length && <p className="muted small">No page with its photo was found.</p>}
                     {why && <p className="muted small" data-testid="assistant-review-why">{why}</p>}
                     {!!d.warnings?.length && <ul className="assistant-warnings muted small">{d.warnings.map((w: string, n: number) => <li key={n}>{w}</li>)}</ul>}

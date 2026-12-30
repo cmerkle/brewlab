@@ -131,7 +131,7 @@ try {
 
   // Log a brew: the recipe's amounts and profile; leaving the Aiden leaves its profile.
   await go("brew/log");
-  await page.getByRole("button", { name: "Log a brew" }).first().click();
+  await page.getByRole("button", { name: "Add to your log" }).click(); await page.getByTestId("add-new").click();
   await page.selectOption("#bl-recipe", String(recipe.id));
   await page.getByTestId("aiden-program").waitFor();
   ok(await page.inputValue("#bl-water") === "1000" && await page.inputValue("#bl-ratio") === "16" && await page.inputValue("#bl-dose") === "62.5", "Log a brew takes the recipe's amounts");

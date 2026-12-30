@@ -7,7 +7,7 @@ const page = await (await browser.newContext({ ...devices["iPhone SE"] })).newPa
 let made;
 try {
   await page.goto(`${base}/#/brew/log`);
-  await page.getByRole("button", { name: "Log a brew manually" }).click();
+  await page.getByRole("button", { name: "Add to your log" }).click(); await page.getByTestId("add-new").click();
   const form = page.getByTestId("brew-form");
   await form.getByRole("group", { name: "Ratio quick toggles" }).getByRole("button", { name: "1:15", exact: true }).click();
   await form.locator("#bl-dose").fill("20");
@@ -36,7 +36,7 @@ try {
   assert.equal(saved.doseG, 30); assert.equal(saved.waterG, 450);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.getByRole("button", { name: "Close", exact: true }).click();
-  await page.getByRole("button", { name: "Log a brew manually" }).click();
+  await page.getByRole("button", { name: "Add to your log" }).click(); await page.getByTestId("add-new").click();
   const recipe = (await (await fetch(`${base}/api/recipes`)).json())[0];
   await form.locator("#bl-recipe").selectOption(String(recipe.id));
   await page.waitForFunction((expected) => Number(document.getElementById("bl-dose")?.value) === expected, recipe.doseG);

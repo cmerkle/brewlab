@@ -24,6 +24,8 @@ import { useMe, WhoDrank } from "../Auth";
 import { type Recipe, api, type Bag, type Brew } from "../api";
 import { useData, useBandedBags, Field, FullScreen, ErrorBox, Menu, NumInput, WaterInput, Stars, fmtDate, fmtTime, fmtRating, useAction, fireAction, SearchInput, useTemp, TempInput, confirmDiscard, TimeInput, usePref, DateInput } from "../ui";
 import { PhotoLibrary } from "./PhotoLibrary";
+import { UseCoffeeDialog } from "./UseCoffee";
+import { CaffeineDrinkDialog } from "../insights/CaffeineDrink";
 import { BREW_DATES, BREW_FACETS, brewMatchesQuery, filterBrews, withBags, type FilterBag } from "../../shared/brewfilter";
 import { NO_FILTERS, type Filters } from "../../shared/filters";
 import { ActiveFilters, BagFilterChip, FilterButton, FilterSheet } from "../filters";
@@ -73,6 +75,9 @@ export function BrewLog({ bagId = null }: { bagId?: number | null }) {
   const [q, setQ] = useState("");
   const dialogs = useBrewDialogs(viewingOther ? { whose: others.find((u) => String(u.id) === who)?.name ?? null, selfId: Number(who) } : undefined);
   useAction("log-brew", () => dialogs.create());
+  const [adding, setAdding] = useState<"use" | "caffeine" | null>(null);
+  useAction("use-coffee", () => setAdding("use"));
+  useAction("add-caffeine", () => setAdding("caffeine"));
 
   const bagMap = useMemo(() => new Map(bags.map((b) => [b.id, b as FilterBag])), [bags]);
   // Opened for one bag (its ⋯ menu in the Stash): only that bag's brews.
@@ -158,6 +163,8 @@ export function BrewLog({ bagId = null }: { bagId?: number | null }) {
       {sheet && <FilterSheet title="Filter brews" items={items} facets={facets} dates={BREW_DATES} filters={filters} onChange={setFilters} onClose={() => setSheet(false)}
         query={(b) => brewMatchesQuery(b, q)} noun={["brew", "brews"]} />}
       {dialogs.dialogs}
+      {adding === "use" && <UseCoffeeDialog onClose={() => setAdding(null)} />}
+      {adding === "caffeine" && <CaffeineDrinkDialog onClose={() => setAdding(null)} />}
     </div>
   );
 }

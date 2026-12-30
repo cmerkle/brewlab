@@ -455,8 +455,8 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   A species or variety measured apart (`species[].source`, `varieties` with a required https source: e.g. Eugenioides, Laurina) replaces
   the species value when the bag or blend component names it (several varieties averaged, unknown ones at the species value); never add
   a value without a measurement to cite (a seller's own claim isn't one).
-  **Drinks you didn't brew** (owner's request 2026-12-29): `caffeine_drinks` (personal: name, mg, `drankAt`; `/api/caffeine-drinks`, `?who=` like `/brews`), added with *Add* on Insights' caffeine chart
-  and changed from a day's list. `drinkCups` turns them into cups for the caffeine totals only (Insights, after saving a brew, `caffeine_intake`, metrics); never pass them to anything about brews, coffee used,
+  **Drinks you didn't brew** (owner's request 2026-12-29): `caffeine_drinks` (personal: name, mg, `drankAt`; `/api/caffeine-drinks`, `?who=` like `/brews`), added from the Brew Log's + (*Add caffeine…*; owner's choice 2026-12-29, not on Insights)
+  and changed from a day's list in Insights. `drinkCups` turns them into cups for the caffeine totals only (Insights, after saving a brew, `caffeine_intake`, metrics); never pass them to anything about brews, coffee used,
   cost or ratings. The mg is always the person's, never guessed. `tests/caffeine-drinks.test.mjs`, `tests/e2e/caffeine-drinks.mjs`.
 - **How much did you drink?** (owner's choice 2026-12-26: an amount in ml or oz, any brewer): `drankMl` on `brews` and `brew_drinkers`, each drinker's
   own like `tasteTags`; null = all of it, or an even share. `DrankField` (Drank.tsx) shows from `settings.largeBrewG` grams of water (default 600), and for any
@@ -633,13 +633,16 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   (JSON-LD / OG / labelled text; "label on one line, value on the next" only in product context).
   Roaster sites rate-limit server-side fetches (429) — don't vary headers to get around it.
 - **Photos from a product page** (`src/server/page-photos.ts`; `POST /api/import/page-photos {url}` → tokens, `GET /api/import/page-photos/:token` → the
-  picture): JSON-LD product images, Open Graph/Twitter, Shopify's gallery, or an image link itself, at most `MAX_PAGE_PHOTOS`. Page, redirects and
+  picture): JSON-LD product images, Open Graph/Twitter, microdata, Shopify's gallery, on a page that states none the pictures described by the product's name, or an image link itself (a product link that lands on the shop's front page has none), at most `MAX_PAGE_PHOTOS`. Page, redirects and
   pictures all go through `guardedFollow` (the importer's private-address guard on each hop); pictures are size-capped and judged by their bytes
   (`imageKind`). The browser only gets tokens (per person, an hour), never the shop's address, and a page is kept an hour so it isn't asked twice.
   Nothing is saved: the client resizes the picked one (`toJpeg`) and uploads it like any photo. Used by `ImagePicker link` ("From a link") and the
-  assistant's cards (`PagePhotoChoices`). An assistant draft for gear, a bag or a filter carries only `photoPages` (up to five, one per site, read in turn until one has photos, since many makers' sites refuse automatic requests; a refusal is never worked around), each kept when the search found it, the
+  assistant's cards (`PagePhotoChoices`). An assistant draft for gear, a bag or a filter carries only `photoPages` (up to `MAX_PHOTO_PAGES`, one per site, `photoOf` adding pages the search returned whose address has the item's name, read in turn until one has photos, since many makers' sites refuse automatic requests; a refusal is never worked around), each kept when the search found it, the
   person gave it or it's the item's own link (`photoOf`), never an image address; the card reads it for replies under an hour old, two pages at a time,
-  else on a tap. `tests/page-photos.test.mjs`, `tests/e2e/page-photos.mjs`.
+  else on a tap. When none of its pages has a photo, or a new gear or filter draft still has no price, the card searches once more by itself (`findPhotos` → `POST /api/assistant/product`:
+  its name, brand and the sites tried, nothing about the household; the same checks, so only pages and prices the search returned; `looked` on the draft keeps it to once, *Search again* asks for another).
+  A page read for its photos also gives its price (`priceInHtml`: only one stated price with its currency; converted to the household's), which fills a new draft's empty price with a note that it isn't what was paid.
+  The prompt asks for a complete draft of new gear (brand, details, price, link, pages) without being asked (owner's request 2026-12-29). `tests/page-photos.test.mjs`, `tests/assistant-search.test.mjs`, `tests/e2e/page-photos.mjs`.
 - **Photos in the assistant** (owner's choices 2026-12-29; `ChatPhotos.tsx`, `assistantStore.ts`, `src/shared/brew-photos.ts`): up to `MAX_CHAT_PHOTOS` with a message
   (camera button or paste; the client makes them ≤ 1600 px JPEG), the newest six of the conversation sent as image parts by all four adapters, numbered in `photosSent`.
   Only small previews are kept with the conversation; the pictures stay in session storage for the visit (a fold's reload keeps them) and go with New conversation or sign-out.
@@ -668,9 +671,10 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
 - **Title-bar actions** are rendered by App.tsx from the route (`headerActions()`), never
   registered by pages. "+" on Recipes, Stash, Gear and Water is a menu (`Menu icon="plus"`), always in this order: New …, … library…, imports (testids `add-new`, and
   on Gear and Water `add-new` is the library and `add-blank` the new one) → `fireAction("new-recipe" | "add-bag" | "add-gear" | "add-custom-gear" | "add-water" | "add-own-water")`, and
-  Import Brewlab JSON… (`add-import`); the Brew Log's + logs a brew directly. Pages handle actions with `useAction(...)`.
+  Import Brewlab JSON… (`add-import`); the Brew Log's + (*Add to your log*; owner's choices 2026-12-29) has Log a brew… (`add-new`), Use coffee… (`add-use`: `UseCoffeeDialog`, saved like the bag's own by `useTakeCoffee`) and Add caffeine… (`add-caffeine`). Pages handle actions with `useAction(...)`.
   Tests find buttons by aria-label.
 - **Time fields are m:ss** (`TimeInput` in ui.tsx, `clockDigits`/`fmtDigits`/`digitsToSec`/`fmtClock` in `src/shared/clock.ts`; owner's choices 2026-12-16): shown as m:ss (h:mm:ss from an hour) and typed as digits on the number pad that fill from the right like a microwave (3 → 0:03, 315 → 3:15; a pasted 3:15 works); seconds or minutes past 59 carry over (90 → 1:30 once the field is left); a tap selects the value so typing replaces it (also when a phone drops the selection: the first digit typed at a dropped caret starts a new time and Backspace clears it; paste, autofill and full replacements use the whole value, and composition updates the value on commit). Only the UI: values and the API stay whole seconds. A new seconds field uses `TimeInput`, not `NumInput`.
+- A moment (day and time) is `WhenFields` (ui.tsx): a Date row and a Time row, each in the usual column; never one `datetime-local` box, which is wider than the other fields on iPhones.
 - A short list of texts is `ListFields` (ui.tsx: a box per entry, ×, *+ Add*; owner's choice 2026-12-25), never one box with commas.
 - **Grouped forms** (iOS inset grouped lists): Brew setup, Save to Brew Log, Log a brew / Edit brew, Edit bag, the recipe, gear and water editors are a
   `.stack.grouped` of `.group` blocks; inside a group each `Field` is a row (label left, value right; notes and tag fields
@@ -918,7 +922,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   - **Text fields** (owner, 2026-12-28): one height (`--field-h`, 44px) and one corner (`--radius`), set once in the base rule for `input, select, textarea`; never per form. In a grouped form every box, picker and switch
     fills one column (`--box-w`, 62% of the row; the label wraps in the rest), whatever it holds: never a width per kind of field. Moving the focus to a field from code goes through `focusField` (ui.tsx): iOS opens a picker that gets the focus. Two fields where one only makes sense with the other (a picker and its *Custom…* text, the coffee picker and a custom name) go in one `.joined` box, a line between them and any × beside the whole (owner, 2026-12-29). A date's × is inside its box; a one-line `AutoTextarea` is a row like any other.
     A **photo in an editor** is `RemovablePhoto` in a `.photo-card`: as wide as the card (owner, 2026-12-28), a × in its corner, no button beside it.
-  - **Under a field** (2026-12-29): an ⓘ panel is as wide as the boxes, and it, a hint or a converted grind has `--box-inset` above and below: never a margin of its own. A label over its box sits close to it, the pair evenly between the dividers, which are inset 16px on both sides.
+  - **Under a field** (2026-12-29): an ⓘ panel is as wide as the boxes, and it, a hint or a converted grind has `--box-inset` above and below: never a margin of its own. A label over its box sits close to it, the pair evenly between the dividers, which are inset 16px on both sides. A divider is a strip `--hair` high, never a border under 1px on an empty `::before` (Safari rounds some away).
   - **Spacing is measured** (owner, 2026-12-29: "I really want all of these issues found"): the layout audit runs `tests/e2e/spacing.mjs` on every screen, as it
     opens and with every ⓘ and fold open: even space above and below in cards and rows, dividers inset alike, things in a row one height and centred, edges that
     line up, form boxes all `--field-h` high, switches between words too with the same room above as beside, words between cards starting where the cards' words do, words at least 10px from a row's edge, no label wrapping while there's room, date boxes wide enough for an iPhone's long dates (this browser writes shorter ones, and so does Playwright's WebKit), the account picture in line with the cards, no split words, nothing touching, no ⓘ panel squeezed beside a title. Fix the style, don't widen the tolerance; what's meant to differ is listed in

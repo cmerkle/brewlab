@@ -11,16 +11,19 @@ process.env.SEED_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "brewlab-page-photo
 process.env.DISABLE_CRON = "1";
 const { createApp } = await import("../dist/server/app.js");
 const { openDb } = await import("../dist/server/db.js");
-const { imagesInHtml, shopifyImages, pagePhoto, pagePhotos } = await import("../dist/server/page-photos.js");
+const { imagesInHtml, priceInHtml, shopifyImages, pagePhoto, pagePhotos } = await import("../dist/server/page-photos.js");
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 const hits = [];
 const pages = {
+  "/": `<meta property="og:image" content="/img/banner.png">`,
+  "/priced": `<meta property="og:image" content="/img/front.png"><meta property="product:price:amount" content="49.90"><meta property="product:price:currency" content="USD">`,
   "/plain": `<meta property="og:image" content="/img/front.png"><meta name="twitter:image" content="/img/front.png">`,
   "/none": `<img src="/img/logo.png"><meta property="og:image" content="/img/logo.png">`,
   "/trap": `<meta property="og:image" content="http://10.0.0.8/router.png"><meta property="og:image" content="file:///etc/passwd"><meta property="og:image" content="/img/fake.png"><meta property="og:image" content="/img/huge.png"><meta property="og:image" content="/img/sneaky.png">`,
 };
 const shop = http.createServer((req, res) => {
   hits.push(req.url);
+  if (req.url === "/products/dropped") return res.writeHead(302, { location: "/" }).end();
   if (req.url === "/moved") return res.writeHead(302, { location: "/plain" }).end();
   if (req.url === "/inside") return res.writeHead(302, { location: "http://10.0.0.8/" }).end();
   if (req.url === "/blocked") return res.writeHead(429).end();
@@ -64,6 +67,32 @@ test("finds the picture, follows a redirect, and serves it by token only to the 
   const mine = await pagePhotos(`${site}/plain`, 1);
   assert.equal(await pagePhoto(mine.photos[0], 2), null, "someone else's token");
   assert.equal((await fetch(`${base}/api/import/page-photos/made-up`)).status, 404);
+});
+
+test("a page that states no picture: microdata, then its gallery's photos of this product, not a related one's", () => {
+  const at = "https://shop.example/products/x", all = (html) => imagesInHtml(html, at);
+  assert.deepEqual(all('<img itemprop="image" src="/a.jpg"><link rel="image_src" href="/b.jpg">'), ["https://shop.example/a.jpg", "https://shop.example/b.jpg"]);
+  const body = `<header><img src="/example-gravity-distributor.jpg"></header><h1>Example Gravity Distributor</h1>
+    <img alt="Example Gravity Distributor, side" data-src="/one.jpg" src="data:image/gif;base64,R0"><img src="/s.jpg" srcset="/s.jpg 300w, /l.jpg 1200w" alt="Gravity distributor by Example">
+    <img src="/example-calibrated-tamper.jpg" alt="Example Tamper"><img src="/pay.png" alt="Visa">`;
+  assert.deepEqual(all(body), ["https://shop.example/one.jpg", "https://shop.example/l.jpg"]);
+  assert.deepEqual(all(`<meta property="og:image" content="/main.jpg">${body}`), ["https://shop.example/main.jpg"], "what the page states comes first");
+});
+
+test("a page's price only when it states one, with its currency", async () => {
+  const ld = (offers) => `<script type="application/ld+json">${JSON.stringify({ "@type": "Product", offers })}</script>`;
+  assert.deepEqual(priceInHtml(ld({ price: "49.90", priceCurrency: "USD" })), { amount: 49.9, currency: "USD" });
+  assert.deepEqual(priceInHtml(ld([{ price: 49, priceCurrency: "EUR" }, { price: "49.00", priceCurrency: "EUR" }])), { amount: 49, currency: "EUR" });
+  assert.deepEqual(priceInHtml(ld({ "@type": "AggregateOffer", offers: [{ priceSpecification: { price: 30, priceCurrency: "CAD" } }] })), { amount: 30, currency: "CAD" });
+  assert.equal(priceInHtml(ld([{ price: 49, priceCurrency: "EUR" }, { price: 59, priceCurrency: "EUR" }])), null, "sizes at different prices");
+  assert.equal(priceInHtml(ld({ lowPrice: 20, highPrice: 40, priceCurrency: "EUR" })), null, "a range");
+  assert.equal(priceInHtml(ld({ price: 49 })), null, "no currency"); assert.equal(priceInHtml("<p>$49</p>"), null);
+  const { body } = await find(`${site}/priced`); assert.equal(body.price, 49.9); assert.match(body.notes[0], /^Price found at .*change it if you paid something else/);
+  const plain = (await find(`${site}/plain`)).body; assert.equal(plain.price, null); assert.deepEqual(plain.notes, []);
+});
+
+test("a dropped product that leads to the shop's front page isn't a photo", async () => {
+  assert.match((await find(`${site}/products/dropped`)).body.error, /no page at that link/);
 });
 
 test("a page read a moment ago isn't asked for again", async () => {

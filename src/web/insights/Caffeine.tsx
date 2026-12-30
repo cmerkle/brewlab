@@ -28,10 +28,9 @@ export const caffeineTodayWords = (today: number, limit: number | null) => `Toda
 const fullDate = (date: Date) => date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 
 /** `limit`: the page's `useCaffeineLimit` (one lookup, so the Overview card and the chart agree). */
-export function CaffeineChart({ intake, unit, limit, onAdd, onBucket }: {
+export function CaffeineChart({ intake, unit, limit, onBucket }: {
   intake: ReturnType<typeof dailyCaffeine<CaffeineCup>>; unit: Unit;
   limit: number | null; onBucket: (label: string, cups: CaffeineCup[]) => void;
-  /** Your own chart: adds a drink you didn't brew. */ onAdd?: () => void;
 }) {
   const { today, buckets } = intake;
   const title = unit === "day" ? "Daily caffeine intake" : `Average daily caffeine by ${unit}`;
@@ -40,7 +39,7 @@ export function CaffeineChart({ intake, unit, limit, onAdd, onBucket }: {
     : unit === "day" ? fullDate(bucket.start) : bucket.label;
   return <ChartCard wide title={title} testId="chart-caffeine"
     sub={<span data-testid="caffeine-today">{caffeineTodayWords(today, limit)} estimated</span>}
-    action={<>{onAdd && <button type="button" className="link small" aria-label="Add caffeine from a drink you didn't brew" onClick={onAdd}>Add</button>}<CaffeineInfo /></>}
+    action={<CaffeineInfo />}
     table={{ head: [unit, `Estimated caffeine (${amountUnit})`, "Drinks"], rows: buckets.map((bucket) => [bucketTitle(bucket), mg(bucket.value), bucket.items.length]) }}>
     <ColumnChart unit={[amountUnit, amountUnit]} format={mg} ariaLabel={title}
       reference={limit != null ? { value: limit, label: `${mg(limit)} mg daily limit` } : undefined}

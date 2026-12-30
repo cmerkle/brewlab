@@ -125,7 +125,7 @@ try {
 
   // Which basket, when both take the water: asked in the log.
   await go("brew/log");
-  await page.getByRole("button", { name: "Log a brew" }).first().click();
+  await page.getByRole("button", { name: "Add to your log" }).click(); await page.getByTestId("add-new").click();
   await page.locator("#bl-recipe").selectOption(String(two.id));
   await page.getByTestId("bl-basket-batch").click();
   await page.getByRole("dialog").getByRole("button", { name: /^(Save|Log)/ }).last().click();

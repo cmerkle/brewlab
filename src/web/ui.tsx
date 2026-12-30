@@ -1309,7 +1309,7 @@ export function Menu({ items, label = "More actions", icon, primary }: { items: 
 
 /** Title-bar actions. The App renders the buttons for the current route itself (so they can't
     go missing); a button fires a named action and the visible page handles it. */
-export type PageAction = "new-recipe" | "open-coffeejson" | "add-library-recipes" | "add-bag" | "log-brew" | "add-gear" | "add-custom-gear" | "add-water" | "add-own-water" | "import-brewlink";
+export type PageAction = "new-recipe" | "open-coffeejson" | "add-library-recipes" | "add-bag" | "log-brew" | "use-coffee" | "add-caffeine" | "add-gear" | "add-custom-gear" | "add-water" | "add-own-water" | "import-brewlink";
 export const fireAction = (name: PageAction) => window.dispatchEvent(new CustomEvent("brewlab:action", { detail: name }));
 export function useAction(name: PageAction, fn: () => void) {
   const ref = useRef(fn);
@@ -1450,6 +1450,16 @@ export function DateInput({ value, onChange, label, always, ...p }: {
   // mouse or keyboard: on a touch screen that would open the picker.
   return <div className="date-clear">{box}
     <RemoveButton testId={p.id && `${p.id}-clear`} label={`Clear ${label}`} title="Clear" disabled={!value} onClick={() => { onChange(""); if (p.id && matchMedia("(pointer: fine)").matches) document.getElementById(p.id)?.focus(); }} /></div>;
+}
+
+/** A moment as two rows, its day and its time, each in the usual column. `value`: "2026-01-31T08:30" (a part left out isn't a valid time); `clear`: it can be empty. */
+export function WhenFields({ id, label, value, onChange, max, clear }: { id: string; label: string; value: string; onChange: (v: string) => void; max?: string; clear?: boolean }) {
+  const [day = "", time = ""] = value.split("T"), now = () => new Date().toTimeString().slice(0, 5);
+  const setDay = (d: string) => onChange(d ? `${d}T${time || now()}` : "");
+  return <>
+    <Field label={label} htmlFor={id}><DateInput id={id} always={!clear} label={label.toLowerCase()} value={day} max={max?.split("T")[0]} onChange={setDay} /></Field>
+    <Field label="Time" htmlFor={`${id}-time`}><input id={`${id}-time`} type="time" aria-label={`${label}, time`} value={time} disabled={!day} onChange={(e) => onChange(`${day}T${e.target.value}`)} /></Field>
+  </>;
 }
 
 /** Temperature field: the database keeps °C; the user types in their unit. */

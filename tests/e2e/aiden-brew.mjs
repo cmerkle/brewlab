@@ -355,7 +355,7 @@ try {
   // Log a brew in the other basket than the recipe's: logged as the batch basket.
   await page.goto(`${base}/#/brew/log`);
   await page.reload();
-  await page.getByRole("button", { name: "Log a brew" }).first().click();
+  await page.getByRole("button", { name: "Add to your log" }).click(); await page.getByTestId("add-new").click();
   await page.selectOption("#bl-recipe", String(one.id));
   await page.getByTestId("bl-basket-batch").click();
   await page.selectOption("#bl-water", "900");

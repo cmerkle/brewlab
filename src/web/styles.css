@@ -38,6 +38,7 @@
   --radius-small: 6px; --radius-control: 10px; --radius: 14px; --card-radius: 22px; --radius-pill: 999px;
   /* Every text field and picker box is this tall, with --radius corners. */
   --field-h: 44px;
+  --hair: 1px; /* a divider: one screen pixel, drawn as a filled strip. A thinner border on an empty box can round to nothing in Safari. */
   /* The filter stack's drawings: what the things are made of, the same in both modes. */
   --bed: #6b4226; --bed-dark: #3f2413; --bed-top: #7d5030; --bed-light: #a87648;
   --paper-white: #f6f3ec; --paper-white-edge: #cfc9bd; --paper-natural: #d3ae7c; --paper-natural-edge: #a5804f;
@@ -422,8 +423,8 @@ input[type="file"] { padding: 6px; }
 /* Native date inputs have an intrinsic min width — force them into their column. */
 input[type="date"] { -webkit-appearance: none; appearance: none; display: block; min-width: 0; width: 100%; }
 input[type="date"]::-webkit-date-and-time-value { text-align: left; }
-input[type="datetime-local"] { -webkit-appearance: none; appearance: none; display: block; min-width: 0; max-width: 100%; width: 100%; }
-input[type="datetime-local"]::-webkit-date-and-time-value { text-align: left; }
+input[type="time"] { -webkit-appearance: none; appearance: none; display: block; min-width: 0; width: 100%; }
+input[type="time"]::-webkit-date-and-time-value { text-align: left; }
 .dates { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 640px) { .dates { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (min-width: 900px) { .dates { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
@@ -619,7 +620,7 @@ div.group > .field > .grind-input > input { width: auto; max-width: none; }
 .menu-pop > button { flex-shrink: 0; }
 .menu-pop button { border: 0; border-radius: var(--radius); text-align: left; background: none; color: var(--text); font-weight: 400; font-size: var(--fs-body); padding: 10px 14px; min-height: 44px; }
 .menu-pop button.starts-part { position: relative; margin-top: 13px; }
-.menu-pop button.starts-part::before { content: ""; position: absolute; left: 14px; right: 14px; top: -7px; border-top: .5px solid var(--pop-line); pointer-events: none; }
+.menu-pop button.starts-part::before { content: ""; position: absolute; left: 14px; right: 14px; top: -7px; height: var(--hair); background: var(--pop-line); pointer-events: none; }
 .menu-pop button.danger { color: color-mix(in srgb, var(--danger) 88%, var(--text)); } /* 4.5:1 on --pop in every theme */
 .menu-pop button:focus-visible { background: var(--fill); outline: none; }
 @media (hover: hover) and (pointer: fine) { .menu-pop button:hover { background: var(--fill); } }
@@ -1048,6 +1049,9 @@ code.cmd { display: block; margin: 4px 0 6px; max-width: 100%; font-size: var(--
 .plain-list .row > button { flex: none; white-space: nowrap; }
 .stack.tight { gap: var(--gap-lines); }
 
+@media (min-resolution: 2dppx) { :root { --hair: .52px; } }
+@media (min-resolution: 3dppx) { :root { --hair: .36px; } }
+
 /* ---------- Grouped forms (iOS inset grouped lists) ----------
    A `.grouped` form sits on the page background; each `div.group` is a rounded block of rows with hairlines between.
    A field is one row: its label on the left, its box on the right. Every box in a form is the same width, height and
@@ -1059,7 +1063,7 @@ code.cmd { display: block; margin: 4px 0 6px; max-width: 100%; font-size: var(--
 div.group { display: flex; flex-direction: column; background: var(--surface); border-radius: var(--card-radius); min-width: 0; }
 div.group:empty { display: none; }
 div.group > * { position: relative; padding-left: 16px; padding-right: 16px; margin: 0; }
-div.group > * + *::before { content: ""; position: absolute; top: 0; left: 16px; right: 16px; border-top: .5px solid var(--line); pointer-events: none; }
+div.group > * + *::before { content: ""; position: absolute; top: 0; left: 16px; right: 16px; height: var(--hair); background: var(--line); pointer-events: none; }
 div.group > .field, div.group > .switcher {
   flex-direction: row; flex-wrap: wrap; align-items: center; column-gap: 12px; row-gap: 0; min-height: 52px; padding-top: 4px; padding-bottom: 4px;
   background: none; border-radius: 0;
@@ -1104,7 +1108,7 @@ div.group > .field > .elev-range > .unit-box input { padding-left: 6px; }
 div.group > .field > .list-entry > input { text-align: right; }
 div.group > .field > .with-suffix input { text-align: right; }
 div.group > .field > .label-row { justify-content: flex-start; gap: 10px; }
-div.group input[type="date"]::-webkit-date-and-time-value { text-align: right; }
+div.group input:is([type="date"], [type="time"])::-webkit-date-and-time-value { text-align: right; }
 div.group > .field > select, div.group > .field > .joined > *, div.group > .switcher > select { text-align-last: right; text-overflow: ellipsis; }
 div.group > .field > .label-info { justify-content: flex-start; gap: 6px; }
 /* Anything after the value (hints, an ⓘ's panel, the "your own" text box, warnings) takes a line of its own. */
@@ -1320,7 +1324,7 @@ div.group > .field > .switch { flex: none; width: 51px; min-width: 51px; margin-
 @media (prefers-reduced-motion: reduce) { input[type="checkbox"].switch, input[type="checkbox"].switch::after { transition: none; } }
 div.group > button.link { padding-left: 16px; padding-right: 16px; }
 /* Already a full-height row: its ::before is the hairline, not the wider tap area text links get. */
-div.group > button.link::before { inset: 0 16px auto; }
+div.group > button.link::before { inset: 0 16px auto; height: var(--hair); }
 /* Pickers in columns look like the number boxes beside them. */
 div.group > .cols select { -webkit-appearance: none; appearance: none; background: var(--fill) var(--chevron) no-repeat right 12px center / 11px 7px; padding-right: 30px; }
 /* Text (names, links) gets two thirds of a row; numbers keep their compact box. */
@@ -1423,7 +1427,8 @@ ul.chat-photos { display: flex; flex-direction: row; flex-wrap: wrap; gap: 8px; 
 /* A date field with its × (Edit bag): the input takes the room, × sits beside it, dimmed while there's nothing to clear. */
 /* The × is inside the box, so a date is as wide as its neighbours. */
 .date-clear { position: relative; }
-.date-clear input { width: 100%; padding-right: 44px; text-align: right; }
+.date-clear input { width: 100%; padding-right: 44px; }
+div.group .date-clear input { text-align: right; }
 .date-clear > button.row-x { position: absolute; right: 0; top: 0; margin: 0; }
 .row-x:disabled { opacity: 0.35; }
 
@@ -2502,20 +2507,10 @@ code.whole { user-select: all; }
 @media (max-width: 340px) { div.group > .field > .stars.input .rstar { width: 28px; } }
 .field:not(.group > .field) > .info-panel { margin-bottom: 4px; }
 .card-head.plain + .info-panel { margin-top: 4px; }
-input:is([type="date"], [type="datetime-local"], [type="time"]) { height: var(--field-h); }
+input:is([type="date"], [type="time"]) { height: var(--field-h); }
 /* A row without a box: its label has all the room beside a switch, and two lines keep off the row's edges. */
 div.group > .field:has(> .switch) > :is(label, .label-info, .label-row) { max-width: calc(100% - 64px); }
 div.group > .field:not(:has(> :is(input:not(.switch), select, textarea, .with-suffix, .date-clear, .list-entry, .elev-range, .grind-input, .joined)), .slider-fields, .list-fields, .tag-field) > :is(label, .label-info, .label-row) { padding-block: 6px; }
-/* A date with a time: iPhones write it out ("Dec 29, 2026 at 11:06 AM"), so its box takes all the room beside the label, on one line; on the narrowest screens it goes under the label. */
-input[type="datetime-local"]::-webkit-date-and-time-value { white-space: nowrap; }
-div.group > .field > input[type="datetime-local"] { flex: 1 1 0; width: 0; }
-div.group > .field:has(> input[type="datetime-local"]) > label { flex: none; max-width: none; }
-@media (min-width: 600px) { div.group > .field > input[type="datetime-local"] { flex: 0 0 var(--box-w); width: var(--box-w); } } /* it fits the usual column there */
-div.group input[type="datetime-local"]::-webkit-date-and-time-value { text-align: right; }
-@media (max-width: 389px) {
-  div.group > .field:has(> input[type="datetime-local"]) > label { flex: 1 0 100%; min-height: 0; padding-bottom: 4px; line-height: 1.35; }
-  div.group > .field > input[type="datetime-local"] { flex: 1 0 calc(100% + 16px); margin-inline: -8px; }
-}
 .storage-period .field + .row { margin-top: 8px; }
 .storage-period .field + .field { margin-top: 6px; }
 /* A unit box under or beside other boxes with their labels on top fills its column and starts at the left, like them; only rows end at the right. */

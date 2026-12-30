@@ -15,9 +15,10 @@ import { askAssistant, useAssistantAvailable } from "./askAssistant";
 import { httpUrl } from "../../shared/url";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { readElevation } from "../../shared/elevation";
-import { api, opId, type Bag, type Brew, type Recipe } from "../api";
+import { useTakeCoffee } from "./UseCoffee";
+import { api, type Bag, type Brew, type Recipe } from "../api";
 import { useMe } from "../Auth";
-import { AutoTextarea, Glyph, Switch, useData, useBandedBags, useDemo, Field, ChoiceField, FullScreen, ErrorBox, NumInput, UnitInput, PriceInput, Stars, Menu, fmtDate, daysSince, useAction, usePref, SearchInput, useVocab, TagInput, ListTextInput, useUsedValues, asSuggestions, ElevationInput, getPref, confirmDiscard, CardHead, useMoney, foundPriceNote, DateInput } from "../ui";
+import { AutoTextarea, Glyph, Switch, useData, useBandedBags, useDemo, Field, WhenFields, ChoiceField, FullScreen, ErrorBox, NumInput, UnitInput, PriceInput, Stars, Menu, fmtDate, daysSince, useAction, usePref, SearchInput, useVocab, TagInput, ListTextInput, useUsedValues, asSuggestions, ElevationInput, getPref, confirmDiscard, CardHead, useMoney, foundPriceNote, DateInput } from "../ui";
 import { usualDose } from "../../shared/brewnext";
 import { BAG_SORTS, BAG_FACETS, BAG_DATES, sortBags, bagMatches, freshnessNote, freshnessAge, restState, splitTags, type BagSort, type SortDir, type RestOverrides, type RoastLevelDef, type FilterableBag, type FrozenPeriod } from "../../shared/stash";
 import { NO_FILTERS, matchesFilters, type Filters } from "../../shared/filters";
@@ -282,7 +283,7 @@ export function useBagActions(b: Bag, { canRecommend, onEdit, onDuplicate, page 
   const [usedG, setUsedG] = useState<number | null>(null);
   const [usingBusy, setUsingBusy] = useState(false);
   // One id per amount entered: a retry after a lost answer is applied once; a different amount is a new use.
-  const useOp = useRef<{ grams: number; id: string } | null>(null);
+  const take = useTakeCoffee();
   const [storage, setStorage] = useState<"freeze" | "thaw" | "history" | null>(null);
   const [usage, setUsage] = useState(false);
   const age = freshnessAge(b.roastDate, b.frozenPeriods);
@@ -325,21 +326,12 @@ export function useBagActions(b: Bag, { canRecommend, onEdit, onDuplicate, page 
     }, "Bag size saved");
 
   const canUse = b.status !== "finished" && b.amountG != null;
-  const startUsing = () => { setUsedG(null); useOp.current = null; setUsing(true); requestAnimationFrame(() => document.getElementById(`bag-use-${b.id}`)?.focus()); };
+  const startUsing = () => { setUsedG(null); setUsing(true); requestAnimationFrame(() => document.getElementById(`bag-use-${b.id}`)?.focus()); };
   const startSizing = () => { setSize(null); setSizing(true); };
   const useCoffee = () => {
     if (!usedG || usedG <= 0 || usingBusy) return;
-    if (useOp.current?.grams !== usedG) useOp.current = { grams: usedG, id: opId() };
-    const op = useOp.current.id;
     setUsingBusy(true);
-    return act(async () => {
-      const after = await api.post<Bag>(`/api/inventory/${b.id}/use`, { grams: usedG, opId: op });
-      setUsing(false);
-      useOp.current = null;
-      await reload(["bags"]).catch(() => {});
-      const left = after.remainingG ?? 0;
-      toast(`Used ${usedG} g of ${b.name} · ${left > 0 ? `${left} g left` : "none left — mark it finished when it's empty"}`);
-    }).finally(() => setUsingBusy(false));
+    return act(async () => { await take(b, usedG); setUsing(false); }).finally(() => setUsingBusy(false));
   };
 
   // Three sections: using it, the bag itself, then files and deleting.
@@ -555,7 +547,7 @@ function StorageDialog({ bag, mode, onClose }: { bag: Bag; mode: "freeze" | "tha
       {mode !== "history" ? <>
         <p className="muted small">{mode === "freeze" ? "Freezing pauses the estimated freshness clock until you thaw the beans. This assumes sealed freezer storage." : "Thawing resumes the estimated freshness clock from where it paused."}</p>
         {!bag.roastDate && <p className="hint">The roast date is unknown, so Brewlab can't estimate freshness until you add it to the bag.</p>}
-        <div className="group"><Field label={mode === "freeze" ? "Frozen on" : "Thawed on"} htmlFor="storage-when"><input id="storage-when" type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} /></Field></div>
+        <div className="group"><WhenFields label={mode === "freeze" ? "Frozen on" : "Thawed on"} id="storage-when" value={when} onChange={setWhen} /></div>
       </> : <>
         <dl className="card rows"><div><dt>Since roast</dt><dd>{bag.roastDate ? dayLabel(daysSince(bag.roastDate)!) : "Unknown"}</dd></div><div><dt>Effective age</dt><dd>{age.effective == null ? "Unknown" : durationLabel(age.effective)}</dd></div><div><dt>Total frozen</dt><dd>{periods.length ? durationLabel(age.frozenDays) : "None"}</dd></div><div><dt>Since opened</dt><dd>{bag.openedDate ? dayLabel(daysSince(bag.openedDate)!) : "—"}</dd></div></dl>
         {!periods.length && editing == null && <p className="muted">No frozen storage periods yet.</p>}
@@ -573,7 +565,7 @@ function StorageDialog({ bag, mode, onClose }: { bag: Bag; mode: "freeze" | "tha
   </FullScreen>;
 
   function editor() {
-    return <div className="stack tight"><Field label="Frozen on" htmlFor="history-from"><input id="history-from" type="datetime-local" value={draft.from} onChange={(e) => setDraft((d) => ({ ...d, from: e.target.value }))} /></Field><Field label="Thawed on (leave empty if still frozen)" htmlFor="history-to"><input id="history-to" type="datetime-local" value={draft.to} onChange={(e) => setDraft((d) => ({ ...d, to: e.target.value }))} /></Field><div className="row wrap"><button className="primary" disabled={busy} onClick={saveDraft}>Save period</button><button disabled={busy} onClick={() => { setEditing(null); setError(null); }}>Cancel</button></div></div>;
+    return <div className="stack tight"><WhenFields label="Frozen on" id="history-from" value={draft.from} onChange={(from) => setDraft((d) => ({ ...d, from }))} /><WhenFields label="Thawed on (leave empty if still frozen)" id="history-to" clear value={draft.to} onChange={(to) => setDraft((d) => ({ ...d, to }))} /><div className="row wrap"><button className="primary" disabled={busy} onClick={saveDraft}>Save period</button><button disabled={busy} onClick={() => { setEditing(null); setError(null); }}>Cancel</button></div></div>;
   }
 }
 
@@ -624,7 +616,7 @@ function UsageDialog({ bag, onClose }: { bag: Bag; onClose: () => void }) {
         {editing === u.id && u.kind === "use" ? (
           <form className="stack tight" onSubmit={(e) => { e.preventDefault(); save(u); }}>
             <Field label="Coffee used" htmlFor="use-grams"><UnitInput unit="g" id="use-grams" value={grams} onChange={setGrams} min={0.1} max={limits?.amountG.max} decimals={1} /></Field>
-            <Field label="Used on" htmlFor="use-when"><input id="use-when" type="datetime-local" value={when} max={localDateTime(new Date().toISOString())} onChange={(e) => setWhen(e.target.value)} /></Field>
+            <WhenFields label="Used on" id="use-when" value={when} max={localDateTime(new Date().toISOString())} onChange={setWhen} />
             <div className="row wrap"><button type="submit" className="primary" disabled={busy || !grams || !when}>Save</button><button type="button" disabled={busy} onClick={() => { setEditing(null); setError(null); }}>Cancel</button></div>
           </form>
         ) : <>

@@ -35,6 +35,7 @@ const DIALOGS = {
   "brew/RecommendBrew.tsx": ["dialog: Recommend a brew"],
   "brew/ScaleDialog.tsx": ["dialog: Resume brew, grinder gone", "dialog: Brew setup", "dialog: Brew setup, a step"],
   "brew/Stash.tsx": ["dialog: Choose a recipe", "dialog: Freeze bag", "dialog: Usage history", "dialog: Finish bag", "dialog: Edit bag"],
+  "brew/UseCoffee.tsx": ["dialog: Use coffee"],
   "brew/Water.tsx": ["dialog: Water library", "dialog: Water editor"],
   "discover/Discover.tsx": ["dialog: Log a coffee", "dialog: Add to avoid list", "dialog: Add candidate"],
   "filters.tsx": ["dialog: Filter brews"],
@@ -49,6 +50,10 @@ test("text sizes come from the --fs-* scale (SVG text in charts uses the drawing
 
 test("weights are 400, 500, 600 or 700", () => {
   none(values("font-weight").filter((l) => !/^(400|500|600|700|inherit|normal)$/.test(l.value)), "use 400, 500, 600 or 700");
+});
+
+test("a thin divider is a strip --hair high: a border under 1px on an empty ::before vanishes in Safari", () => {
+  none(lines.filter((l) => /::(before|after)[^{]*\{[^}]*border(-\w+)?: 0?\.\d+px/.test(l.text)), "use height: var(--hair) and a background");
 });
 
 test("corners come from the --radius-* sizes (4px or less for ticks and bars)", () => {

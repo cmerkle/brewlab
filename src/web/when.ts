@@ -1,4 +1,4 @@
-// Dates and times as a datetime-local box takes them.
+// Dates and times as `WhenFields` takes them ("2026-01-31T08:30", local).
 export const localDateTime = (iso: string) => {
   const d = new Date(iso);
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);

@@ -4,7 +4,8 @@ import { useState } from "react";
 import { api } from "../api";
 import { toJpeg } from "./ImagePicker";
 
-export type PagePhotoList = { site: string; photos: string[] };
+/** `price`: what the page asks, in your currency, with the `notes` a draft that takes it carries. */
+export type PagePhotoList = { site: string; photos: string[]; price?: number | null; notes?: string[] };
 export const findPagePhotos = (url: string) => api.post<PagePhotoList>("/api/import/page-photos", { url });
 const srcOf = (token: string) => `/api/import/page-photos/${token}`;
 

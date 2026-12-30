@@ -16,7 +16,7 @@ const open = async (hash) => {
   return { ctx, page };
 };
 const logBrew = async (page, notes) => {
-  await page.getByRole("button", { name: "Log a brew manually" }).click();
+  await page.getByRole("button", { name: "Add to your log" }).click(); await page.getByTestId("add-new").click();
   await page.locator("#bl-recipe").selectOption({ index: 1 });
   await page.locator("#bl-notes").fill(notes);
   await page.getByRole("button", { name: "Save brew" }).click();

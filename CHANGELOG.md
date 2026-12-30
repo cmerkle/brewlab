@@ -4,6 +4,8 @@
 
 - **Photos from product pages.** Ask the assistant to add photos to your gear, filters or coffees, or give it a product link. Each card shows the photos
   found on the page: pick one and tap Apply, or Apply all. An item that already has a photo shows it beside the new ones, and nothing is saved until you say so.
+- New gear and filters from the assistant come filled in: with web search on it looks up the details, today's price, a link and photos by itself, and tries other shops when the first ones have no photo or price.
+  Each found price says where it's from, since it may not be what you paid.
 - **From a link.** The photo field for gear, accessories, filters and coffees can also take a photo from a product page, without AI.
 - Brewlab reads the page itself and keeps its own copy of the photo, so it stays if the shop removes it. Shops that block automatic requests say so.
 - **Send photos to the assistant.** The camera button beside the message box adds up to four photos (or paste them): a coffee bag, a grinder, a written recipe, or a
@@ -21,8 +23,11 @@
   into. Brew setup starts with the recipe's steps, or the last ones used on that machine, and the timer shows them before you start the shot. Dialing in points out when they changed.
 - A new espresso recipe starts at 18 g to 36 g with one step, or at your basket's size, and Log a brew starts at 1:2. The timer's words fit a shot too.
 - The assistant's cards for new gear, coffee and recipes say what each one is: type, brand, price or amounts.
-- **Caffeine from drinks you didn't brew.** *Add* on the caffeine chart in Insights records a drink from a café, with how much caffeine it had and when. It counts toward your day's caffeine and
+- **Caffeine from drinks you didn't brew.** *Add caffeine…* in the Brew Log's + menu records a drink from a café, with how much caffeine it had and when. It counts toward your day's caffeine and
   daily limit, not your brews, coffee used or ratings.
+- The Brew Log's + is a menu: *Log a brew…*, *Use coffee…* (pick a coffee and how much, without opening the Stash) and *Add caffeine…*.
+- On iPhone, the lines between rows of a form or a menu no longer go missing at some scroll positions.
+- A date with a time is two fields, so everything in a form lines up.
 - Blind shaker is an accessory type, under Puck prep.
 - Settings pickers that don't fit beside their label fill the row below it.
 - Prices always show their cents ($285.80, not $285.8), in the fields and everywhere they're listed.

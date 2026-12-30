@@ -83,7 +83,7 @@ try {
 
   // Log a brew starts with the last one used here; Edit brew has it too.
   await go("brew/log");
-  await page.getByRole("button", { name: /^Log a brew/ }).first().click();
+  await page.getByRole("button", { name: "Add to your log" }).click(); await page.getByTestId("add-new").click();
   await page.locator("#bl-brewer").selectOption(m.id);
   assert.equal(await page.locator("#bl-basket").inputValue(), "double");
   await shot("log", page.locator("#bl-basket"));

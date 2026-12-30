@@ -176,7 +176,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
     return () => { live = false; };
   }, [who, othersTurn]);
   const notBrewed = useMemo(() => (othersFor?.who === who ? othersFor.list : []), [othersFor, who]);
-  const [addDrink, setAddDrink] = useState<CaffeineDrink | "new" | null>(null);
+  const [editDrink, setEditDrink] = useState<CaffeineDrink | null>(null);
   const [period, setPeriod] = usePref<Period>("insights.period", "30d");
   const [scopePick, setScope] = usePref<Scope>("insights.scope", "brewed");
   const scope = scopePick in SCOPES ? scopePick : "brewed";
@@ -427,7 +427,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
       ]} />
       </div>
 
-      {caffeine && <CaffeineChart key={who} intake={caffeine} unit={unit} limit={caffeineLimit} onAdd={who === "me" ? () => setAddDrink("new") : undefined}
+      {caffeine && <CaffeineChart key={who} intake={caffeine} unit={unit} limit={caffeineLimit}
         onBucket={(label, items) => setDrill({ title: "Caffeine", testId: "insights-drill", oneDay: unit === "day", cups: items.filter((x): x is Brew => !("notBrewed" in x)), drinks: items.flatMap((x) => ("notBrewed" in x ? [x.notBrewed] : [])), noun: "cup", caffeine: true,
           period: `${label} · ${Math.round(items.reduce((n, x) => n + caffeineShareMg(x), 0)).toLocaleString()} mg` })} />}
 
@@ -628,8 +628,8 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
       </>}
 
       {!viewingLoading && (tab === "taste" || tab === "brewing") && <TasteSection view={tab} brews={d.drankInP} person={person?.name} household={who === "household"} onDrill={(d) => setDrill({ ...d, period: periodLabel })} onOpen={dialogs.open} />}
-      {drill && <DrillSheet d={drill} onClose={() => setDrill(null)} onOpen={dialogs.open} onDrink={who === "me" ? setAddDrink : undefined} />}
-      {addDrink && <CaffeineDrinkDialog drink={addDrink === "new" ? null : addDrink} past={notBrewed} onClose={() => setAddDrink(null)} onSaved={() => setOthersTurn((n) => n + 1)} />}
+      {drill && <DrillSheet d={drill} onClose={() => setDrill(null)} onOpen={dialogs.open} onDrink={who === "me" ? setEditDrink : undefined} />}
+      {editDrink && <CaffeineDrinkDialog drink={editDrink} past={notBrewed} onClose={() => setEditDrink(null)} onSaved={() => setOthersTurn((n) => n + 1)} />}
       {dialogs.dialogs}
     </div>
   );

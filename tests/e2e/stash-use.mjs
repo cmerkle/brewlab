@@ -37,7 +37,7 @@ try {
   await history.getByText("25 g", { exact: true }).waitFor();
   await history.getByRole("button", { name: /^Edit the use of 5 g/ }).click();
   await history.getByLabel("Coffee used").fill("8");
-  await history.getByLabel("Used on").fill("2025-01-05T08:30");
+  await history.getByLabel("Used on", { exact: true }).fill("2025-01-05"); await history.getByLabel("Used on, time").fill("08:30");
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/usage-edit.png` });
   await history.getByRole("button", { name: "Save", exact: true }).click();
   await history.getByText("28 g", { exact: true }).waitFor();

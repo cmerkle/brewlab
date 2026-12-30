@@ -72,7 +72,7 @@ try {
   await page.getByTestId("ge-baskets-add").click(); await page.locator("#ge-baskets-1").fill("Flow control");
   await shot("caps", page.getByTestId("ge-baskets")); await save();
   assert.deepEqual((await gear(press.id)).baskets.map((b) => b.name), ["Standard", "Flow control"]); assert.deepEqual((await gear(press.id)).filterFits.map((x) => x.fit), had.map((x) => x.fit));
-  await go("brew/log"); await page.getByRole("button", { name: /^Log a brew/ }).first().click(); await page.locator("#bl-brewer").selectOption(press.id);
+  await go("brew/log"); await page.getByRole("button", { name: "Add to your log" }).click(); await page.getByTestId("add-new").click(); await page.locator("#bl-brewer").selectOption(press.id);
   assert.match(await page.locator("label[for=bl-basket]").innerText(), /^Cap$/); await page.locator("#bl-basket").selectOption({ label: "Flow control" }); await page.locator("#bl-dose").fill("15"); await page.locator("#bl-water").fill("230"); await shot("caps-log");
   await page.getByRole("button", { name: /^Save/ }).last().click();
   await page.waitForFunction(async () => (await (await fetch("/api/brews")).json()).some((b) => b.basket?.name === "Flow control"));
@@ -90,7 +90,7 @@ try {
   await page.locator("#ge-baskets-called").selectOption("Insert"); assert.match(await page.getByTestId("ge-baskets").innerText(), /Inserts and filters/);
   await page.locator("#ge-baskets-called").selectOption({ label: "Custom…" }); await page.locator("#ge-baskets-called-custom").fill("Mesh"); await shot("called", page.getByTestId("ge-baskets")); await save();
   assert.equal((await gear(cone.id)).basketName, "Mesh");
-  await go("brew/log"); await page.getByRole("button", { name: /^Log a brew/ }).first().click(); await page.locator("#bl-brewer").selectOption(cone.id);
+  await go("brew/log"); await page.getByRole("button", { name: "Add to your log" }).click(); await page.getByTestId("add-new").click(); await page.locator("#bl-brewer").selectOption(cone.id);
   assert.match(await page.locator("label[for=bl-basket]").innerText(), /^Mesh$/);
   assert.deepEqual(errors, []);
   console.log("basket-sections OK");

@@ -1,19 +1,21 @@
 // Caffeine from something you didn't brew (a café's drink, a tea): what it was, how much and when. Counts toward the day's caffeine only.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { MAX_DRINK_MG } from "../../shared/caffeine";
 import { api, type CaffeineDrink } from "../api";
-import { asSuggestions, confirmDiscard, ErrorBox, Field, FullScreen, ListTextInput, UnitInput, useData } from "../ui";
+import { asSuggestions, confirmDiscard, ErrorBox, Field, FullScreen, ListTextInput, UnitInput, useData, WhenFields } from "../ui";
 import { localDateTime, storageTimestamp } from "../when";
 
-/** `past`: your own entries, newest first: a name used before brings its mg. */
-export function CaffeineDrinkDialog({ drink, past, onClose, onSaved }: { drink: CaffeineDrink | null; past: CaffeineDrink[]; onClose: () => void; onSaved: () => void }) {
+/** Added from the Brew Log's +, changed from a day's list in Insights. A name used before brings its mg (`past`: your own entries, newest first; read here when not given). */
+export function CaffeineDrinkDialog({ drink = null, past: given, onClose, onSaved }: { drink?: CaffeineDrink | null; past?: CaffeineDrink[]; onClose: () => void; onSaved?: () => void }) {
   const { toast } = useData();
+  const [read, setRead] = useState<CaffeineDrink[]>([]), past = given ?? read;
+  useEffect(() => { if (!given) api.get<CaffeineDrink[]>("/api/caffeine-drinks").then(setRead, () => {}); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const now = useMemo(() => localDateTime(new Date().toISOString()), []);
   const [name, setName] = useState(drink?.name ?? ""), [mg, setMg] = useState<number | null>(drink?.mg ?? null), [when, setWhen] = useState(drink ? localDateTime(drink.drankAt) : now);
   const [typed, setTyped] = useState(drink != null), [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false);
   const run = async (what: () => Promise<unknown>, done: string) => {
     setError(null); setBusy(true);
-    try { await what(); toast(done); onSaved(); onClose(); } catch (e: any) { setError(e.message); } finally { setBusy(false); }
+    try { await what(); toast(done); onSaved?.(); onClose(); } catch (e: any) { setError(e.message); } finally { setBusy(false); }
   };
   const close = () => { if (!busy && confirmDiscard(name !== (drink?.name ?? "") || mg !== (drink?.mg ?? null) || when !== (drink ? localDateTime(drink.drankAt) : now))) onClose(); };
   const save = () => {
@@ -36,7 +38,7 @@ export function CaffeineDrinkDialog({ drink, past, onClose, onSaved }: { drink: 
         <Field label="Drink" htmlFor="cd-name"><ListTextInput single id="cd-name" value={name} suggestions={names} maxLength={100} placeholder="e.g. Café latte"
           onChange={(v) => { setName(v); const same = past.find((x) => x.name.toLowerCase() === v.trim().toLowerCase()); if (!typed) setMg(same?.mg ?? null); }} /></Field>
         <Field label="Caffeine" htmlFor="cd-mg"><UnitInput unit="mg" id="cd-mg" value={mg} onChange={(n) => { setTyped(n != null); setMg(n); }} min={1} max={MAX_DRINK_MG} decimals={0} /></Field>
-        <Field label="When" htmlFor="cd-when"><input id="cd-when" type="datetime-local" value={when} max={now} onChange={(e) => setWhen(e.target.value)} /></Field>
+        <WhenFields label="Date" id="cd-when" value={when} max={now} onChange={setWhen} />
       </div>
       <p className="hint">Counts toward your daily caffeine only, not your brews or coffee used.</p>
       <ErrorBox error={error} />

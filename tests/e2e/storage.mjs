@@ -23,16 +23,16 @@ try {
   const card = page.getByTestId(`bag-${bag.id}`);
   await card.getByRole("button", { name: /^More actions for/ }).click(); await page.getByRole("menuitem", { name: "Freeze…" }).click();
   let dialog = page.getByRole("dialog");
-  assert.equal(await dialog.locator('input[type="datetime-local"]').count(), 1);
+  assert.equal(await dialog.locator('input[type="date"]').count(), 1);
   for (const theme of ["light", "dark"]) {
     await page.evaluate((value) => document.documentElement.setAttribute("data-theme", value), theme);
     for (const [width, height] of [[320, 568], [375, 667], [667, 375], [466, 678], [678, 466]]) {
       await page.setViewportSize({ width, height });
-      const bounds = await dialog.getByLabel("Frozen on").evaluate((el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right }; });
+      const bounds = await dialog.getByLabel("Frozen on", { exact: true }).evaluate((el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right }; });
       assert.ok(bounds.left >= 0 && bounds.right <= width, `${theme} freeze field fits at ${width}×${height}`);
     }
   }
-  await dialog.getByLabel("Frozen on").fill("2025-01-11T12:00");
+  await dialog.getByLabel("Frozen on", { exact: true }).fill("2025-01-11"); await dialog.getByLabel("Frozen on, time").fill("12:00");
   await dialog.getByRole("button", { name: "Freeze", exact: true }).click();
   await dialog.waitFor({ state: "detached" });
   await card.locator(".status.frozen").waitFor();
@@ -43,8 +43,8 @@ try {
   await page.getByRole("button", { name: "Back to Stash" }).click();
   await card.getByRole("button", { name: "Thaw…" }).click();
   dialog = page.getByRole("dialog");
-  assert.equal(await dialog.locator('input[type="datetime-local"]').count(), 1);
-  await dialog.getByLabel("Thawed on").fill("2025-03-12T12:00");
+  assert.equal(await dialog.locator('input[type="date"]').count(), 1);
+  await dialog.getByLabel("Thawed on", { exact: true }).fill("2025-03-12"); await dialog.getByLabel("Thawed on, time").fill("12:00");
   await dialog.getByRole("button", { name: "Thaw", exact: true }).click();
   await dialog.waitFor({ state: "detached" });
   assert.equal(await card.locator(".status.frozen").count(), 0);
@@ -55,17 +55,17 @@ try {
   await page.getByRole("menuitem", { name: "Storage history" }).click();
   dialog = page.getByRole("dialog");
   await dialog.getByText("Frozen period", { exact: true }).waitFor();
-  assert.equal(await dialog.locator('input[type="datetime-local"]').count(), 0);
+  assert.equal(await dialog.locator('input[type="date"]').count(), 0);
   await dialog.getByRole("button", { name: "Edit", exact: true }).click();
-  await dialog.getByLabel("Thawed on (leave empty if still frozen)").fill("2025-01-01T12:00");
+  await dialog.getByLabel("Thawed on (leave empty if still frozen)", { exact: true }).fill("2025-01-01"); await dialog.getByLabel("Thawed on (leave empty if still frozen), time").fill("12:00");
   await dialog.getByRole("button", { name: "Save period" }).click();
   await dialog.getByRole("alert").getByText(/thaw after freezing/i).waitFor();
-  await dialog.getByLabel("Thawed on (leave empty if still frozen)").fill("2025-03-13T12:00");
+  await dialog.getByLabel("Thawed on (leave empty if still frozen)", { exact: true }).fill("2025-03-13"); await dialog.getByLabel("Thawed on (leave empty if still frozen), time").fill("12:00");
   await dialog.getByRole("button", { name: "Save period" }).click();
   await dialog.getByText(/Thawed Mar 13, 2025/).waitFor();
   await dialog.getByRole("button", { name: "Add a freeze period" }).click();
-  await dialog.getByLabel("Frozen on").fill("2025-04-01T12:00");
-  await dialog.getByLabel("Thawed on (leave empty if still frozen)").fill("2025-04-05T12:00");
+  await dialog.getByLabel("Frozen on", { exact: true }).fill("2025-04-01"); await dialog.getByLabel("Frozen on, time").fill("12:00");
+  await dialog.getByLabel("Thawed on (leave empty if still frozen)", { exact: true }).fill("2025-04-05"); await dialog.getByLabel("Thawed on (leave empty if still frozen), time").fill("12:00");
   await dialog.getByRole("button", { name: "Save period" }).click();
   await dialog.getByText(/Thawed Apr 5, 2025/).waitFor();
   page.once("dialog", (d) => d.accept());

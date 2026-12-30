@@ -89,7 +89,7 @@ try {
 
   // Log a brew starts like the last one here; another kind of brewer has none.
   await go("brew/log");
-  await page.getByRole("button", { name: /^Log a brew/ }).first().click();
+  await page.getByRole("button", { name: "Add to your log" }).click(); await page.getByTestId("add-new").click();
   await page.locator("#bl-brewer").selectOption(m.id);
   await page.getByTestId("bl-prep").waitFor();
   assert.deepEqual(await on("bl"), ["WDT", "Tamp"]);
