@@ -30,6 +30,7 @@
 - A date with a time is two fields, so everything in a form lines up.
 - The assistant can add caffeine from a drink you didn't brew: tell it what you had and confirm.
 - *Use coffee* takes a date and time, from the Brew Log's + and from the assistant.
+- A frozen bag that's used up offers *Mark finished* first, on its Stash card and its page.
 - The assistant can set the water recipe on a brew or recipe.
 - Sharing a recipe as CoffeeJSON says when its water recipe, secondary grind or roast level can't go along.
 - Prometheus and the Grafana dashboard have puck prep tools, spending on coffee, gear and filters, accessories, gear care due and the caffeine you didn't brew. The dashboard also shows brews against their target time, baskets, puck prep steps and what your gear cost.

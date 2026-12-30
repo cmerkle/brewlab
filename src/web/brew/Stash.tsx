@@ -335,6 +335,8 @@ export function useBagActions(b: Bag, { canRecommend, onEdit, onDuplicate, page 
   };
 
   // Three sections: using it, the bag itself, then files and deleting.
+  // An empty bag is for finishing, frozen or not (portions brewed straight from the freezer): Thaw… comes after.
+  const empty = b.remainingG != null && b.remainingG <= 0;
   const menu = [
     ...[
       ...(canUse ? [{ label: "Use coffee…", onClick: startUsing }] : []),
@@ -345,7 +347,7 @@ export function useBagActions(b: Bag, { canRecommend, onEdit, onDuplicate, page 
     ...[
       { label: "Edit", onClick: onEdit, testId: page ? "coffee-edit" : undefined },
       { label: "Duplicate", onClick: onDuplicate, testId: "duplicate" },
-      ...((!page || (b.status === "unopened" && !(b.remainingG != null && b.remainingG <= 0))) && b.status !== "finished" ? [{ label: "Mark finished", onClick: () => setFinishing(true) }] : []),
+      ...((!page || (b.status === "unopened" && !empty)) && b.status !== "finished" ? [{ label: "Mark finished", onClick: () => setFinishing(true) }] : []),
       ...(b.status === "open" ? [{ label: "Mark unopened", onClick: markUnopened }] : []),
       ...(b.status !== "finished" && !age.frozen ? [{ label: "Freeze…", onClick: () => setStorage("freeze") }] : []),
       { label: "Usage history", onClick: () => setUsage(true), testId: "usage-history" },
@@ -357,12 +359,14 @@ export function useBagActions(b: Bag, { canRecommend, onEdit, onDuplicate, page 
       { label: "Delete", onClick: del, danger: true },
     ].map((x) => ({ ...x, part: 3 })),
   ];
+  const thaw = b.status !== "finished" && age.frozen && <button className={page || empty ? undefined : "primary"} onClick={() => setStorage("thaw")}>Thaw…</button>;
   const buttons = (
     <>
-      {b.status !== "finished" && age.frozen && <button className={page ? undefined : "primary"} onClick={() => setStorage("thaw")}>Thaw…</button>}
+      {!empty && thaw}
       {b.status === "unopened" && <button onClick={markOpened}>Mark opened</button>}
-      {page && (b.status === "open" || (b.status === "unopened" && b.remainingG != null && b.remainingG <= 0)) && <button className={b.remainingG != null && b.remainingG <= 0 ? "primary" : undefined} data-testid="coffee-finish" onClick={() => setFinishing(true)}>Mark finished</button>}
+      {page && (b.status === "open" || (b.status === "unopened" && empty)) && <button className={empty ? "primary" : undefined} data-testid="coffee-finish" onClick={() => setFinishing(true)}>Mark finished</button>}
       {b.status === "finished" && <button className={page ? undefined : "primary"} onClick={unfinish}>Back to stash</button>}
+      {empty && thaw}
     </>
   );
   const forms = (
@@ -430,7 +434,7 @@ function BagCard({ b, photos, canRecommend, onBrew, onEdit, onDuplicate }: { b: 
   const empty = b.remainingG != null && b.remainingG <= 0 && b.status !== "finished";
   const coffee = [b.roaster, ...(isBlend(b) ? [blendWords(b)] : [b.origin, b.processMethod]), b.roastLevel].filter(Boolean).join(" · ");
   const actions = useBagActions(b, { canRecommend, onEdit, onDuplicate });
-  const restore = b.status === "finished" || age.frozen;
+  const restore = b.status === "finished" || (age.frozen && !empty);
 
   return (
     <article className={`card bag ${b.status}`} data-testid={`bag-${b.id}`}>

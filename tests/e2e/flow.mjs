@@ -121,6 +121,15 @@ try {
   await page.locator("#fin-notes").fill("Example notes");
   await page.getByRole("button", { name: "Finish bag" }).click();
   await page.locator(".fullscreen").waitFor({ state: "detached" });
+  // The same for a frozen one, brewed straight from the freezer: it stays frozen until it's finished.
+  for (const where of ["card", "page"]) {
+    const f = await post("inventory", { name: `Example frozen ${where}`, roaster: "Example", amountG: 20, frozenPeriods: [{ from: "2026-01-03T08:00:00.000Z", to: null }] });
+    await post("brews", { inventoryId: f.id, coffee: f.name, doseG: 20, waterG: 300 }); await page.goto(`${base}/#/brew/stash${where === "page" ? `/bag-${f.id}` : ""}`); await page.reload();
+    const at = where === "page" ? page.locator("main") : page.getByTestId(`bag-${f.id}`), done = at.getByTestId(where === "page" ? "coffee-finish" : "bag-empty-finish"); await done.waitFor();
+    assert.deepEqual([await at.locator(".card-actions .primary").allInnerTexts(), await at.locator(".card-actions button").first().innerText()], [["Mark finished"], "Mark finished"]); assert.equal(await at.getByRole("button", { name: "Thaw…" }).count(), 1);
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/frozen-${where}.png` });
+    await done.click(); await page.getByRole("button", { name: "Finish bag" }).click(); await page.locator(".fullscreen").waitFor({ state: "detached" }); assert.ok((await get("inventory")).find((x) => x.id === f.id).finishedDate);
+  }
   const [one, two] = await Promise.all(empties.map(async (b) => (await get("inventory")).find((x) => x.id === b.id)));
   assert.ok(one.finishedDate && two.finishedDate);
   const logged = JSON.stringify(await get("discover/tastings").catch(() => get("tastings")));

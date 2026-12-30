@@ -9,13 +9,8 @@ Ideas for later releases. Nothing here is promised or dated; what has shipped is
 ## Brewing
 
 - **Edit the water from Brew setup.** Open the brew's water recipe, change it and come back to the setup as you left it.
-- **Undo a deleted brew.** A deleted brew can be put back from the message that says it's gone.
 - **Order the filters without dragging.** Up and down buttons in the filter stack, for anyone who finds dragging hard.
 - **Other brewers with profiles.** Machines that take a brew profile, set up from a recipe the way the Fellow Aiden is. Each needs someone who owns one to test it.
-
-## Stash
-
-- **Frozen portions.** Freeze part of a bag, or split it into single doses, and thaw them one at a time, each with its own freshness.
 
 ## Espresso
 

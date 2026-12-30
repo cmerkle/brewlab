@@ -43,7 +43,7 @@ function CoffeeView({ bag: b }: { bag: Bag }) {
   const [pickerResume] = useState<ActiveBrew | null>(() => { const a = getActiveBrew(); return resumesUnderPicker(a) && a?.origin?.bagId === b.id ? a : null; });
   const [picking, setPicking] = useState(Boolean(pickerResume));
   const resumeOnce = useRef(pickerResume);
-  const empty = b.remainingG != null && b.remainingG <= 0 && b.status === "open" && !b.frozenPeriods.some((x) => !x.to);
+  const empty = b.remainingG != null && b.remainingG <= 0 && b.status !== "finished";
   const actions = useBagActions(b, { canRecommend, onEdit: () => setEditing(true), onDuplicate: () => setCopying(true), page: true });
   const dialogs = useBrewDialogs();
   const brews = useMemo(() => myBrews.filter((x) => x.inventoryId === b.id), [myBrews, b.id]);
