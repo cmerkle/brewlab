@@ -184,10 +184,11 @@ bars("By weekday", [{ expr: `sum by (weekday) (${m("brews_by_weekday_hour_total"
 
 row("Ratings and ratios");
 // "3.5★" for the axis (a bare "3.5" would be read as a number); sorted by the numeric label.
-bars("Brew ratings (half stars)", [{ expr: `label_replace(${m("brews_by_rating_total", notNone("rating"))}, "stars", "$1★", "rating", "(.*)")` }], "stars", { w: 8, sortBy: "rating", rename: { Value: "Brews" } });
-bars("Brew ratios", [{ expr: m("brews_by_ratio_total") }], "ratio", { w: 8, rename: { Value: "Brews" }, description: "Water to coffee; under 1:4 is espresso-like." });
-stat("Rated brews", m("brews_rated_total"), { w: 4, h: 8 });
-stat("Not rated", m("brews_by_rating_total", 'rating="none"'), { w: 4, h: 8 });
+bars("Brew ratings (half stars)", [{ expr: `label_replace(${m("brews_by_rating_total", notNone("rating"))}, "stars", "$1★", "rating", "(.*)")` }], "stars", { w: 6, sortBy: "rating", rename: { Value: "Brews" } });
+bars("Brew ratios", [{ expr: m("brews_by_ratio_total") }], "ratio", { w: 6, rename: { Value: "Brews" }, description: "Water to coffee; under 1:4 is espresso-like." });
+bars("Brews against the target time", [{ expr: m("brews_by_target_time_total") }], "result", { w: 6, rename: { Value: "Brews" }, description: "Brews with a target time: within the margin in Settings counts as on target." });
+stat("Rated brews", m("brews_rated_total"), { w: 3, h: 8 });
+stat("Not rated", m("brews_by_rating_total", 'rating="none"'), { w: 3, h: 8 });
 
 row("How cups land (scales)");
 // One bar per scale: the average stop, 1–5 with 3 the middle. A stat per scale would hide the shape, so bars, sorted by scale.

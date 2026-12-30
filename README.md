@@ -243,6 +243,7 @@ All metrics start with `brewlab_`. Among them:
 | `brews_window{window}`, `coffee_used_window_grams{window}` | Today and the last 7 / 30 / 90 / 365 local days, so a dashboard works from the first scrape |
 | `brews_by_<dim>_total`, `coffee_used_by_<dim>_grams_total`, `brew_rating_average_by_<dim>` | Per `coffee`, `roaster`, `origin`, `roast_level`, `process`, `recipe`, `method`, `brewer`, `grinder`, `filter`, `water`, `basket`, `prep` (puck prep steps), `drink`, `milk` and more (`none` = not recorded) |
 | `brews_by_prep_tool_total{tool}`, `brew_rating_average_by_prep_tool` | Puck prep tools |
+| `brews_by_target_time_total{result}`, `milk_used_grams_total` | Brews on target, short or over; milk used |
 | `brews_by_rating_total{rating}`, `brew_rating_average`, `brew_ratio_average`, `brewing_streak_days` | Ratings, ratio, streak |
 | `last_brew_*` | Timestamp, dose, water, rating, temperature and duration of the latest brew |
 | `bags{status}`, `stash_remaining_grams`, `spent_total`, `spent_by_roaster_total`, `spent_this_year` | The Stash and spending (prices in your household's currency, named by `currency_info{currency}`) |

@@ -1845,6 +1845,7 @@ export function brewRouter(db: DB) {
       if (d.inventoryId != null && !visibleRow(db, uid, "stash", d.inventoryId)) { d.inventoryId = null; warn("The coffee it named isn't in your Stash, so pick one in the editor."); }
       if (d.brewerId != null && !gearRows.some((g) => g.id === d.brewerId && g.type === "brewer")) { d.brewerId = null; warn("The brewer it named isn't in your gear, so pick one in the editor."); }
       if (d.grinderId != null && !gearRows.some((g) => g.id === d.grinderId && g.type === "grinder")) { d.grinderId = null; d.grindSetting = null; warn("The grinder it named isn't in your gear, so pick one and a grind setting in the editor."); }
+      if (d.waterId != null) { const its: any = visibleRow(db, uid, "water", d.waterId); if (!its || its.concentrate) { d.waterId = null; warn("The water it named isn't one of your water recipes, so pick one in the editor."); } }
       const grinder = gearRows.find((g) => g.id === (d.grinderId ?? was?.grinderId));
       // A blade grinder has a size and a time in place of a dial setting, and only a blade grinder.
       const blade = isBlade(grinder);

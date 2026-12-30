@@ -40,6 +40,15 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('[data-testid^="drink-"]').length === 2); await menu(drink, "Delete"); await page.waitForFunction(() => document.querySelectorAll('[data-testid^="drink-"]').length === 1);
   await menu(use, "Duplicate"); assert.equal(await page.locator("#uc-grams").inputValue(), "10"); await page.locator("#uc-when").fill("2024-02-06"); await page.getByRole("button", { name: "Save", exact: true }).click();
   const old = page.locator(".log-month").filter({ hasText: "February 2024" }).locator('[data-testid^="use-"]'); await old.waitFor(); assert.equal(await left(), bag.remainingG - 20); await menu(old, "Delete"); await old.waitFor({ state: "detached" });
+  // Filters: by kind of entry (with their totals), by date with the brews, and any brew filter leaves them out.
+  const filter = async (...names) => { await page.getByRole("button", { name: /^Filters/ }).click(); for (const n of names) await page.getByTestId("filter-sheet").getByRole("button", { name: n }).click(); };
+  const clear = async () => { await page.getByTestId("active-filters").getByRole("button", { name: "Clear all" }).click(); await page.getByTestId("brew-stats").waitFor(); };
+  await filter(/^Caffeine, 1 entry/); await shot("filter"); await page.getByTestId("filter-show").click(); await drink.waitFor();
+  assert.deepEqual([await page.locator(".log > li").count(), await page.getByTestId("extra-stats").innerText(), await page.getByTestId("log-view-photos").count()], [1, "160 mg caffeine", 0]); await shot("filtered"); await clear();
+  await filter(/^Use coffee, 1 entry/); await page.getByTestId("filter-show").click(); await use.waitFor(); assert.match(await page.getByTestId("extra-stats").innerText(), /^10 g coffee used$/); assert.equal(await drink.count(), 0); await clear();
+  await filter(/^Brew, 2 entries/); await page.getByTestId("filter-show").click(); await page.waitForFunction(() => !document.querySelector(".entry-extra")); assert.equal(await page.locator(".log > li").count(), 2); await clear();
+  await filter(); await page.getByLabel("Date to", { exact: true }).fill("2024-12-31"); await page.getByTestId("filter-show").click(); await drink.waitFor(); assert.equal(await page.locator(".log > li").count(), 1); await clear();
+  await filter(/^Hoffmann V60, /); await page.getByTestId("filter-show").click(); await page.waitForFunction(() => !document.querySelector(".entry-extra")); assert.equal(await page.locator(".log > li").count(), 1); await clear();
   // Search finds it; one coffee's log has its uses only.
   await page.getByLabel("Search brews").fill("latte 160"); await drink.waitFor(); assert.equal(await use.count(), 0); await page.getByLabel("Search brews").fill("");
   await page.goto(`${base}/#/brew/log/bag-${bag.id}`); await use.waitFor(); assert.equal(await drink.count(), 0);

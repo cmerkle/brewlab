@@ -23,6 +23,7 @@ import { restState } from "../shared/stash.js";
 import { bagStats, effectiveWindow } from "../shared/coffee.js";
 import { stepWord } from "../shared/suggest.js";
 import { brewDate, filterSpendEvents, gearSpendEvents, spendEvents } from "../shared/insights.js";
+import { againstTarget } from "../shared/target.js";
 import { prepToolNames } from "../shared/puckprep.js";
 import { careItems } from "./routes-care.js";
 import { caffeineShareMg } from "../shared/caffeine.js";
@@ -243,6 +244,11 @@ export function collect(db: DB, now = new Date()): Family[] {
     add(`coffee_used_by_${dim}_grams_total`, `Coffee brewed by ${word}, in grams.`, "counter", rows.map(([v, e]) => ({ labels: { [dim]: v }, value: e.grams })));
     add(`brew_rating_average_by_${dim}`, `Average brew rating by ${word} (rated brews only).`, "gauge", rows.filter(([, e]) => e.rN).map(([v, e]) => ({ labels: { [dim]: v }, value: e.rSum / e.rN })));
   }
+
+  one("milk_used_grams_total", "Milk in the drinks made, in grams (brews with an amount).", brews.reduce((a, b: any) => a + (b.milkG ?? 0), 0), "counter");
+  // Against the target time, as the app says it (within the margin in Settings counts as on target).
+  const onTime = brews.filter((b: any) => b.targetSec != null && b.totalTimeSec != null).map((b: any) => againstTarget(b.totalTimeSec, b.targetSec, settings.targetMarginPct).state);
+  add("brews_by_target_time_total", "Brews with a target time and a time: on target, short of it or over it.", "counter", ([["in", "on target"], ["short", "short"], ["long", "over"]] as const).map(([state, result]) => ({ labels: { result }, value: onTime.filter((x) => x === state).length })));
 
   // The tools puck prep was done with, each once per brew (the steps are the "prep" facet). Brews without one aren't here.
   const tools = new Map<string, { label: string; n: number; rSum: number; rN: number }>();

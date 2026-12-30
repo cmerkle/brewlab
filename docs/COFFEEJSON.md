@@ -179,6 +179,9 @@ Both give a **link** on `coffeejson.org` with the document compressed inside it 
 **file** (`<name>.json`). Whoever opens the link in a browser sends what's in it to that site; Brewlab itself
 sends nothing anywhere.
 
+A recipe's water recipe, secondary grind setting, roast level and "for pre-ground coffee" have no place in the format: the share lists them
+under "Not included".
+
 Written fresh:
 
 - Gear with a registry id goes as `{ id, label }` with the registry's name (and the size or version as `variant`

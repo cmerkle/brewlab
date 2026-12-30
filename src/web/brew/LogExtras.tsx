@@ -2,10 +2,19 @@
 import { useEffect, useState } from "react";
 import { api, type Bag, type CaffeineDrink, type CoffeeUse } from "../api";
 import { fmtDate, Menu, useData } from "../ui";
-import { fold } from "../../shared/filters";
+import { BREW_FACETS, type BrewItem } from "../../shared/brewfilter";
+import { fold, type DateDef, type FacetDef } from "../../shared/filters";
 import { useDelete } from "./useDelete";
 
 export type LogExtra = { key: string; brewedAt: string; name: string } & ({ drink: CaffeineDrink; use?: undefined } | { use: CoffeeUse; drink?: undefined });
+export type LogItem = { brewedAt: string; brew?: BrewItem; extra?: LogExtra };
+/** The Brew Log's filters: the brews' own, which the other entries have none of, and what kind of entry it is. */
+export const LOG_FACETS: readonly FacetDef<LogItem>[] = [
+  { id: "entry", label: "Entry", get: (x) => (x.brew ? "Brew" : x.extra?.drink ? "Caffeine" : "Use coffee") },
+  ...BREW_FACETS.map((f): FacetDef<LogItem> => ({ ...f, get: (x) => (x.brew ? f.get(x.brew) : null) })),
+];
+export const LOG_DATES: readonly DateDef<LogItem>[] = [{ id: "brewed", label: "Date", get: (x) => x.brewedAt }];
+
 /** Kept for the session, so coming back to the page finds its place. */
 const kept = new Map<string, { drinks: CaffeineDrink[]; uses: CoffeeUse[] }>();
 

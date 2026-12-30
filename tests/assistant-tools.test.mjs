@@ -290,7 +290,7 @@ test("drafts can change existing items, several at once, and actions are checked
   const stock = (await call("POST", "/api/water", { name: "Test stock", concentrate: true, baseId: "distilled", volume: 1, volumeUnit: "L", additives: [] })).body;
   const plain = (await call("POST", "/api/water", { name: "Plain", baseId: "distilled", volume: 1, volumeUnit: "L", additives: [] })).body;
   Object.assign(final, {
-    brews: [{ editId: brew.id, coffee: null, inventoryId: null, recipeId: null, brewedOn: null, brewerId: null, grinderId: null, doseG: null, waterG: null, tempC: null, grindSetting: 45, rating: 4.5, tasteTags: [], processTags: [], notes: null, totalTimeSec: null },
+    brews: [{ editId: brew.id, coffee: null, inventoryId: null, recipeId: null, waterId: stock.id, brewedOn: null, brewerId: null, grinderId: null, doseG: null, waterG: null, tempC: null, grindSetting: 45, rating: 4.5, tasteTags: [], processTags: [], notes: null, totalTimeSec: null },
       { editId: 999999, coffee: null, inventoryId: null, recipeId: null, brewedOn: null, brewerId: null, grinderId: null, doseG: null, waterG: null, tempC: null, grindSetting: null, rating: 2, tasteTags: [], processTags: [], notes: null, totalTimeSec: null }],
     bags: [{ ...empty, editId: open.id, price: 18 }, { ...empty, editId: 999999, name: "Ghost" }],
     waters: [{ editId: null, name: "Soft", baseId: "nope", volume: 1, volumeUnit: "L", additives: [{ concentrateId: null, additiveId: "epsom-salt", name: "Epsom salt", amount: 0.1, unit: "g" }, { concentrateId: null, additiveId: "made-up", name: "Mystery drops", amount: 2, unit: "drops" }, { concentrateId: null, additiveId: "epsom-salt", name: "Epsom salt", amount: 3, unit: "drops" },
@@ -302,6 +302,7 @@ test("drafts can change existing items, several at once, and actions are checked
   const reply = await ask(), r = reply.body;
   assert.equal(reply.status, 200, r.error);
   assert.equal(r.brews.length, 1, "a brew that isn't in your log can't be changed"); assert.equal(r.brews[0].editId, brew.id);
+  assert.equal(r.brews[0].waterId, null, "a concentrate isn't brewed with"); assert.match(r.brews[0].warnings.join(" "), /isn't one of your water recipes/);
   assert.equal(r.brews[0].grindSetting, null, "a change is checked against the brew's own grinder");
   assert.match(r.brews[0].warnings.join(" "), /outside Small grinder's dial/, "a draft's note goes on that draft");
   assert.doesNotMatch(r.warnings.join(" "), /outside Small grinder's dial/, "…not on the reply");

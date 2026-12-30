@@ -141,6 +141,8 @@ export function coffeeJsonRouter(db: DB) {
     drink: rec.drink ?? null, milkG: rec.milkG ?? null, milkType: rec.milkType ?? null, basket: rec.basket ?? null, puckPrep: rec.puckPrep ?? null,
     filters: (rec.filters ?? null)?.map((f: UsedFilter) => ({ ...f, material: f.id != null ? materialOf(f.id) : null })) ?? null,
   });
+  /** What a recipe says that CoffeeJSON has no place for. */
+  const unsaid = (rec: any): string[] => [rec.preGround && "that it's for pre-ground coffee", rec.waterName && `its water recipe (${rec.waterName})`, rec.grindSecondary && "the secondary grind setting", rec.roastLevel && "the roast level it's for"].filter(Boolean);
   const gearFor = (gear: Grinder[], rec: any) => {
     // Gear you can't see goes by its name only.
     const brewer = gear.find((g) => g.id === rec.brewerId) ?? null, grinder = gear.find((g) => g.id === rec.grinderId) ?? null;
@@ -160,7 +162,7 @@ export function coffeeJsonRouter(db: DB) {
     if (!checked) return shareError(res);
     const doc = nfc({ coffeejson: COFFEEJSON_VERSION, generator: generator(), recipes: [checked.el] });
     if (!validShare(schema, doc)) return shareError(res);
-    res.json({ document: doc, filename: coffeeJsonFileName(rec.name), link: coffeeJsonLink(doc), fromCoffeeJson: rec.fromCoffeeJson && !checked.rewritten, leftOut: [...checked.notes, ...(rec.preGround ? ["that it's for pre-ground coffee (CoffeeJSON has no place for it on a recipe)"] : [])] });
+    res.json({ document: doc, filename: coffeeJsonFileName(rec.name), link: coffeeJsonLink(doc), fromCoffeeJson: rec.fromCoffeeJson && !checked.rewritten, leftOut: [...checked.notes, ...unsaid(rec)] });
   });
 
   /**
@@ -189,7 +191,7 @@ export function coffeeJsonRouter(db: DB) {
       const rec = recipeRow(x), g = gearFor(gear, rec);
       const c = shareable(schema, "recipes", recipeElement(recipeOut(rec), g, { registry }, carriedOf(x)), () => recipeElement(recipeOut(rec), g, { registry }, null));
       if (!c) return shareError(res);
-      leftOut.push(...c.notes);
+      leftOut.push(...c.notes, ...unsaid(rec).map((x) => `${x}, on ${rec.name}`));
       recipes.push(c.el);
     }
     // The file as it's saved (pretty-printed, UTF-8) must be one Brewlab can open again: recipes beyond that are left out, and said.

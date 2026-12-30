@@ -26,10 +26,10 @@ import { type Recipe, api, type Bag, type Brew } from "../api";
 import { useData, useBandedBags, Field, FullScreen, ErrorBox, Menu, NumInput, WaterInput, Stars, fmtDate, fmtTime, fmtRating, useAction, fireAction, SearchInput, useTemp, TempInput, confirmDiscard, TimeInput, usePref, DateInput } from "../ui";
 import { PhotoLibrary } from "./PhotoLibrary";
 import { EditUseDialog, UseCoffeeDialog } from "./UseCoffee";
-import { ExtraEntry, extraMatches, useLogExtras, type LogExtra } from "./LogExtras";
+import { ExtraEntry, extraMatches, LOG_DATES, LOG_FACETS, useLogExtras, type LogExtra, type LogItem } from "./LogExtras";
 import { CaffeineDrinkDialog } from "../insights/CaffeineDrink";
-import { BREW_DATES, BREW_FACETS, brewMatchesQuery, filterBrews, withBags, type FilterBag } from "../../shared/brewfilter";
-import { NO_FILTERS, type Filters } from "../../shared/filters";
+import { brewMatchesQuery, withBags, type FilterBag } from "../../shared/brewfilter";
+import { matchesFilters, NO_FILTERS, type Filters } from "../../shared/filters";
 import { ActiveFilters, BagFilterChip, FilterButton, FilterSheet } from "../filters";
 import { ScaleDialog, planFromBrew, type BrewPlan } from "./ScaleDialog";
 import { fmtRatio, ratioOf, scaleSteps, type Step } from "../../shared/brew";
@@ -72,7 +72,7 @@ export function BrewLog({ bagId = null }: { bagId?: number | null }) {
   }, [who]);
   const brews = who === "me" ? myBrews : theirs?.who === who ? theirs.brews : [];
   const viewingOther = who !== "me";
-  const [filters, setFilters] = useState<Filters>(NO_FILTERS), facets = useBasketLabels().label(BREW_FACETS);
+  const [filters, setFilters] = useState<Filters>(NO_FILTERS), facets = useBasketLabels().label(LOG_FACETS);
   const [sheet, setSheet] = useState(false);
   const [q, setQ] = useState("");
   const dialogs = useBrewDialogs(viewingOther ? { whose: others.find((u) => String(u.id) === who)?.name ?? null, selfId: Number(who) } : undefined);
@@ -85,10 +85,12 @@ export function BrewLog({ bagId = null }: { bagId?: number | null }) {
   const bagMap = useMemo(() => new Map(bags.map((b) => [b.id, b as FilterBag])), [bags]);
   // Opened for one bag (its ⋯ menu in the Stash): only that bag's brews.
   const items = useMemo(() => withBags(bagId == null ? brews : brews.filter((b) => b.inventoryId === bagId), bagMap, (b) => methodOf(b, gear)), [brews, bagMap, bagId, gear]);
-  const shown = useMemo(() => filterBrews(items, filters, q), [items, filters, q]);
+  const passes = (x: LogItem) => matchesFilters(x, LOG_FACETS, LOG_DATES, filters);
+  const shown = useMemo(() => items.filter((brew) => passes({ brewedAt: brew.brewedAt, brew }) && brewMatchesQuery(brew, q)), [items, filters, q]); // eslint-disable-line react-hooks/exhaustive-deps
   const nOn = Object.values(filters.picked).some((v) => v?.length) || Object.values(filters.dates).some((r) => r?.from || r?.to);
-  // Caffeine and coffee without a brew, between the brews: they have none of the brews' fields, so a filter leaves them out; one bag's log has its uses.
-  const between = nOn ? [] : extras.list.filter((x) => (bagId == null || x.use?.inventoryId === bagId) && (!q.trim() || extraMatches(x, q)));
+  // Caffeine and coffee without a brew, between the brews: one bag's log has its uses.
+  const besides = extras.list.filter((x) => bagId == null || x.use?.inventoryId === bagId);
+  const between = besides.filter((extra) => passes({ brewedAt: extra.brewedAt, extra }) && (!q.trim() || extraMatches(extra, q)));
   const entries = useMemo(() => {
     const out: { brewedAt: string; brew?: (typeof shown)[number]; extra?: LogExtra }[] = [];
     let i = 0;
@@ -98,7 +100,9 @@ export function BrewLog({ bagId = null }: { bagId?: number | null }) {
     }
     out.push(...between.slice(i).map((extra) => ({ brewedAt: extra.brewedAt, extra })));
     return out;
-  }, [shown, extras.list, nOn, q, bagId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [shown, extras.list, filters, q, bagId]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Only caffeine or used coffee found: their totals in place of the brews', and nothing to show as photos.
+  const extrasOnly = shown.length === 0 && between.length > 0;
   const stats = useMemo(() => {
     const rated = shown.filter((b) => b.rating != null);
     const avg = rated.length ? rated.reduce((a, b) => a + (b.rating ?? 0), 0) / rated.length : null;
@@ -144,27 +148,33 @@ export function BrewLog({ bagId = null }: { bagId?: number | null }) {
         )}
       </div>
       {bagId != null && <BagFilterChip name={bags.find((b) => b.id === bagId)?.name ?? "This coffee"} onClear={() => location.replace("#/brew/log")} />}
-      <ActiveFilters facets={facets} dates={BREW_DATES} filters={filters} onChange={setFilters} />
+      <ActiveFilters facets={facets} dates={LOG_DATES} filters={filters} onChange={setFilters} />
       {!loaded && <p className="muted">Loading…</p>}
       {loaded && brews.length === 0 && (viewingOther ? <p className="muted">No brews logged yet.</p> : <section className="card stack" data-testid="log-empty">
         <h2>No brews logged yet</h2>
         <div className="row wrap"><a className="button primary" href="#/brew/recipes">Brew a recipe</a><button onClick={() => fireAction("log-brew")}>Log a brew</button></div>
       </section>)}
       {brews.length > 0 && bagId != null && items.length === 0 && !entries.length && <p className="muted" data-testid="no-matches">No brews logged with this coffee yet.</p>}
-      {brews.length > 0 && items.length > 0 && (view === "photos" ? shown : entries).length === 0 && <p className="muted" data-testid="no-matches">No brews match{nOn ? " these filters" : ""}{q.trim() ? ` and “${q.trim()}”` : ""}.</p>}
-      {brews.length > 0 && (
+      {(items.length > 0 || besides.length > 0) && entries.length === 0 && <p className="muted" data-testid="no-matches">No {besides.length ? "entries" : "brews"} match{nOn ? " these filters" : ""}{q.trim() ? ` and “${q.trim()}”` : ""}.</p>}
+      {extrasOnly && (
+        <div className="stats" data-testid="extra-stats">
+          {between.some((x) => x.drink) && <span><strong>{Math.round(between.reduce((a, x) => a + (x.drink?.mg ?? 0), 0)).toLocaleString()}</strong> mg caffeine</span>}
+          {between.some((x) => x.use) && <span><strong>{Math.round(between.reduce((a, x) => a + (x.use?.grams ?? 0), 0)).toLocaleString()}</strong> g coffee used</span>}
+        </div>
+      )}
+      {brews.length > 0 && !extrasOnly && (
         <div className="stats" data-testid="brew-stats">
           <span><strong>{stats.n}</strong> brew{stats.n === 1 ? "" : "s"}</span>
           {stats.avg != null && <span>avg <strong>{stats.avg.toFixed(1)}</strong>★</span>}
           <span><strong>{Math.round(stats.grams).toLocaleString()}</strong> g coffee</span>
         </div>
       )}
-      {brews.length > 0 && (
+      {brews.length > 0 && !extrasOnly && (
         <Seg className="log-view" label="Show brews as" value={view} onChange={setView}
           options={[["list", "List", { testId: "log-view-list" }], ["photos", `Photos${photoCount ? ` (${photoCount})` : ""}`, { testId: "log-view-photos" }]]} />
       )}
       {view === "photos" && shown.length > 0 && <PhotoLibrary brews={shown} narrowed={nOn || Boolean(q.trim()) || bagId != null} whose={viewingOther ? others.find((u) => String(u.id) === who)?.name ?? null : null} onOpenBrew={dialogs.open} />}
-      {view === "list" && months.map((m) => (
+      {(view === "list" || extrasOnly) && months.map((m) => (
         <section key={m.key} className="log-month" aria-labelledby={`month-${m.key}`}>
           <h2 className="log-month-head eyebrow" id={`month-${m.key}`}><span>{m.label}</span>{m.total > 0 && <span className="muted small">{m.total} {m.total === 1 ? "brew" : "brews"}</span>}</h2>
           <ul className="log">
@@ -176,9 +186,9 @@ export function BrewLog({ bagId = null }: { bagId?: number | null }) {
           </ul>
         </section>
       ))}
-      {view === "list" && entries.length > limit && <LoadMore onMore={() => setLimit((n) => n + BATCH)} left={entries.length - limit} />}
-      {sheet && <FilterSheet title="Filter brews" items={items} facets={facets} dates={BREW_DATES} filters={filters} onChange={setFilters} onClose={() => setSheet(false)}
-        query={(b) => brewMatchesQuery(b, q)} noun={["brew", "brews"]} />}
+      {(view === "list" || extrasOnly) && entries.length > limit && <LoadMore onMore={() => setLimit((n) => n + BATCH)} left={entries.length - limit} />}
+      {sheet && <FilterSheet title={besides.length ? "Filter the log" : "Filter brews"} items={[...items.map((brew): LogItem => ({ brewedAt: brew.brewedAt, brew })), ...besides.map((extra): LogItem => ({ brewedAt: extra.brewedAt, extra }))]} facets={facets} dates={LOG_DATES} filters={filters} onChange={setFilters} onClose={() => setSheet(false)}
+        query={(x) => (x.brew ? brewMatchesQuery(x.brew, q) : !q.trim() || extraMatches(x.extra!, q))} noun={besides.length ? ["entry", "entries"] : ["brew", "brews"]} />}
       {dialogs.dialogs}
       {adding === "use" && <UseCoffeeDialog onClose={() => setAdding(null)} onSaved={() => void extras.reload()} />}
       {adding === "caffeine" && <CaffeineDrinkDialog onClose={() => setAdding(null)} onSaved={() => void extras.reload()} />}
@@ -543,7 +553,7 @@ const recipeBeans = (x: { preGround: boolean; grindSize: string | null; inventor
   return x.inventoryId == null && !x.grinderId && untouched && (r.preGround || x.preGround) ? groundValue(r.preGround ? r : null) : groundValue(x);
 };
 
-export type AssistantBrewDraft = { photo?: string | null; photoId?: string | null; coffee: string | null; inventoryId: number | null; recipeId: number | null; brewedOn: string | null; brewerId: string | null; grinderId: string | null; doseG: number | null; waterG: number | null; tempC: number | null; grindSetting: number | null; grindTimeSec?: number | null; preGround?: boolean | null; grindSize?: string | null; rating: number | null; tasteTags: string[]; processTags: string[]; notes: string | null; totalTimeSec: number | null; scales?: { id: string; stop: number }[]; drink?: string | null; basket?: BasketUsed; puckPrep?: PuckPrep; milkG?: number | null; milkType?: string | null; drankMl?: number | null; filters?: FiltersUsed };
+export type AssistantBrewDraft = { photo?: string | null; photoId?: string | null; coffee: string | null; inventoryId: number | null; recipeId: number | null; waterId?: number | null; brewedOn: string | null; brewerId: string | null; grinderId: string | null; doseG: number | null; waterG: number | null; tempC: number | null; grindSetting: number | null; grindTimeSec?: number | null; preGround?: boolean | null; grindSize?: string | null; rating: number | null; tasteTags: string[]; processTags: string[]; notes: string | null; totalTimeSec: number | null; scales?: { id: string; stop: number }[]; drink?: string | null; basket?: BasketUsed; puckPrep?: PuckPrep; milkG?: number | null; milkType?: string | null; drankMl?: number | null; filters?: FiltersUsed };
 export function BrewForm({ brew, copyOf, onClose, draft, onSaved, resume, onEdit, warnings, aiEdit, changes, onDiscard, bagId = null, keep = false }: { brew: Brew | null; /** A new log starting from how this one was made; how it tasted, its photos and notes start empty. */ copyOf?: Brew; onClose: () => void; draft?: AssistantBrewDraft; onSaved?: () => void; /** A new log with this bag picked (a coffee's page). */ bagId?: number | null;
   /** Keep what's typed for a page reload (`useKeepForReload`; `resume` then carries it back, with `base` = the form as first opened). */ keep?: boolean } & DraftProps) {
   const { limits, gear, bags, recipes, reload, toast, act, settings, filters: myFilters } = useData();
@@ -579,7 +589,7 @@ export function BrewForm({ brew, copyOf, onClose, draft, onSaved, resume, onEdit
     notes: src?.notes ?? draft?.notes ?? "",
     photos: src?.photos ?? (draft?.photo ? [draft.photo] : []),
     totalTimeSec: src?.totalTimeSec ?? draft?.totalTimeSec ?? null as number | null,
-    waterId: src?.waterId ?? null as number | null,
+    waterId: src?.waterId ?? draft?.waterId ?? draftRecipe?.waterId ?? null as number | null,
     waterName: src?.waterName ?? null as string | null,
     // undefined (a new log, untouched) = its recipe's, or what you used last on that brewer (`filterStart`).
     filters: (src ? src.filters ?? null : draft?.filters ?? undefined) as FiltersUsed | undefined,
