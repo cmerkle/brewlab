@@ -246,6 +246,8 @@ export interface Recipe {
 }
 
 export type { CaffeineDrink } from "../shared/caffeine";
+/** Grams taken from a bag without a brew (Use coffee). */
+export interface CoffeeUse { id: number; userId: number; inventoryId: number | null; /** The coffee's name then. */ coffee: string | null; grams: number; usedAt: string }
 export interface Brew {
   /** Estimated caffeine in the full brew. A personal view applies the drinker's share. */
   caffeineMg?: number | null;

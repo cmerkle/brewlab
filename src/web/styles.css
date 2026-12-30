@@ -1602,6 +1602,10 @@ li.card.entry, .coffee-page > .card, .coffee-page .chips { position: relative; }
 li.card.entry { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 0 12px; }
 .entry-date { display: flex; flex-direction: column; align-items: center; font-size: var(--fs-micro); font-weight: 600; text-transform: uppercase; line-height: 1.25; padding-top: 2px; }
 .entry-date .entry-day { font-size: var(--fs-title-2); font-weight: 700; line-height: 1.1; }
+/* Caffeine and Use coffee between the brews: a short row. */
+li.card.entry-extra { align-items: center; padding-block: 10px; }
+.entry-extra .entry-date { padding-top: 0; }
+.entry-extra .entry-top { align-items: center; }
 .entry-main { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .entry-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .entry-thumb { width: 44px; height: 44px; flex: none; object-fit: cover; border-radius: var(--radius-control); background: var(--fill); }

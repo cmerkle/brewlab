@@ -175,7 +175,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
     let live = true;
     api.get<CaffeineDrink[]>(`/api/caffeine-drinks${who === "me" ? "" : `?who=${who}`}`).then((l) => live && setOthersFor({ who, list: l }), () => live && setOthersFor({ who, list: [] }));
     return () => { live = false; };
-  }, [who, othersTurn]);
+  }, [who, othersTurn, bags]);
   const notBrewed = useMemo(() => (othersFor?.who === who ? othersFor.list : []), [othersFor, who]);
   const [editDrink, setEditDrink] = useState<CaffeineDrink | null>(null);
   const [period, setPeriod] = usePref<Period>("insights.period", "30d");
@@ -332,11 +332,11 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
     { title: "Grind categories", key: (b) => (b.method ? METHOD_LABELS[b.method as Method] ?? b.method : null) },
     { title: "Waters", key: (b) => b.waterName ?? null },
     { title: basketLabels.many, key: (b) => basketWords(b.basket), only: (b) => b.basket != null },
-    // Every tool a brew was prepared with counts it.
-    { title: "Puck prep tools", many: (b) => prepToolNames(b.puckPrep), only: (b) => b.puckPrep != null, of: " with puck prep", several: "each tool counts separately" },
+    { title: "Drinks", key: kindOf, only: (b) => drinkBrew(b) || kindOf(b) != null },
     // Two filters in one brew count under each, like the Coffee filter filter. Methods brewed without one are left out.
     { title: "Filters", many: (b) => filterNames(b.filters) ?? [], only: (b) => b.filters != null || filterField(methodOf(b, gear), null, brewVocab) !== "hidden", of: " with a filter choice", several: "stacked filters count separately" },
-    { title: "Drinks", key: kindOf, only: (b) => drinkBrew(b) || kindOf(b) != null },
+    // Every tool a brew was prepared with counts it.
+    { title: "Puck prep tools", many: (b) => prepToolNames(b.puckPrep), only: (b) => b.puckPrep != null, of: " with puck prep", several: "each tool counts separately" },
     { title: "Milks", key: (b) => b.milkType ?? null, only: (b) => drinkBrew(b) && Boolean(brewVocab && hasMilk(b, brewVocab)) },
   ];
   // Waters, prep tools and filters only when some brew recorded one; an odd card out spans the row.
@@ -354,6 +354,9 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
       return { g, split, total, r: { ...r, rows: shares(r.rows) }, full: { ...r, rows: shares(r.all) } };
     })
     .filter(({ g, r }) => g.title === "Drinks" || g.title === basketLabels.many ? r.rows.length > 1 : !["Waters", "Puck prep tools", "Filters", "Milks"].includes(g.title) || r.rows.length > 0);
+  // Filters and puck prep tools sit side by side: when Filters would start on the right, the card before them goes after.
+  const filtersAt = setupShown.findIndex((x) => x.g.title === "Filters");
+  if (filtersAt % 2 === 1 && setupShown[filtersAt + 1]?.g.title === "Puck prep tools") setupShown.splice(filtersAt + 1, 0, ...setupShown.splice(filtersAt - 1, 1));
   // What you rate highest: a bag field, the coffee itself (the bag's name, else what was typed), a variety (a bag with
   // several counts toward each), the recipe, brewer, grinder or water; optionally for one recipe (which coffee / water
   // suits it best). Each value against the average of the same brews; values with one or two cups are drawn paler.

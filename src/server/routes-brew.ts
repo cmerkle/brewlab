@@ -3,7 +3,7 @@ import { aidenBaskets, basketKey, basketOn, fitsOf, inMode, readBasketWords, rea
 import { GRIND_SIZES, GRIND_SIZE_LABELS, type GrindSize } from "../shared/grindsize.js";
 import { bladeValues, isBlade } from "../shared/blade.js";
 import { roasterNotes, roasterNoteAverage, type RoasterNoteScore } from "../shared/roaster-notes.js";
-import { beverageMl, drankShares, estimateCaffeineMg, type CaffeineCoffee, type CaffeineDrink } from "../shared/caffeine.js";
+import { MAX_DRINK_MG, beverageMl, drankShares, estimateCaffeineMg, type CaffeineCoffee, type CaffeineDrink } from "../shared/caffeine.js";
 import { bagBase } from "../shared/coffeejson.js";
 import { DECAFFEINATION_METHODS, separateDecaffeination, type Decaffeination } from "../shared/decaffeination.js";
 import express, { type Request, type Response } from "express";
@@ -1013,17 +1013,37 @@ export function brewRouter(db: DB) {
     }
     res.json(caffeineDrinks(db, uid));
   });
-  const saveDrink = (req: Request, res: Response, id: number | null) => {
+  /** The saved drink's id; null when it was refused (the response says why). */
+  const saveDrink = (req: Request, res: Response, id: number | null): number | null => {
+    const no = (message: string, status?: number) => { bad(res, message, status); return null; };
     const p = CaffeineDrinkSchema.safeParse(req.body);
-    if (!p.success) return bad(res, firstError(p.error));
+    if (!p.success) return no(firstError(p.error));
     const { name, mg, drankAt } = p.data, at = new Date(drankAt).toISOString();
-    if (Date.parse(at) > Date.now() + 60_000) return bad(res, "The date can't be in the future.");
+    if (Date.parse(at) > Date.now() + 60_000) return no("The date can't be in the future.");
     const done = id == null ? db.prepare("INSERT INTO caffeine_drinks (userId, name, mg, drankAt) VALUES (?,?,?,?)").run(uidOf(req), name, mg, at)
       : db.prepare("UPDATE caffeine_drinks SET name=?, mg=?, drankAt=? WHERE id=? AND userId=?").run(name, mg, at, id, uidOf(req));
-    if (!done.changes) return bad(res, "That drink wasn't found.", 404);
-    res.status(id == null ? 201 : 200).json(db.prepare("SELECT * FROM caffeine_drinks WHERE id=?").get(id ?? done.lastInsertRowid));
+    if (!done.changes) return no("That drink wasn't found.", 404);
+    const saved = id ?? Number(done.lastInsertRowid);
+    res.status(id == null ? 201 : 200).json(db.prepare("SELECT * FROM caffeine_drinks WHERE id=?").get(saved));
+    return saved;
   };
-  r.post("/caffeine-drinks", (req, res) => saveDrink(req, res, null));
+  r.post("/caffeine-drinks", (req, res) => {
+    // A retry of a drink already added (same opId, from the assistant's button) adds nothing more. Kept with the bags' uses, under minus the drink's id.
+    const opId = req.body?.opId;
+    if (opId == null) return saveDrink(req, res, null);
+    if (typeof opId !== "string" || !/^[\w-]{8,64}$/.test(opId)) return bad(res, "Invalid operation id.");
+    const done = db.prepare("SELECT bagId FROM use_ops WHERE opId=?").get(opId) as { bagId: number } | undefined;
+    if (done) {
+      const drink = db.prepare("SELECT * FROM caffeine_drinks WHERE id=? AND userId=?").get(-done.bagId, uidOf(req));
+      return drink ? res.json(drink) : bad(res, "That was already added, then deleted.", 409);
+    }
+    db.transaction(() => {
+      const id = saveDrink(req, res, null);
+      if (id == null) return;
+      db.prepare("DELETE FROM use_ops WHERE createdAt < ?").run(new Date(Date.now() - 86_400_000).toISOString());
+      db.prepare("INSERT INTO use_ops (opId, bagId, createdAt) VALUES (?,?,?)").run(opId, -id, nowIso());
+    })();
+  });
   r.put("/caffeine-drinks/:id", (req, res) => saveDrink(req, res, Number(req.params.id)));
   r.delete("/caffeine-drinks/:id", (req, res) => {
     if (!db.prepare("DELETE FROM caffeine_drinks WHERE id=? AND userId=?").run(Number(req.params.id), uidOf(req)).changes) return bad(res, "That drink wasn't found.", 404);
@@ -1667,7 +1687,7 @@ export function brewRouter(db: DB) {
         `Puck prep: an espresso recipe or brew can say what was done before the shot and with which accessory, in puckPrep; without it it isn't recorded. The usual steps: ${(loadBrewVocab().vocab.prepSteps ?? []).map((x) => `${x.label}${x.tools ? ` (${x.tools.join(", ")})` : ""}`).join(", ")}; another step goes in the person's words. In a draft set puckPrep only when it's said or asked for, with the whole list in the order it's done; name a tool only by the id of one of their accessories.`,
         "Coffee filters (papers, cloths, metal filters, puck screens) are in the snapshot, and coffee_filters has more on them. A brew or recipe says which it used in filter; without that it isn't recorded, which is not the same as \"No filter\". In a brew or recipe draft, set filters by id when the person names one of theirs or the recipe it follows has one, leave it null when not said, and set noFilter true only when they say it was made without one. For a new filter, look for it with coffee_filters (library: true) and give its libraryId and size when it's there; otherwise fill only what's known. How many are left is worked out from the brews and only the person sets it: point them to the filter's editor in Gear, Filters (Count what's left, or add a pack). Say one filter runs faster or tastes better than another only from the person's own cups (compared in coffee_filters, or brew_troubleshoot), never from general knowledge as a fact, and don't change a grind for a filter by itself.",
         "Use the person's settings: when they give no ratio, use the snapshot's defaultRatio. For a brew or recipe based on an existing recipe at another dose, with another bag or another grinder, call brew_setup and use its numbers, the same ones Brew setup shows. For what to change to improve a brew (sour, bitter, weak, too fast…), call brew_troubleshoot, base the advice on its rules of thumb and say which brew and words it used. For a water draft, call water_recipes with library: true and use its base and additive ids and units; never invent mineral strengths.",
-        "For questions about how much caffeine the person has had or their daily limit, use caffeine_intake. For the estimate on a single recorded brew, use get_brew. These values estimate caffeine from logged coffee, including the person's share of a shared brew, or the part of it they said they drank (drankMl), plus drinks they didn't brew and entered themselves. You can't add one: the person does, with Add on the caffeine chart in Insights, Overview. Treat the limit as their tracking preference.",
+        "For questions about how much caffeine the person has had or their daily limit, use caffeine_intake. For the estimate on a single recorded brew, use get_brew. These values estimate caffeine from logged coffee, including the person's share of a shared brew, or the part of it they said they drank (drankMl), plus drinks they didn't brew and entered themselves. To log one, use the action add_caffeine (name, mg, and date or time when they say so); its mg comes from the person or their photo, or from a page your search found for that drink and size, never from memory: when you have neither, ask how much it had. The person confirms it with a tap, so never say it is done; it can be changed later in the Brew Log. A drink made from their own coffee is a brew, not this. Treat the limit as their tracking preference.",
         "For a newly devised recipe, provide a plausible elapsed start time in seconds for every step, in nondecreasing order, with 0 for the first step; steps at the same time may share a start time. Explain that suggested times are starting points. When transcribing an existing recipe whose timing is unknown, do not invent the missing time: use null and tell the person which step needs a time. Put pre-timer preparation in the notes rather than as a timed step.",
         `Drafts are reviewed by the person before saving. A brew log is dated today unless the person names another day: then set brewedOn to that date (YYYY-MM-DD, not in the future). Draft numbers are always grams and Celsius, whatever units the answer text uses. Bag prices are in the household's currency, ${settings.currency}. When a price is stated in another currency, give the amount exactly as stated with its priceCurrency code: Brewlab converts it at the day's rate, so never convert or estimate a rate yourself. When a price has no currency, take it as ${settings.currency} if the person wrote it, and leave it null if it came from a page. Messages may mention drafts as context; one marked saved is already in Brewlab, so do not propose it again.`,
         gearRows.some((g) => g.type === "brewer" && g.profiles === AIDEN_PROFILES)
@@ -2036,7 +2056,15 @@ export function brewRouter(db: DB) {
       return true;
     });
     out.actions = out.actions.filter((x) => {
-      const bag = visibleRow(db, uid, "stash", x.bagId);
+      if (x.type === "add_caffeine") {
+        x.bagId = null; x.grams = null; x.name = x.name?.trim() || null;
+        if (!x.name || !x.mg || x.mg > MAX_DRINK_MG) { warn(x.name && x.mg ? `Caffeine is at most ${MAX_DRINK_MG} mg for one drink, so ${x.name} was left out.` : "Adding caffeine needs what you had and how many mg."); return false; }
+        if (x.date != null && !pastDay(x.date)) { warn(`The date for ${x.name} wasn't a valid past day, so it's set to today.`); x.date = null; }
+        if (x.time != null && !/^([01]\d|2[0-3]):[0-5]\d$/.test(x.time)) x.time = null;
+        return true;
+      }
+      x.name = x.mg = x.date = x.time = null;
+      const bag = x.bagId == null ? null : visibleRow(db, uid, "stash", x.bagId);
       if (!bag) { warn("An action for a bag you can't see was left out."); return false; }
       // Each action only for a bag it can change: never one that would do nothing, or undo something else.
       if (x.type === "unfinish_bag") { if (!bag.finishedDate) { warn(`${bag.name} is already in your Stash.`); return false; } return true; }

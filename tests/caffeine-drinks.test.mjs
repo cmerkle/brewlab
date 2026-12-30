@@ -52,6 +52,13 @@ test("added, changed, removed; bad ones refused", async () => {
   db.prepare("UPDATE caffeine_drinks SET userId=1").run();
   assert.equal((await call("DELETE", `/caffeine-drinks/${made.body.id}`)).status, 200);
   assert.equal((await call("GET", "/caffeine-drinks")).body.length, 0);
+
+  // The assistant's button sends an operation id: a retry adds nothing more, and a refused one can be sent again.
+  const op = { name: "Latte", mg: 75, drankAt: now, opId: "retry-me-1234" };
+  assert.equal((await call("POST", "/caffeine-drinks", { ...op, mg: 0 })).status, 400);
+  const first = await call("POST", "/caffeine-drinks", op), again = await call("POST", "/caffeine-drinks", op);
+  assert.deepEqual([first.status, again.status, again.body.id], [201, 200, first.body.id]);
+  assert.equal((await call("GET", "/caffeine-drinks")).body.length, 1);
 });
 
 test("a day's caffeine adds them to the brews; the household's is per person", () => {

@@ -1,7 +1,9 @@
 // Use coffee: grams taken from a bag without a brew. The bag's own menu and the Brew Log's + share how it's saved.
 import { useRef, useState } from "react";
-import { api, opId, type Bag } from "../api";
-import { Field, FullScreen, UnitInput, ErrorBox, confirmDiscard, useData } from "../ui";
+import { api, opId, type Bag, type CoffeeUse } from "../api";
+import { localDateTime, storageTimestamp } from "../when";
+import { useDelete } from "./useDelete";
+import { Field, FullScreen, UnitInput, ErrorBox, WhenFields, confirmDiscard, useData } from "../ui";
 
 /** Takes grams from a bag. A retry after a lost answer sends the same id, so it's never taken twice. */
 export function useTakeCoffee() {
@@ -19,7 +21,7 @@ export function useTakeCoffee() {
 }
 
 /** From the Brew Log's +: which coffee, then how much. */
-export function UseCoffeeDialog({ onClose }: { onClose: () => void }) {
+export function UseCoffeeDialog({ onClose, onSaved }: { onClose: () => void; onSaved?: () => void }) {
   const { bags, limits } = useData();
   const take = useTakeCoffee();
   // Open bags first; one without a size has nothing to take from.
@@ -33,7 +35,7 @@ export function UseCoffeeDialog({ onClose }: { onClose: () => void }) {
     if (!bag) return setError("Choose a coffee.");
     if (!grams) return setError("Enter how much you used.");
     setError(null); setBusy(true);
-    try { await take(bag, grams); onClose(); } catch (e: any) { setError(e.message); } finally { setBusy(false); }
+    try { await take(bag, grams); onSaved?.(); onClose(); } catch (e: any) { setError(e.message); } finally { setBusy(false); }
   };
   return <FullScreen title="Use coffee" onClose={close}
     footer={<div className="row"><button disabled={busy} onClick={close}>Cancel</button>{usable.length > 0 && <button className="primary grow" disabled={busy} onClick={() => void save()}>{busy ? "Saving…" : "Save"}</button>}</div>}>
@@ -46,6 +48,32 @@ export function UseCoffeeDialog({ onClose }: { onClose: () => void }) {
         <Field label="Amount" htmlFor="uc-grams" hint={bag?.remainingG != null ? `${bag.remainingG} g left` : undefined}><UnitInput unit="g" id="uc-grams" value={grams} onChange={setGrams} min={0.1} max={limits?.amountG.max} decimals={1} /></Field>
       </div>}
       {usable.length > 0 && <p className="hint">For coffee used without logging a brew.</p>}
+      <ErrorBox error={error} />
+    </div>
+  </FullScreen>;
+}
+
+/** One use, from its entry in the Brew Log: how much and when. What's left in the bag follows. */
+export function EditUseDialog({ use, name, onClose, onSaved }: { use: CoffeeUse; name: string; onClose: () => void; onSaved: () => void }) {
+  const { limits, reload, toast } = useData(), del = useDelete(), was = localDateTime(use.usedAt);
+  const [grams, setGrams] = useState<number | null>(use.grams), [when, setWhen] = useState(was);
+  const [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false);
+  const close = () => { if (!busy && confirmDiscard(grams !== use.grams || when !== was)) onClose(); };
+  const save = async () => {
+    const usedAt = when === was ? use.usedAt : storageTimestamp(when);
+    if (!grams) return setError("Enter how much you used.");
+    if (!usedAt) return setError("Enter a valid date and time.");
+    setError(null); setBusy(true);
+    try { await api.put(`/api/coffee-uses/${use.id}`, { grams, usedAt }); await reload(["bags"]).catch(() => {}); toast("Use saved"); onSaved(); onClose(); } catch (e: any) { setError(e.message); } finally { setBusy(false); }
+  };
+  return <FullScreen title="Edit use" onClose={close}
+    footer={<div className="row"><button className="danger" disabled={busy} onClick={() => void del.use(use).then((gone) => { if (gone) { onSaved(); onClose(); } })}>Delete</button><button disabled={busy} onClick={close}>Cancel</button><button className="primary grow" disabled={busy} onClick={() => void save()}>{busy ? "Saving…" : "Save"}</button></div>}>
+    <div className="stack grouped" data-testid="edit-use">
+      <div className="group">
+        <div className="field static-row"><span className="label">Coffee</span><span className="muted">{name}</span></div>
+        <Field label="Amount" htmlFor="eu-grams"><UnitInput unit="g" id="eu-grams" value={grams} onChange={setGrams} min={0.1} max={limits?.amountG.max} decimals={1} /></Field>
+        <WhenFields label="Date" id="eu-when" value={when} max={localDateTime(new Date().toISOString())} onChange={setWhen} />
+      </div>
       <ErrorBox error={error} />
     </div>
   </FullScreen>;

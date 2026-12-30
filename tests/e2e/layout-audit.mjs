@@ -307,6 +307,15 @@ const PAGES = [
   { name: "dialog: Edit brewer (baskets)", hash: "brew/gear/brewers", dialog: true, act: async (p) => {
     const m = await p.evaluate(async () => { const has = (await (await fetch("/api/gear")).json()).find((g) => g.baskets?.some((b) => b.grams)); return has ?? (await fetch("/api/gear", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "brewer", name: "Audit espresso machine", defaultMethod: "espresso", filterFits: [{ fit: "espresso-54" }, { fit: "espresso-58" }], baskets: [{ name: "Single", grams: 9 }, { name: "Precision basket with a long name", grams: 18.5, fits: ["espresso-58"] }] }) })).json(); });
     await p.reload(); await p.getByTestId(`gear-${m.id}`).getByRole("button", { name: "Edit" }).click(); await p.getByTestId("ge-baskets").waitFor(); } },
+  // Caffeine and a use between the brews; added once, then the use's editor.
+  ...["Brew Log with caffeine and a use", "dialog: Edit use"].map((name) => ({ name, hash: "brew/log", dialog: name.startsWith("dialog"), act: async (p) => {
+    await p.evaluate(async () => { const send = (u, b) => fetch(`/api${u}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) });
+      if ((await (await fetch("/api/coffee-uses")).json()).length) return;
+      await send("/caffeine-drinks", { name: "Large iced latte with an extra shot from the café", mg: 225, drankAt: new Date(Date.now() - 3600000).toISOString() });
+      await send(`/inventory/${(await (await fetch("/api/inventory")).json()).find((b) => b.status !== "finished" && b.remainingG > 5).id}/use`, { grams: 2.5 }); });
+    await p.reload(); const use = p.locator('[data-testid^="use-"]').first(); await use.waitFor();
+    if (name.startsWith("dialog")) { await use.locator(".brew-open").click(); await p.getByTestId("edit-use").waitFor(); } else await use.scrollIntoViewIfNeeded();
+  } })),
   { name: "dialog: Use coffee", hash: "brew/log", dialog: true, act: async (p) => { await p.getByRole("button", { name: "Add to your log" }).click(); await p.getByTestId("add-use").click(); await p.getByTestId("use-coffee").waitFor(); } },
   { name: "dialog: Add caffeine", hash: "brew/log", dialog: true, act: async (p) => { await p.getByRole("button", { name: "Add to your log" }).click(); await p.getByTestId("add-caffeine").click(); await p.getByTestId("caffeine-drink").waitFor(); } },
   { name: "dialog: Log a brew (puck prep)", hash: "brew/log", dialog: true, act: async (p) => {

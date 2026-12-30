@@ -123,6 +123,14 @@ try {
   assert.match(await chart.innerText(), /Counted Needles\s+2 brews/); assert.match(await chart.innerText(), /with puck prep · each tool counts separately/);
   assert.match(await chart.innerText(), /without one recorded/);
   await shot("insights", chart);
+  // Side by side with Filters in two columns, with or without a card more before them.
+  const paper = await send("POST", "/filters", { name: "Example Screen", material: "metal" });
+  await send("POST", "/brews", { brewerId: m.id, method: "espresso", doseG: 18, waterG: 36, filters: [{ id: paper.id }] });
+  const beside = async (what) => { await page.setViewportSize({ width: 950, height: 700 }); await page.reload(); await chart.waitFor(); const [x, y] = [await page.getByTestId("chart-filters").boundingBox(), await chart.boundingBox()]; assert.ok(Math.abs(x.y - y.y) < 2 && x.x < y.x, `${what}: beside Filters`); };
+  await beside("no water recorded");
+  await send("POST", "/brews", { brewerId: cone.id, method: "pourover", doseG: 15, waterG: 250, waterId: (await send("GET", "/water"))[0]?.id ?? (await send("POST", "/water", { name: "Example Water", volume: 1, volumeUnit: "l", additives: [] })).id });
+  await beside("with waters"); await shot("insights-wide", chart);
+  await page.setViewportSize({ width: 393, height: 780 });
   await chart.getByRole("button", { name: /Counted Needles/ }).click(); await page.getByRole("heading", { name: "Counted Needles" }).waitFor(); await page.getByTestId("insights-drill").getByText(/2 brews/).waitFor();
   assert.deepEqual(errors, []);
   console.log("OK puck-prep");

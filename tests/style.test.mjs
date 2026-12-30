@@ -35,7 +35,7 @@ const DIALOGS = {
   "brew/RecommendBrew.tsx": ["dialog: Recommend a brew"],
   "brew/ScaleDialog.tsx": ["dialog: Resume brew, grinder gone", "dialog: Brew setup", "dialog: Brew setup, a step"],
   "brew/Stash.tsx": ["dialog: Choose a recipe", "dialog: Freeze bag", "dialog: Usage history", "dialog: Finish bag", "dialog: Edit bag"],
-  "brew/UseCoffee.tsx": ["dialog: Use coffee"],
+  "brew/UseCoffee.tsx": ["dialog: Use coffee", "dialog: Edit use"],
   "brew/Water.tsx": ["dialog: Water library", "dialog: Water editor"],
   "discover/Discover.tsx": ["dialog: Log a coffee", "dialog: Add to avoid list", "dialog: Add candidate"],
   "filters.tsx": ["dialog: Filter brews"],
