@@ -1,6 +1,7 @@
 // More → Insights: your coffee habits and preferences at a glance, in five tabs (#/brew/insights/<tab>): Overview,
 // Coffee, Setup, Taste, Brewing. Everything below the filter row follows the same period and whose brews (both kept
 // across tabs); Taste and Brewing share their own filters and weighting (Taste.tsx).
+import { accessoryNames } from "../../shared/accessories";
 import { basketLabels, basketWords } from "../../shared/basket";
 import { prepToolNames } from "../../shared/puckprep";
 import { filterField, filterNames } from "../../shared/coffeefilter";
@@ -339,9 +340,10 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
     { title: "Filters", many: (b) => filterNames(b.filters) ?? [], only: (b) => b.filters != null || filterField(methodOf(b, gear), null, brewVocab) !== "hidden", of: " with a filter choice", several: "stacked filters count separately" },
     // Every tool a brew was prepared with counts it.
     { title: "Puck prep tools", many: (b) => prepToolNames(b.puckPrep), only: (b) => b.puckPrep != null, of: " with puck prep", several: "each tool counts separately" },
+    { title: "Accessories", many: (b) => accessoryNames(b.accessories), only: (b) => b.accessories != null, of: " with accessories", several: "each one counts separately" },
     { title: "Milks", key: (b) => b.milkType ?? null, only: (b) => drinkBrew(b) && Boolean(brewVocab && hasMilk(b, brewVocab)) },
   ];
-  // Waters, prep tools and filters only when some brew recorded one; an odd card out spans the row.
+  // Waters, prep tools, accessories and filters only when some brew recorded one; an odd card out spans the row.
   const setupShown = (tab === "setup" ? setupCards : [])
     .map((g) => {
       const pool = g.only ? d.madeInP.filter(g.only) : d.madeInP, grams = (b: Brew) => b.doseG ?? 0;
@@ -355,7 +357,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
       const shares = (rows: typeof r.rows) => split && total > 0 ? rows.map((x) => ({ ...x, share: (measure === "grams" ? x.value : x.count) / total })) : rows;
       return { g, split, total, r: { ...r, rows: shares(r.rows) }, full: { ...r, rows: shares(r.all) } };
     })
-    .filter(({ g, r }) => g.title === "Drinks" || g.title === basketTitle ? r.rows.length > 1 : !["Waters", "Puck prep tools", "Filters", "Milks"].includes(g.title) || r.rows.length > 0);
+    .filter(({ g, r }) => g.title === "Drinks" || g.title === basketTitle ? r.rows.length > 1 : !["Waters", "Puck prep tools", "Accessories", "Filters", "Milks"].includes(g.title) || r.rows.length > 0);
   // Filters and puck prep tools sit side by side: when Filters would start on the right, the card before them goes after.
   const filtersAt = setupShown.findIndex((x) => x.g.title === "Filters");
   if (filtersAt % 2 === 1 && setupShown[filtersAt + 1]?.g.title === "Puck prep tools") setupShown.splice(filtersAt + 1, 0, ...setupShown.splice(filtersAt - 1, 1));
@@ -525,7 +527,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
             <ChartCard key={g.title} wide={setupShown.length % 2 === 1 && i === setupShown.length - 1} testId={`chart-${g.title.toLowerCase().replace(/\s+/g, "-")}`} title={g.title}
               sub={(byGrams ? `${grams(wholeGrams(total))} of coffee` : `${total} brew${total === 1 ? "" : "s"}`) + (g.of ?? "") + (split ? ` · ${g.several}` : "")}
               showAll={show} table={byGrams ? gramTable(shown, what) : rankTable(shown, what, "Brews")}>
-              {/* Filters and prep tools are always bars: two used together were both in all of those brews, not half each (owner, 2026-12-27). */}
+              {/* Filters, prep tools and accessories are always bars: two used together were both in all of those brews, not half each (owner, 2026-12-27). */}
               <RankChart whole={total} kind={g.many ? "bars" : setupChart} rows={rowsOf(r)} all={show?.open ? rowsOf(full) : undefined} total={byGrams ? grams(wholeGrams(total)) : String(total)} ariaLabel={`${g.title}: share of ${byGrams ? "coffee brewed" : "brews"}`}
                 empty={total ? `No ${what[0].toLowerCase()}${what.slice(1)} recorded in this period.` : "No brews in this period."} note={r.missing ? `${r.missing} brew${r.missing === 1 ? "" : "s"} without one recorded.` : undefined} />
             </ChartCard>

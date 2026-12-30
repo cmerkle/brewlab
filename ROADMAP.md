@@ -2,11 +2,6 @@
 
 Ideas for later releases. Nothing here is promised or dated; what has shipped is in [CHANGELOG.md](CHANGELOG.md).
 
-## Next: 0.29.0
-
-- **Accessories used.** List the kettle, scale, server, milk pitcher and anything else from your gear that a recipe or brew used. Brew setup starts with the recipe's, or the last ones used with that brewer, so most brews need no taps. It's for information:
-  it shows on the brew's page, and Insights counts the brews each one was used for, but it doesn't make a brew another setup in Dialing in. Puck prep tools stay with their steps.
-
 ## Navigation
 
 - **Your own tab order.** Choose the order of the tabs, and which page Brewlab opens on, for each device.

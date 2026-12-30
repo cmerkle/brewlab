@@ -114,7 +114,7 @@ Brewlab decodes the CoffeeJSON payload embedded in a link on your server. Detail
 
 ## Accessories
 
-**Gear → Accessories** keeps the rest of your setup: kettle, scale, server, storage, puck prep tools, or any type you name. Each has a photo, brand, link, notes and care reminders. Puck prep tools can be picked in an espresso recipe's or brew's puck prep; the rest are a record only.
+**Gear → Accessories** keeps the rest of your setup: kettle, scale, server, storage, puck prep tools, or any type you name. Each has a photo, brand, link, notes and care reminders. Puck prep tools can be picked in an espresso recipe's or brew's puck prep, and the rest under a recipe's or brew's Accessories, as a record.
 
 Grinders, brewers and accessories can also have the date you got them, what they cost, and **No longer used**, which folds them away and stops offering them for new recipes and brews. Insights shows what your gear cost and what you've spent on coffee, gear or both.
 
@@ -241,7 +241,7 @@ All metrics start with `brewlab_`. Among them:
 | --- | --- |
 | `brews_total`, `coffee_used_grams_total`, `water_used_grams_total` | Every brew logged, and what went into them |
 | `brews_window{window}`, `coffee_used_window_grams{window}` | Today and the last 7 / 30 / 90 / 365 local days, so a dashboard works from the first scrape |
-| `brews_by_<dim>_total`, `coffee_used_by_<dim>_grams_total`, `brew_rating_average_by_<dim>` | Per `coffee`, `roaster`, `origin`, `roast_level`, `process`, `recipe`, `method`, `brewer`, `grinder`, `filter`, `water`, `basket`, `prep` (puck prep steps), `drink`, `milk` and more (`none` = not recorded) |
+| `brews_by_<dim>_total`, `coffee_used_by_<dim>_grams_total`, `brew_rating_average_by_<dim>` | Per `coffee`, `roaster`, `origin`, `roast_level`, `process`, `recipe`, `method`, `brewer`, `grinder`, `filter`, `water`, `basket`, `prep` (puck prep steps), `accessory`, `drink`, `milk` and more (`none` = not recorded) |
 | `brews_by_prep_tool_total{tool}`, `brew_rating_average_by_prep_tool` | Puck prep tools |
 | `brews_by_target_time_total{result}`, `milk_used_grams_total` | Brews on target, short or over; milk used |
 | `brews_by_rating_total{rating}`, `brew_rating_average`, `brew_ratio_average`, `brewing_streak_days` | Ratings, ratio, streak |

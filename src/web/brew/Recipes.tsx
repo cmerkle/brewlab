@@ -1,3 +1,5 @@
+import { AccessoryFields, AccessoryLines, accessoriesPayload } from "./AccessoryFields";
+import { type Accessories } from "../../shared/accessories";
 import { prepSteps, type PuckPrep } from "../../shared/puckprep";
 import { PrepFields, PrepLines, prepPayload } from "./PuckPrep";
 import { basketOn, basketWords, inMode, usedBasket, withBasket, type BasketUsed } from "../../shared/basket";
@@ -316,6 +318,7 @@ export function RecipeCard({ r, brews = [], onBrew, onEdit, onDuplicate, onEditG
             {r.waterName && <div data-testid="recipe-water"><dt>Water</dt><dd>{r.waterName}{r.waterId == null ? " (removed)" : ""}</dd></div>}
             {stacked ? <div className="rows-stack" data-testid="recipe-filter"><dt>{stacked.length > 1 || stacked[0].n > 1 ? "Filters" : "Filter"}</dt><dd><FilterStackView filters={stacked} /></dd></div>
               : r.filters && <div data-testid="recipe-filter"><dt>Filter</dt><dd>{filtersWords(r.filters)}</dd></div>}
+            {r.accessories && <div data-testid="recipe-accessories"><dt>Accessories</dt><dd><AccessoryLines used={r.accessories} /></dd></div>}
           </dl>}
           {!ground && <GrinderSwitcher recipe={r} value={grinderId} onChange={setGrinderId} idPrefix={`rc${r.id}`} onEditGrinder={onEditGrinder} />}
           {r.puckPrep && <section className="stack tight" data-testid="recipe-prep">
@@ -384,6 +387,7 @@ export function RecipeEditor({ recipe, copyOf, onClose, draft, onBrew, initial, 
     filters: source?.filters ?? null as FiltersUsed,
     basket: (source?.basket ?? null) as BasketUsed,
     puckPrep: (source?.puckPrep ?? null) as PuckPrep,
+    accessories: (source?.accessories ?? null) as Accessories,
     roastLevel: source?.roastLevel ?? null as string | null,
     targetSec: source?.targetSec ?? null as number | null,
     ...drinkValue(source),
@@ -567,7 +571,7 @@ export function RecipeEditor({ recipe, copyOf, onClose, draft, onBrew, initial, 
     if ((draft || initial || aiSteps) && !(cold && !out.steps.length)) { const problem = validateBrewPlan(out.name, out.doseG, out.waterG, finalSteps); if (problem) { showPlanError(problem); return; } }
     setSaving(true);
     try {
-      const body = { ...out, ...finalTarget, coffee: f.coffee || null, notes: f.notes || null, basket: basketNow, puckPrep: prepPayload(f.puckPrep),
+      const body = { ...out, ...finalTarget, coffee: f.coffee || null, notes: f.notes || null, basket: basketNow, puckPrep: prepPayload(f.puckPrep), accessories: accessoriesPayload(f.accessories),
         steps: finalSteps.map((s) => ({ ...s, detail: s.detail || null })), ...(carried && savedId == null ? { coffeejson: carried } : {}) };
       // What the Aiden runs is saved with the recipe, in one go. Imported and unchanged, its brew.link still gives it.
       const profile = fitted?.profile ?? null;
@@ -697,6 +701,7 @@ export function RecipeEditor({ recipe, copyOf, onClose, draft, onBrew, initial, 
         {f.targetSec != null && finalTarget.targetSec !== f.targetSec && <p className="muted small hint" data-testid="re-target-said">{fmtTarget(finalTarget.targetSec!)} with the timing adjustment</p>}
         </div>
         <DrinkFields idPrefix="re" method={effMethod} value={drinkValue(f)} onChange={(d) => setF((x) => ({ ...x, ...d }))} />
+        <AccessoryFields idPrefix="re" value={f.accessories} onChange={(v) => set("accessories", v)} />
         <PrepFields idPrefix="re" method={effMethod} value={f.puckPrep} onChange={(v) => set("puckPrep", v)} />
         {fitted?.profile ? <AidenProgramFields p={fitted.profile} onChange={setProg} waterG={fitted.waterG} basket={fitted.basket} idPrefix="ap" /> : cold && !fitted?.steps.length ? null : <>
         <h3 className="group-title">Steps</h3>

@@ -262,6 +262,7 @@ ranked("Average rating by basket or cap", m("brew_rating_average_by_basket", 'ba
 ranked("Brews by puck prep step", m("brews_by_prep_total", 'prep!="none"'), "prep", { w: 8, h: 9, description: "A brew counts under each of its steps." });
 ranked("Brews by puck prep tool", m("brews_by_prep_tool_total"), "tool", { w: 12, h: 9, description: "A brew counts under each tool it was prepared with." });
 ranked("Average rating by puck prep tool", m("brew_rating_average_by_prep_tool"), "tool", { w: 12, h: 9, decimals: 2, max: 5 });
+ranked("Brews by accessory", m("brews_by_accessory_total", 'accessory!="none"'), "accessory", { w: 24, h: 9, description: "Kettles, scales, servers and the rest: a brew counts under each one it used." });
 
 row("Milk drinks");
 // What espresso and moka brews were made into, and the milk ("none" = not a drink or not recorded, left out).

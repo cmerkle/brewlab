@@ -1,3 +1,4 @@
+import { accessoriesKey, accessoryWords, type Accessories } from "../../shared/accessories";
 import { asksPrep, prepKey, prepWords, type PuckPrep } from "../../shared/puckprep";
 import { basketKey, basketOn, basketWords, mergeBaskets, usedBasket, type BasketUsed } from "../../shared/basket";
 import { sizeLabel, type GrindSize } from "../../shared/grindsize";
@@ -39,7 +40,7 @@ import { AIDEN_PROFILES, type AidenProfile } from "../../shared/aiden";
 import { useBrewVocab } from "./Advice";
 import { stepWord } from "../../shared/suggest";
 
-type RecipeDraft = { waterId?: number | null; name: string | null; brewerId: string | null; grinderId: string | null; inventoryId: number | null; method: Method | null; roastLevel: string | null; doseG: number | null; waterG: number | null; tempC: number | null; grindSetting: number | null; preGround?: boolean | null; grindSize?: GrindSize | null; grindTimeSec?: number | null; targetSec?: number | null; drink?: string | null; milkG?: number | null; milkType?: string | null; filters?: FiltersUsed; basket?: BasketUsed; puckPrep?: PuckPrep; notes: string | null; steps: Step[]; aidenProfile?: AidenProfile | null };
+type RecipeDraft = { waterId?: number | null; name: string | null; brewerId: string | null; grinderId: string | null; inventoryId: number | null; method: Method | null; roastLevel: string | null; doseG: number | null; waterG: number | null; tempC: number | null; grindSetting: number | null; preGround?: boolean | null; grindSize?: GrindSize | null; grindTimeSec?: number | null; targetSec?: number | null; drink?: string | null; milkG?: number | null; milkType?: string | null; filters?: FiltersUsed; basket?: BasketUsed; puckPrep?: PuckPrep; accessories?: Accessories; notes: string | null; steps: Step[]; aidenProfile?: AidenProfile | null };
 /** Every draft can be new (editId null) or the changes for an existing item (null/empty = unchanged). */
 type Drafts = {
   brews: (AssistantBrewDraft & { editId: number | null })[];
@@ -82,10 +83,10 @@ const hasValue = (v: unknown) => v != null && v !== "" && !(Array.isArray(v) && 
 const only = (d: Record<string, unknown>, keys: string[]) => Object.fromEntries(keys.filter((k) => hasValue(d[k])).map((k) => [k, d[k]]));
 
 /** The fields a change summary names, per kind, with how to show each value. */
-const FIELDS: Record<Kind, [key: string, label: string, unit?: "size" | "kind" | "g" | "temp" | "money" | "date" | "gear" | "time" | "yesno" | "text" | "blend" | "elev" | "decaf" | "filters" | "basket" | "baskets" | "prep" | "material" | "color"][]> = {
-  brews: [["coffee", "Coffee"], ["recipeName", "Recipe"], ["brewerName", "Brewer"], ["grinderName", "Grinder"], ["grindSetting", "Grind"], ["preGround", "Pre-ground", "yesno"], ["grindSize", "Grind size", "size"], ["grindTimeSec", "Grind time", "time"], ["basket", "Basket", "basket"], ["puckPrep", "Puck prep", "prep"], ["filters", "Filter", "filters"], ["doseG", "Coffee", "g"], ["waterG", "Water", "g"], ["waterName", "Water recipe"],
+const FIELDS: Record<Kind, [key: string, label: string, unit?: "size" | "kind" | "g" | "temp" | "money" | "date" | "gear" | "time" | "yesno" | "text" | "blend" | "elev" | "decaf" | "filters" | "basket" | "baskets" | "prep" | "accessories" | "material" | "color"][]> = {
+  brews: [["coffee", "Coffee"], ["recipeName", "Recipe"], ["brewerName", "Brewer"], ["grinderName", "Grinder"], ["grindSetting", "Grind"], ["preGround", "Pre-ground", "yesno"], ["grindSize", "Grind size", "size"], ["grindTimeSec", "Grind time", "time"], ["basket", "Basket", "basket"], ["puckPrep", "Puck prep", "prep"], ["accessories", "Accessories", "accessories"], ["filters", "Filter", "filters"], ["doseG", "Coffee", "g"], ["waterG", "Water", "g"], ["waterName", "Water recipe"],
     ["tempC", "Temperature", "temp"], ["totalTimeSec", "Total time", "time"], ["rating", "Rating"], ["tasteTags", "Tasted"], ["processTags", "Went"], ["drink", "Drink"], ["milkG", "Milk", "g"], ["milkType", "Milk type"], ["drankMl", "You drank (ml)"], ["notes", "Notes", "text"]],
-  recipes: [["name", "Name"], ["coffee", "Coffee"], ["brewerName", "Brewer"], ["grinderName", "Grinder"], ["method", "Grind category"], ["roastLevel", "Roast"], ["grindSetting", "Grind"], ["preGround", "Pre-ground", "yesno"], ["grindSize", "Grind size", "size"], ["grindTimeSec", "Grind time", "time"], ["basket", "Basket", "basket"], ["puckPrep", "Puck prep", "prep"], ["filters", "Filter", "filters"],
+  recipes: [["name", "Name"], ["coffee", "Coffee"], ["brewerName", "Brewer"], ["grinderName", "Grinder"], ["method", "Grind category"], ["roastLevel", "Roast"], ["grindSetting", "Grind"], ["preGround", "Pre-ground", "yesno"], ["grindSize", "Grind size", "size"], ["grindTimeSec", "Grind time", "time"], ["basket", "Basket", "basket"], ["puckPrep", "Puck prep", "prep"], ["accessories", "Accessories", "accessories"], ["filters", "Filter", "filters"],
     ["doseG", "Coffee", "g"], ["waterG", "Water", "g"], ["waterName", "Water recipe"], ["tempC", "Temperature", "temp"], ["targetSec", "Target time", "time"], ["drink", "Drink"], ["milkG", "Milk", "g"], ["milkType", "Milk type"], ["notes", "Notes", "text"]],
   gear: [["name", "Name"], ["type", "Type", "gear"], ["kind", "Type"], ["acquiredDate", "Date acquired", "date"], ["price", "Price", "money"], ["retiredDate", "No longer used", "date"], ["url", "Link", "text"], ["category", "Kind", "kind"], ["brand", "Brand"], ["details", "Details", "text"], ["units", "Units"], ["burrs", "Burrs"], ["variants", "Version or sizes"], ["baskets", "Baskets", "baskets"], ["defaultMethod", "Grind category"], ["automatic", "Brews by itself", "yesno"]],
   bags: [["name", "Name"], ["roaster", "Roaster"], ["origin", "Origin"], ["processMethod", "Process"], ["decaffeination", "Decaffeination", "decaf"], ["variety", "Variety"], ["producer", "Producer"], ["elevationLow", "Elevation", "elev"], ["elevationHigh", "Elevation (top of the range)", "elev"], ["species", "Species"], ["components", "Blend", "blend"], ["roastLevel", "Roast"], ["preGround", "Pre-ground", "yesno"], ["grindSize", "Grind size", "size"], ["roastDate", "Roasted"], ["purchaseDate", "Bought"],
@@ -400,6 +401,7 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
       if (d.filters != null) f.filters = d.filters;
       // Another brewer has its own baskets: one by the same name, else none.
       if (d.puckPrep) f.puckPrep = d.puckPrep;
+      if (d.accessories) f.accessories = d.accessories;
       if (d.basket) f.basket = d.basket;
       else if (d.brewerId != null && d.brewerId !== was.brewerId && was.basket) { const own = basketOn(gear.find((g) => g.id === d.brewerId)?.baskets, { name: was.basket.name }); f.basket = own ? usedBasket(own) : null; }
       if (d.photo && !was?.photos?.includes(d.photo)) f.photos = [...(was?.photos ?? []), d.photo].slice(0, MAX_BREW_PHOTOS);
@@ -417,6 +419,7 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
       if (d.filters != null) f.filters = d.filters;
       // Another brewer has its own baskets: one by the same name, else none.
       if (d.puckPrep) f.puckPrep = d.puckPrep;
+      if (d.accessories) f.accessories = d.accessories;
       if (d.basket) f.basket = d.basket;
       else if (d.brewerId != null && d.brewerId !== was.brewerId && was.basket) { const own = basketOn(gear.find((g) => g.id === d.brewerId)?.baskets, { name: was.basket.name }); f.basket = own ? usedBasket(own) : null; }
       if (d.steps?.length) f.steps = d.steps.map((s: any) => ({ ...s, detail: s.detail ?? "" }));
@@ -451,6 +454,7 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
       if (unit === "blend") return blendWords({ components: v }) ?? "single origin";
       if (unit === "filters") return filtersWords(v) ?? "—";
       if (unit === "prep") return prepWords(v) ?? "—";
+      if (unit === "accessories") return accessoryWords(v) ?? "—";
       if (unit === "basket") return basketWords(v) ?? "—";
       if (unit === "baskets") return v?.length ? v.map((x: any) => basketWords(x)).join(", ") : "—";
       if (v == null || v === "" || (Array.isArray(v) && !v.length)) return "—";
@@ -470,7 +474,7 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
       if (unit === "time") return `${Math.floor(v / 60)}:${String(Math.round(v % 60)).padStart(2, "0")}`;
       return String(v);
     };
-    const lines = FIELDS[kind].filter(([k, , unit]) => k in f && (unit === "filters" ? filtersKey(f[k]) !== filtersKey(was[k]) : unit === "prep" ? prepKey(f[k]) !== prepKey(was[k]) : unit === "basket" ? basketKey(f[k]) !== basketKey(was[k]) : !same(f[k], was[k]))).map(([k, label, unit]) => unit === "text" ? `${label} changed` : `${label}: ${show(was[k], unit)} → ${show(f[k], unit)}`);
+    const lines = FIELDS[kind].filter(([k, , unit]) => k in f && (unit === "filters" ? filtersKey(f[k]) !== filtersKey(was[k]) : unit === "prep" ? prepKey(f[k]) !== prepKey(was[k]) : unit === "accessories" ? accessoriesKey(f[k]) !== accessoriesKey(was[k]) : unit === "basket" ? basketKey(f[k]) !== basketKey(was[k]) : !same(f[k], was[k]))).map(([k, label, unit]) => unit === "text" ? `${label} changed` : `${label}: ${show(was[k], unit)} → ${show(f[k], unit)}`);
     if (kind === "brews" && start.brewedOn && start.brewedOn !== localDay(was.brewedAt)) lines.push(`Brewed on: ${localDay(was.brewedAt)} → ${start.brewedOn}`);
     if (kind === "brews" && f.sliders) for (const s of brewVocab?.sliders ?? []) {
       const a = was.sliders?.[s.id], b = f.sliders[s.id];
@@ -707,7 +711,7 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
     warnings: cur?.warnings ?? [], aiEdit: Boolean(was), changes: summary(editing.kind, cur, was), onSaved: saved, onClose: () => { asOpened.current = null; setEditing(null); },
     savedId: savedAs.current[editKey(editing)] ?? null,
   } : null;
-  const initial: Partial<Recipe> | undefined = editing?.kind === "recipes" && !was && cur ? { name: cur.name ?? "", brewerId: cur.brewerId, grinderId: cur.grinderId, inventoryId: cur.inventoryId, waterId: cur.waterId ?? null, coffee: cur.inventoryId != null ? bagName(cur.inventoryId) ?? null : cur.coffee ?? null, method: cur.method, roastLevel: cur.roastLevel, doseG: cur.doseG ?? undefined, waterG: cur.waterG ?? undefined, tempC: cur.tempC, grindSetting: cur.grindSetting, preGround: cur.preGround ?? null, grindSize: cur.grindSize ?? null, grindTimeSec: cur.grindTimeSec ?? null, targetSec: cur.targetSec ?? null, drink: cur.drink ?? null, milkG: cur.milkG ?? null, milkType: cur.milkType ?? null, basket: cur.basket ?? null, puckPrep: cur.puckPrep ?? null, filters: cur.filters ?? null, notes: cur.notes, steps: cur.steps } : undefined;
+  const initial: Partial<Recipe> | undefined = editing?.kind === "recipes" && !was && cur ? { name: cur.name ?? "", brewerId: cur.brewerId, grinderId: cur.grinderId, inventoryId: cur.inventoryId, waterId: cur.waterId ?? null, coffee: cur.inventoryId != null ? bagName(cur.inventoryId) ?? null : cur.coffee ?? null, method: cur.method, roastLevel: cur.roastLevel, doseG: cur.doseG ?? undefined, waterG: cur.waterG ?? undefined, tempC: cur.tempC, grindSetting: cur.grindSetting, preGround: cur.preGround ?? null, grindSize: cur.grindSize ?? null, grindTimeSec: cur.grindTimeSec ?? null, targetSec: cur.targetSec ?? null, drink: cur.drink ?? null, milkG: cur.milkG ?? null, milkType: cur.milkType ?? null, basket: cur.basket ?? null, puckPrep: cur.puckPrep ?? null, accessories: cur.accessories ?? null, filters: cur.filters ?? null, notes: cur.notes, steps: cur.steps } : undefined;
 
   const privacy = <details className="assistant-privacy small"><summary>What gets sent?</summary><p>Your last 20 messages and a short summary go to your AI provider: your gear (with dates and what you paid) and coffee filters, the bags in your Stash, your recipe names, your 5 latest brews and your Brew setup settings, plus the bag, recipe or brew you asked about. The assistant looks up anything else it needs (only what you can see in Brewlab) and each reply says what it looked at. With web search on, a new item with no photo or price found gets one more search with just its name and brand. Photos you add go with your messages (the latest six); photos on your own brews go only when you ask about how they look. It can't change anything: drafts are saved only when you choose Save, changes only when you tap Apply or Save, and actions only when you tap them. {keepDays > 0 ? `This conversation is kept on this device for ${keepDays === 1 ? "a day" : `${keepDays} days`} (Settings → AI & Discover), never on the server.` : "Conversations last only while open."} {search ? "When your records don't cover something, the assistant may search the web; pages it used are listed under its answer." : "The assistant does not search the web."}</p></details>;
   return <InsideAssistant.Provider value={true}>
