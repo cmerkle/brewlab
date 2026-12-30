@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { NumInput, WaterInput, Field, useData, usePref } from "../ui";
 import { useBrewVocab } from "./Advice";
 import type { Method } from "../../shared/grind";
@@ -14,6 +14,12 @@ import { Seg } from "../parts";
 export function useHeldRatio(initDose: number | null, initWater: number | null, fallbackRatio: number | null = null) {
   const [s, setS] = useState<RatioState>(() => ({ dose: initDose, water: initWater, ratio: initDose && initWater ? ratioOf(initDose, initWater) : fallbackRatio }));
   const [last, setLast] = useState<LastEdited>(null);
+  // Another method's starting ratio, until something is typed.
+  const began = useRef(fallbackRatio);
+  useEffect(() => {
+    const was = began.current; began.current = fallbackRatio;
+    if (was !== fallbackRatio) setS((x) => (x.dose == null && x.water == null && x.ratio === was ? { ...x, ratio: fallbackRatio } : x));
+  }, [fallbackRatio]);
   const [lock, setLock] = useState<RatioLock>("ratio");
   const edit = (field: "dose" | "water" | "ratio", n: number | null) => {
     if (field === lock && field !== "ratio") return;

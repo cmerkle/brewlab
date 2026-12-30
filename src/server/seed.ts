@@ -1,4 +1,6 @@
 // Idempotent seed import: upsert by id. Safe to re-run.
+import { AIDEN_PROFILES } from "../shared/aiden.js";
+import { aidenBaskets, tidyBaskets } from "../shared/basket.js";
 import { currencyCode, DEFAULT_CURRENCY } from "../shared/money.js";
 import { isGrindSize } from "../shared/grindsize.js";
 import { asksDrink, normalizeDrink, normalizeMilk } from "../shared/drinks.js";
@@ -99,7 +101,7 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
     for (const id of setup.gear ?? []) {
       const c = catalogGear(id);
       if (!c) throw new Error(`setup.json lists gear "${id}", which isn't in the gear library`);
-      const existing = db.prepare("SELECT createdAt, grindRanges, rangeInfo, filterFits FROM gear_items WHERE id=?").get(id) as { createdAt: string; grindRanges: string | null; rangeInfo: string | null; filterFits: string | null } | undefined;
+      const existing = db.prepare("SELECT createdAt, grindRanges, rangeInfo, filterFits, baskets FROM gear_items WHERE id=?").get(id) as { createdAt: string; grindRanges: string | null; rangeInfo: string | null; filterFits: string | null; baskets: string | null } | undefined;
       const row = gearFromCatalog(c);
       // Keep ranges the user has edited; otherwise take the library's. The install's own ranges
       // carry no library source.
@@ -108,7 +110,7 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
         ...row, units: setup.units?.[id] ?? row.units,
         grindRanges: existing?.grindRanges ?? (own ? JSON.stringify(own) : row.grindRanges),
         rangeInfo: existing ? existing.rangeInfo : own ? null : row.rangeInfo,
-        filterFits: existing?.filterFits ?? row.filterFits, // [] = cleared by the person
+        filterFits: existing?.filterFits ?? row.filterFits, baskets: existing?.baskets ?? row.baskets, // [] = cleared by the person
         builtin: 0, createdAt: existing?.createdAt ?? t, updatedAt: t,
       });
       report.gear++;
@@ -164,7 +166,7 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
       const v = line && size ? { ...filterFromCatalog(line, size), ...(x.name ? { name: x.name } : {}) } : { ...p!.data!, fits: JSON.stringify(p!.data!.fits) };
       upsert(db, "coffee_filters", {
         id: x.id, name: v.name, brand: v.brand ?? null, material: v.material, color: colorOf(v), size: v.size ?? null, fits: v.fits, packSize: v.packSize ?? null,
-        notes: v.notes ?? null, source: v.source ?? null, catalogId: line?.id ?? null, catalogSize: size?.label ?? null, catalogVersion: line?.version ?? null,
+        notes: v.notes ?? null, source: v.source ?? null, price: x.price ?? null, acquiredDate: x.acquiredDate ?? null, catalogId: line?.id ?? null, catalogSize: size?.label ?? null, catalogVersion: line?.version ?? null,
         createdAt: x.createdAt ?? t, updatedAt: x.updatedAt ?? t,
       });
       report.filters++;
@@ -606,7 +608,7 @@ export function fillGearProfiles(db: DB, restored = false, only?: Set<string>): 
 }
 
 /**
- * Library brewers get the filter shapes the library says they take while they have none (NULL), so shapes added to the
+ * Library brewers get the filter shapes and baskets the library says they have while they have none (NULL), so ones added to the
  * library later reach installed brewers too. Clearing them in the gear editor saves [], which stays.
  */
 export function fillGearFilterFits(db: DB): string[] {
@@ -617,6 +619,13 @@ export function fillGearFilterFits(db: DB): string[] {
       if (!v?.length) continue;
       db.prepare("UPDATE gear_items SET filterFits=? WHERE id=?").run(JSON.stringify(v), g.id);
       out.push(g.id);
+    }
+    // Baskets (and caps) that were words in its sizes ("Flow control cap") become ones you can pick; sizes of your own stay. An Aiden always has two.
+    for (const g of db.prepare("SELECT id, catalogId, profiles, variants, filterFits FROM gear_items WHERE type='brewer' AND baskets IS NULL AND (catalogId IS NOT NULL OR profiles=?)").all(AIDEN_PROFILES) as { id: string; catalogId: string | null; profiles: string | null; variants: string | null; filterFits: string | null }[]) {
+      const v = g.profiles === AIDEN_PROFILES ? aidenBaskets(JSON.parse(g.filterFits || "[]")) : tidyBaskets((g.catalogId && catalogGear(g.catalogId)?.baskets) || []).map(({ mode: _m, ...b }) => b);
+      if (!v.length) continue;
+      const names = new Set(v.map((b) => b.name.toLowerCase())), sizes = (JSON.parse(g.variants || "null") as string[] | null)?.filter((x) => !(/ (basket|cap)$/i.test(x.trim()) && names.has(x.trim().toLowerCase().replace(/ (basket|cap)$/, ""))));
+      db.prepare("UPDATE gear_items SET baskets=?, variants=? WHERE id=?").run(JSON.stringify(v), sizes ? JSON.stringify(sizes) : null, g.id);
     }
   })();
   return out;

@@ -162,7 +162,7 @@ try {
   await api("PUT", "/api/settings", { roastNudge: setup.roastNudge });
 
   // A manual entry can attach several photos and remove an individual photo in Edit brew.
-  await p.getByRole("button", { name: "Log a brew" }).click();
+  await p.getByRole("button", { name: "Add to your log" }).click(); await p.getByTestId("add-new").click();
   await p.locator("#bl-bag").selectOption(String(bag.id));
   await p.getByTestId("scale-acidity").getByRole("button").nth(3).click();
   await p.getByTestId("scale-body").getByRole("button").nth(1).click();

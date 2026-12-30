@@ -34,7 +34,7 @@ export function spacingInPage({ isDialog }) {
       // Letters are shorter than their line: capital height is about .72 of the size, centred a little high.
       const f = parseFloat(st(el).fontSize);
       const trim = Math.max(0, (rs[0].height - f * .76) / 2);
-      ink.push({ el, box: false, l: Math.min(...rs.map((x) => x.left)), r: Math.max(...rs.map((x) => x.right)), t: rs[0].top + trim, b: rs.at(-1).bottom - trim });
+      ink.push({ el, box: false, l: Math.min(...rs.map((x) => x.left)), r: Math.max(...rs.map((x) => x.right)), t: rs[0].top + trim, b: Math.min(rs.at(-1).bottom, st(el).webkitLineClamp !== "none" ? r.bottom : Infinity) - trim }); // lines a clamp hides don't count
       // A word split in the middle.
       if (rs.length > 1 && st(el).whiteSpace !== "pre" && !el.closest("code, pre, .cmd, a[href^=http]")) {
         const s = n.textContent; let last = null;
@@ -110,14 +110,21 @@ export function spacingInPage({ isDialog }) {
   // A switch between words sits as far from its card's top as from its side.
   for (const s of scope.querySelectorAll("div.group > .field > .seg")) if (shown(s)) { const r = s.getBoundingClientRect(), f = s.parentElement.getBoundingClientRect(), top = r.top - f.top, right = f.right - r.right; if (Math.abs(top - right) > 1.5 && r.top - f.top < 20) add("switch inset", s, `${Math.round(top)} above, ${Math.round(right)} beside`); }
   // A number is whole in its box.
+  // A form's rows: pickers, fields and switches start at the same place.
+  for (const g of scope.querySelectorAll("div.group")) {
+    const boxes = [...g.querySelectorAll(":scope > .field > :is(input:not([type=checkbox]), select, .seg, .unit-box)")].filter((b) => shown(b) && b.previousElementSibling && Math.abs(b.getBoundingClientRect().top + b.getBoundingClientRect().height / 2 - (b.previousElementSibling.getBoundingClientRect().top + b.previousElementSibling.getBoundingClientRect().height / 2)) < 12);
+    const at = boxes.map((b) => Math.round(b.getBoundingClientRect().left)); if (at.length > 1 && Math.max(...at) - Math.min(...at) > 1) add("field width", g, `boxes start at ${[...new Set(at)].join(", ")}`);
+  }
+  // A settings picker that dropped under its label fills the row; beside it, it keeps its own width.
+  for (const s of scope.querySelectorAll(".pref-row > .seg, .card-head > .seg")) if (shown(s) && s.previousElementSibling && shown(s.previousElementSibling)) { const r = s.getBoundingClientRect(), a = s.previousElementSibling.getBoundingClientRect(), h = s.parentElement.getBoundingClientRect(); if (r.top >= a.bottom - 2) { if (h.width - r.width > 2) add("picker row", s, `${Math.round(r.width)} of ${Math.round(h.width)} on its own line`); if (r.top - a.bottom < 7) add("picker row", s, `${Math.round(r.top - a.bottom)} under its label`); } }
   for (const f of scope.querySelectorAll("input.num")) if (shown(f) && f.value && f.scrollWidth > f.clientWidth + 1) add("number cut", f, `${f.scrollWidth} in ${f.clientWidth}`);
   // The labels over fields side by side are on one line (their last lines, when one wraps).
   for (const row of scope.querySelectorAll("div.group > .cols")) if (shown(row)) {
     const ls = [...row.querySelectorAll(":scope > .field > label, :scope > .field > :is(.label-info, .label-row) > label")].filter(shown).map((l) => { const g = document.createRange(); g.selectNodeContents(l); const r = [...g.getClientRects()].at(-1); return r && { l, y: (r.top + r.bottom) / 2, box: l.closest(".field").getBoundingClientRect().top }; }).filter(Boolean);
     for (const x of ls) { const off = x.y - ls[0].y; if (Math.abs(x.box - ls[0].box) < 2 && Math.abs(off) > 1 && Math.abs(off) < 14) add("label line", x.l, `${Math.round(off * 10) / 10} from "${say(ls[0].l)}"`); }
   }
-  // iPhones write dates out ("Dec 29, 2026 at 11:06 AM", about 12 times the letter size wide), longer than this browser does.
-  for (const f of scope.querySelectorAll("input[type=date], input[type=datetime-local]")) if (shown(f)) { const s = st(f), room = f.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight), need = parseFloat(s.fontSize) * (f.type === "date" ? 6.2 : 12); if (room < need - 1) add("date too narrow", f, `${Math.round(room)} of ${Math.round(need)} for an iPhone's date`); }
+  // iPhones write dates and times out ("Dec 29, 2026", "11:06 AM"), wider than this browser does.
+  for (const f of scope.querySelectorAll("input[type=date], input[type=time]")) if (shown(f)) { const s = st(f), room = f.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight), need = parseFloat(s.fontSize) * (f.type === "date" ? 6.2 : 5); if (room < need - 1) add("date too narrow", f, `${Math.round(room)} of ${Math.round(need)} for an iPhone's date`); }
   // Save and Cancel keep off the field above them.
   for (const b of scope.querySelectorAll(".field + .row, .cols + .row, .group + .row")) if (shown(b) && b.querySelector("button")) { const f = b.previousElementSibling, d = Math.min(...[...b.children].map((x) => x.getBoundingClientRect().top)) - f.getBoundingClientRect().bottom; if (d >= 0 && d < 8) add("buttons close", b, `${Math.round(d)} under the field`); }
   // The title bar's last thing ends where the page's cards do (a drawn icon's tap area may reach further; the account picture is a circle you can see).

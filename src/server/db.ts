@@ -93,6 +93,9 @@ CREATE TABLE IF NOT EXISTS coffee_filters (
   catalogVersion INTEGER,
   stockCount INTEGER, -- how many there were at stockFrom; null = not counted
   stockFrom TEXT,
+  price REAL, -- what a pack cost, in the household's currency
+  acquiredDate TEXT,
+  packs TEXT NOT NULL DEFAULT '[]', -- packs bought since: JSON [{date, price}]
   ownerId INTEGER NOT NULL DEFAULT 1,
   createdAt TEXT NOT NULL,
   updatedAt TEXT NOT NULL
@@ -306,6 +309,16 @@ CREATE TABLE IF NOT EXISTS coffee_uses (
 );
 CREATE INDEX IF NOT EXISTS coffee_uses_user ON coffee_uses(userId, usedAt);
 
+-- Caffeine from drinks the person didn't brew (a café's). Only the daily caffeine counts them, never brews or coffee used.
+CREATE TABLE IF NOT EXISTS caffeine_drinks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  userId INTEGER NOT NULL DEFAULT 1,
+  name TEXT NOT NULL,
+  mg REAL NOT NULL,
+  drankAt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS caffeine_drinks_user ON caffeine_drinks(userId, drankAt);
+
 -- Each "edit what's left", dated, for the bag's Usage history: grams = how much less it left (negative = more).
 -- Never coffee used: Insights, metrics and the assistant's stats read coffee_uses only. Goes with its bag.
 CREATE TABLE IF NOT EXISTS bag_corrections (
@@ -322,6 +335,13 @@ CREATE INDEX IF NOT EXISTS bag_corrections_bag ON bag_corrections(inventoryId);
 CREATE TABLE IF NOT EXISTS use_ops (
   opId TEXT PRIMARY KEY,
   bagId INTEGER NOT NULL,
+  createdAt TEXT NOT NULL
+);
+
+-- "Add a pack" requests already applied, the same way (a retry doesn't count its cost twice).
+CREATE TABLE IF NOT EXISTS pack_ops (
+  opId TEXT PRIMARY KEY,
+  filterId INTEGER NOT NULL,
   createdAt TEXT NOT NULL
 );
 
@@ -385,7 +405,7 @@ CREATE TABLE IF NOT EXISTS discover_state (
 export const SHARED_TABLES = ["gear_items", "inventory_items", "water_recipes", "coffee_filters"] as const;
 
 /** Tables whose rows belong to one person (userId; rows from before households are user 1's). */
-export const PERSONAL_TABLES = ["recipes", "brews", "board_editions", "picks", "tastings", "avoids", "refresh_candidates", "coffee_uses", "bag_corrections"] as const;
+export const PERSONAL_TABLES = ["recipes", "brews", "board_editions", "picks", "tastings", "avoids", "refresh_candidates", "coffee_uses", "caffeine_drinks", "bag_corrections"] as const;
 
 export function openDb(file = DB_PATH): DB {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -437,6 +457,8 @@ function migrate(db: DB) {
   if (!has("inventory_items", "tastingNotes")) db.exec("ALTER TABLE inventory_items ADD COLUMN tastingNotes TEXT NOT NULL DEFAULT '[]'"); // JSON tags
   if (!has("coffee_filters", "photo")) db.exec("ALTER TABLE coffee_filters ADD COLUMN photo TEXT");
   if (!has("coffee_filters", "stockCount")) db.exec("ALTER TABLE coffee_filters ADD COLUMN stockCount INTEGER; ALTER TABLE coffee_filters ADD COLUMN stockFrom TEXT");
+  for (const [c, type] of [["price", "REAL"], ["acquiredDate", "TEXT"]]) if (!has("coffee_filters", c)) db.exec(`ALTER TABLE coffee_filters ADD COLUMN ${c} ${type}`);
+  if (!has("coffee_filters", "packs")) db.exec("ALTER TABLE coffee_filters ADD COLUMN packs TEXT NOT NULL DEFAULT '[]'");
   if (!has("inventory_items", "unloggedG")) db.exec("ALTER TABLE inventory_items ADD COLUMN unloggedG REAL NOT NULL DEFAULT 0");
   if (!has("inventory_items", "frozenPeriods")) db.exec("ALTER TABLE inventory_items ADD COLUMN frozenPeriods TEXT NOT NULL DEFAULT '[]'");
   if (!has("inventory_items", "restWindow")) db.exec("ALTER TABLE inventory_items ADD COLUMN restWindow TEXT");
@@ -474,6 +496,12 @@ function migrate(db: DB) {
   if (!has("gear_items", "automatic")) db.exec("ALTER TABLE gear_items ADD COLUMN automatic INTEGER");
   // The filter shapes a brewer takes (JSON; NULL = follow the library, filled by fillGearFilterFits; [] = none said).
   if (!has("gear_items", "filterFits")) db.exec("ALTER TABLE gear_items ADD COLUMN filterFits TEXT");
+  // What a brewer calls its baskets (NULL = the usual word for its method).
+  if (!has("gear_items", "basketName")) db.exec("ALTER TABLE gear_items ADD COLUMN basketName TEXT");
+  // The baskets a brewer has, JSON [{id, name, grams, fits, mode}] (NULL = follow the library, filled by fillGearBaskets; [] = none), and the one a recipe or brew used {id, name, grams}.
+  for (const [t, c] of [["gear_items", "baskets"], ["recipes", "basket"], ["brews", "basket"]]) if (!has(t, c)) db.exec(`ALTER TABLE ${t} ADD COLUMN ${c} TEXT`);
+  // Puck prep, JSON [{step, id, name}] (the accessory used); NULL = not recorded.
+  for (const t of ["recipes", "brews"]) if (!has(t, "puckPrep")) db.exec(`ALTER TABLE ${t} ADD COLUMN puckPrep TEXT`);
   if (!has("recipes", "aidenProfile")) db.exec("ALTER TABLE recipes ADD COLUMN aidenProfile TEXT");
   // Target time: when the brew should finish, in seconds; a brew keeps the target it was brewed to.
   for (const t of ["recipes", "brews"]) if (!has(t, "targetSec")) db.exec(`ALTER TABLE ${t} ADD COLUMN targetSec INTEGER`);

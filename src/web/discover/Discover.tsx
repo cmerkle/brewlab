@@ -1,4 +1,4 @@
-import { currencyDecimals, fmtMoney } from "../../shared/money";
+import { fmtMoney } from "../../shared/money";
 import { httpUrl } from "../../shared/url";
 import { splitTags, statedText } from "../../shared/stash";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -7,7 +7,7 @@ import { blendWords, varietySuggestions, type Component } from "../../shared/com
 import { decafWords, separateDecaffeination, type Decaffeination } from "../../shared/decaffeination";
 import { BlendFields, DecaffeinationField, EMPTY_PART, formPart, type FormPart } from "../brew/Stash";
 import { api, ApiError, type Avoid, type Edition, type Pick, type Tasting } from "../api";
-import { useData, useDemo, useVocab, useElevation, ElevationInput, TagInput, ListTextInput, useUsedValues, asSuggestions, Field, ChoiceField, FullScreen, ErrorBox, UnitInput, fmtDate, confirmDiscard, CardHead, Info, Menu, useMoney, foundPriceNote } from "../ui";
+import { useData, useDemo, useVocab, useElevation, ElevationInput, TagInput, ListTextInput, useUsedValues, asSuggestions, Field, ChoiceField, FullScreen, ErrorBox, PriceInput, fmtDate, confirmDiscard, CardHead, Info, Menu, useMoney, foundPriceNote } from "../ui";
 import { Taste } from "./Taste";
 
 interface Board {
@@ -117,7 +117,7 @@ const coffeeLine = (c: { species?: string | null; variety?: string | null; produ
   [blendWords(c), c.species, c.variety, c.producer, fmt({ elevationLow: c.elevationLow ?? null, elevationHigh: c.elevationHigh ?? null })].filter(Boolean).join(" · ") || null;
 
 /** A listed price in its own currency, which is named when it isn't the household's ("CA$24"). */
-const pickPrice = (n: number, currency: string | null | undefined, home: string) => fmtMoney(n, currency ?? home, { whole: true, named: currency != null && currency !== home });
+const pickPrice = (n: number, currency: string | null | undefined, home: string) => fmtMoney(n, currency ?? home, { named: currency != null && currency !== home });
 
 function PickCard({ p, reload, compact }: { p: Pick; reload: () => void; compact?: boolean }) {
   const elev = useElevation(), money = useMoney();
@@ -552,7 +552,7 @@ function CandidateForm({ candidate, onClose, onSaved }: { candidate?: Record<str
             suggestions={noteSuggestions} placeholder="e.g. strawberry, then Enter" />
         </div>
         <div className="group">
-          <Field label="Price" htmlFor="c-price"><UnitInput unit={f.priceCurrency ?? money.code} id="c-price" value={f.priceAmount} onChange={(n) => set("priceAmount", n)} decimals={currencyDecimals(f.priceCurrency ?? money.code)} /></Field>
+          <Field label="Price" htmlFor="c-price"><PriceInput currency={f.priceCurrency ?? money.code} id="c-price" value={f.priceAmount} onChange={(n) => set("priceAmount", n)} /></Field>
           {t("url", "Product link")}
         </div>
         <div className="group">

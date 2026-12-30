@@ -1,3 +1,4 @@
+import { gearEditArg } from "../brew/Gear";
 import type React from "react";
 import type { ReactNode } from "react";
 import type { Brew, Gear } from "../api";
@@ -5,19 +6,25 @@ import { fmtDate, fmtRating, FullScreen, useMoney } from "../ui";
 import { SliderDots } from "../brew/Advice";
 import type { SliderDef } from "../../shared/suggest";
 import { ROASTER_NOTE_SCALE } from "../../shared/roaster-notes";
-import { caffeineShareMg } from "../../shared/caffeine";
+import { caffeineShareMg, type CaffeineDrink } from "../../shared/caffeine";
 import { CaffeineInfo } from "../CaffeineInfo";
 import { gramsOf, type InsightBag, type InsightUse } from "../../shared/insights";
 import * as T from "../../shared/taste";
 import { blendWords } from "../../shared/composition";
 
+/** Gear, or a coffee filter (its `id` is then its address on the Gear page, `filter_12`). */
+export type Owned = Pick<Gear, "name" | "kind" | "price" | "acquiredDate" | "retiredDate"> & { id: string; type: Gear["type"] | "filter" };
 type Cup = Brew & { bag?: Pick<InsightBag, "name"> | null };
 export type Drill = {
   title: string; sub?: string; period?: string; noun?: "brew" | "cup"; testId?: string;
   cups?: Cup[]; bags?: InsightBag[]; uses?: InsightUse[]; coverage?: string; coffeeGrams?: boolean;
   caffeine?: boolean;
-  /** Gear bought, with what it cost. */
-  gear?: Gear[];
+  /** All on one day, which the heading names: rows say the time instead. */
+  oneDay?: boolean;
+  /** Caffeine from drinks nobody brewed here. */
+  drinks?: CaffeineDrink[];
+  /** Gear and filters bought, with what they cost. */
+  gear?: Owned[];
   /** The cups in parts, each under its own heading (a filter's: by what it was used with); together they are `cups`. */
   groups?: { label: string; cups: Cup[] }[];
   chart?: ReactNode; scales?: SliderDef[];
@@ -47,7 +54,7 @@ const leave = (d: Drill, open: () => void) => () => {
 };
 
 /** The cups behind a mark, newest first; each opens its brew. */
-export function DrillSheet({ d, onClose, onOpen }: { d: Drill; onClose: () => void; onOpen: (b: Brew) => void }) {
+export function DrillSheet({ d, onClose, onOpen, onDrink }: { d: Drill; onClose: () => void; onOpen: (b: Brew) => void; /** Edits one of your `drinks`. */ onDrink?: (x: CaffeineDrink) => void }) {
   const newest = (l: Cup[]) => [...l].sort((a, b) => b.brewedAt.localeCompare(a.brewedAt));
   const list = newest(d.cups ?? []);
   const money = useMoney(), bought = d.bags || d.gear;
@@ -56,12 +63,13 @@ export function DrillSheet({ d, onClose, onOpen }: { d: Drill; onClose: () => vo
     e.preventDefault();
     afterDrill(onClose, leave(d, () => { location.hash = hash; }));
   } });
+  const when = (at: string) => (d.caffeine ? new Date(at).toLocaleString(undefined, { ...(d.oneDay ? {} : { dateStyle: "medium" }), timeStyle: "short" }) : fmtDate(at));
   const rows = (cups: Cup[]) => (
     <ul className="taste-cups">
       {cups.map((b) => (
         <li key={b.id}>
           <button type="button" className="taste-cup" onClick={() => afterDrill(onClose, leave(d, () => onOpen(b)))}>
-            <span>{b.bag?.name ?? b.coffee ?? "A coffee"}<span className="muted small">{fmtDate(b.brewedAt)}{b.recipeName ? ` · ${b.recipeName}` : ""}{d.coffeeGrams ? ` · ${gramsOf(b).toLocaleString(undefined, { maximumFractionDigits: 2 })} g of coffee` : ""}{d.caffeine ? ` · ${Math.round(caffeineShareMg(b))} mg estimated` : ""}</span>
+            <span>{b.bag?.name ?? b.coffee ?? "A coffee"}<span className="muted small">{when(b.brewedAt)}{b.recipeName ? ` · ${b.recipeName}` : ""}{d.coffeeGrams ? ` · ${gramsOf(b).toLocaleString(undefined, { maximumFractionDigits: 2 })} g of coffee` : ""}{d.caffeine ? ` · ${Math.round(caffeineShareMg(b))} mg estimated` : ""}</span>
               {d.scales?.length ? (
                 <span className="taste-cup-scale" data-testid="drill-scale">
                   <SliderDots values={b.sliders ?? undefined} defs={d.scales.filter((def) => def.id !== ROASTER_NOTE_SCALE.id)} />
@@ -81,7 +89,7 @@ export function DrillSheet({ d, onClose, onOpen }: { d: Drill; onClose: () => vo
     <FullScreen title={d.title} onClose={onClose}>
       <div className="stack" data-testid={d.testId ?? "taste-drill"}>
         {d.sub && <p className="muted small">{d.sub}</p>}
-        <p className={d.caffeine ? "row muted small" : "muted small"}>{[d.period, bought ? [d.bags?.length ? plural(d.bags.length, "bag") : null, d.gear?.length ? plural(d.gear.length, "piece") + " of gear" : null].filter(Boolean).join(" and ") : plural(list.length, d.noun ?? "cup"),
+        <p className={d.caffeine ? "row muted small" : "muted small"}>{[d.period, bought ? [d.bags?.length ? plural(d.bags.length, "bag") : null, ...["gear", "filter"].map((t) => { const n = d.gear?.filter((g) => (g.type === "filter") === (t === "filter")).length; return n ? (t === "gear" ? `${plural(n, "piece")} of gear` : plural(n, "filter pack")) : null; })].filter(Boolean).join(" and ") : d.drinks?.length && !list.length ? null : plural(list.length, d.noun ?? "cup"), d.drinks?.length ? `${plural(d.drinks.length, "drink")} you didn't brew` : null,
           !d.period && !bought ? plural(T.coffeesIn(list), "coffee") : null].filter(Boolean).join(" · ")}{d.caffeine && <CaffeineInfo />}</p>
         {d.scales?.length ? (
           <p className="small" data-testid="drill-scale-avg">
@@ -106,9 +114,15 @@ export function DrillSheet({ d, onClose, onOpen }: { d: Drill; onClose: () => vo
             </a>
           </li>)}
         </ul>}
+        {d.drinks && d.drinks.length > 0 && <ul className="taste-cups" data-testid="drill-drinks">
+          {d.drinks.map((x) => {
+            const body = <span>{x.name}<span className="muted small">{when(x.drankAt)} · {Math.round(x.mg).toLocaleString()} mg</span></span>;
+            return <li key={x.id}>{onDrink ? <button type="button" className="taste-cup" aria-label={`Edit ${x.name}, ${Math.round(x.mg)} mg`} onClick={() => afterDrill(onClose, () => onDrink(x))}>{body}<span className="taste-cup-edit small">Edit</span></button> : <div className="taste-cup">{body}</div>}</li>;
+          })}
+        </ul>}
         {d.gear && d.gear.length > 0 && <ul className="taste-cups">
-          {d.gear.map((g) => <li key={g.id}>
-            <a className="taste-cup" {...link(`#/brew/gear/edit_${g.id}`)}>
+          {d.gear.map((g, i) => <li key={`${g.id}-${i}`}>
+            <a className="taste-cup" {...link(`#/brew/gear/${g.type === "filter" ? g.id : gearEditArg(g.id)}`)}>
               <span>{g.name}<span className="muted small">{[g.kind, g.acquiredDate && fmtDate(g.acquiredDate)].filter(Boolean).join(" · ")}</span></span>
               <span className="taste-cup-rating muted small">{g.price != null ? money.fmt(g.price) : ""}</span>
             </a>

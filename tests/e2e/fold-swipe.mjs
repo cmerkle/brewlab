@@ -87,7 +87,7 @@ try {
   assert.equal(await page.locator("#bd-notes").count(), 0, "closed stays closed");
   // Log a brew from the Brew Log's +.
   await page.goto(`${base}/#/brew/log`);
-  await page.getByRole("button", { name: "Log a brew manually" }).click();
+  await page.getByRole("button", { name: "Add to your log" }).click(); await page.getByTestId("add-new").click();
   await page.locator("#bl-notes").fill("Logged by hand");
   await page.waitForTimeout(300);
   await page.reload();

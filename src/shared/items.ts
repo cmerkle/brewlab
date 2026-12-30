@@ -23,16 +23,18 @@ export interface ItemsFile { format: typeof ITEMS_FORMAT; version: number; app?:
 
 /** What travels for each kind: the fields its editor saves, plus the id (to relink) and, for gear, its library id. */
 export const FIELDS: Record<ItemKind, string[]> = {
-  gear: ["id", "catalogId", "name", "type", "brand", "details", "units", "burrs", "variants", "grindRanges", "defaultMethod", "rangeInfo", "category", "automatic", "profiles", "filterFits", "coffeejsonId", "care", "kind", "url"],
+  gear: ["id", "catalogId", "name", "type", "brand", "details", "units", "burrs", "variants", "grindRanges", "defaultMethod", "rangeInfo", "category", "automatic", "profiles", "filterFits", "baskets", "basketName", "coffeejsonId", "care", "kind", "url"],
   filters: ["id", "catalogId", "catalogSize", "name", "brand", "material", "color", "size", "fits", "packSize", "notes", "source"],
   waters: ["id", "catalogId", "name", "baseId", "baseName", "baseGh", "baseKh", "volume", "volumeUnit", "additives", "concentrate", "notes", "source"],
   bags: ["id", "name", "roaster", "origin", "processMethod", "decaffeination", "variety", "producer", "elevationLow", "elevationHigh", "species", "components", "roastLevel", "roastDate", "restWindow", "amountG", "url", "tastingNotes", "preGround", "grindSize"],
-  recipes: ["id", "name", "brewerId", "brewerName", "method", "coffee", "doseG", "waterG", "tempC", "grinderId", "grinderName", "grindSetting", "grindSecondary", "preGround", "grindSize", "grindTimeSec", "steps", "notes", "favorite", "inventoryId", "waterId", "waterName", "roastLevel", "targetSec", "drink", "milkG", "milkType", "filters"],
+  recipes: ["id", "name", "brewerId", "brewerName", "method", "coffee", "doseG", "waterG", "tempC", "grinderId", "grinderName", "grindSetting", "grindSecondary", "preGround", "grindSize", "grindTimeSec", "steps", "notes", "favorite", "inventoryId", "waterId", "waterName", "roastLevel", "targetSec", "drink", "milkG", "milkType", "filters", "basket", "puckPrep"],
 };
 /** A bag's own history and opinions: only with "Include personal details". Photos never travel (they're uploads). */
 export const PERSONAL_BAG_FIELDS = ["purchaseDate", "openedDate", "finishedDate", "frozenPeriods", "price", "rating", "notes"];
 
 export const PERSONAL_GEAR_FIELDS = ["acquiredDate", "price", "retiredDate"];
+
+export const PERSONAL_FILTER_FIELDS = ["acquiredDate", "price"];
 
 const pick = (r: Row, keys: string[]) => Object.fromEntries(keys.filter((k) => r[k] !== undefined).map((k) => [k, r[k]]));
 
@@ -43,7 +45,7 @@ export function buildItemsFile(data: Record<ItemKind, Row[]>, chosen: Record<Ite
     const c = chosen[k];
     const rows = (data[k] ?? []).filter((r) => c === "all" || c.has(r.id));
     out[k] = rows.map((r) => {
-      const keep = k === "bags" && opts.personal ? [...FIELDS.bags, ...PERSONAL_BAG_FIELDS] : k === "gear" && opts.personal ? [...FIELDS.gear, ...PERSONAL_GEAR_FIELDS] : FIELDS[k];
+      const keep = k === "bags" && opts.personal ? [...FIELDS.bags, ...PERSONAL_BAG_FIELDS] : k === "gear" && opts.personal ? [...FIELDS.gear, ...PERSONAL_GEAR_FIELDS] : k === "filters" && opts.personal ? [...FIELDS.filters, ...PERSONAL_FILTER_FIELDS] : FIELDS[k];
       const o = pick(r, keep);
       // A water's lines carry only what its editor saves (a library additive's strength comes from the library).
       if (k === "waters") o.additives = (r.additives ?? []).map((l: Row) => pick(l, ["additiveId", "concentrateId", "name", "amount", "unit", "gh", "kh"]));
@@ -142,6 +144,9 @@ export function bodyFor(kind: ItemKind, item: Row, ids: IdMap): Row {
     b.waterId = look(ids.waters, item.waterId);
     b.inventoryId = look(ids.bags, item.inventoryId);
     if (Array.isArray(item.filters)) b.filters = item.filters.map((f: Row) => ({ ...f, id: look(ids.filters, f.id) }));
+    // The basket is found again by name: its brewer here may be one of your own.
+    if (item.basket) b.basket = { ...item.basket, id: null };
+    if (Array.isArray(item.puckPrep)) b.puckPrep = item.puckPrep.map((x: Row) => ({ ...x, id: look(ids.gear, x.id) }));
     // An unlinked grinder keeps its setting only with its name (the setting means nothing on another grinder).
     if (b.grinderId == null && item.grinderId != null && !b.grinderName) b.grindSetting = null;
     // An Aiden profile only rides with a brewer it links to.
@@ -165,7 +170,7 @@ export async function runImport(plan: PlannedItem[], skip: Set<PlannedItem>, cal
   const ids = emptyIdMap();
   for (const p of plan) if (p.existingId != null && p.item.id != null) ids[p.kind].set(String(p.item.id), p.existingId);
   const out: ImportOutcome[] = [];
-  const priced = currency ? plan.filter((p) => (p.kind === "bags" || p.kind === "gear") && p.existingId == null && !skip.has(p) && typeof p.item.price === "number") : [];
+  const priced = currency ? plan.filter((p) => (p.kind === "bags" || p.kind === "gear" || p.kind === "filters") && p.existingId == null && !skip.has(p) && typeof p.item.price === "number") : [];
   const converted = new Map<PlannedItem, number | null>();
   let to = currency?.to ?? "";
   if (priced.length) {
@@ -232,6 +237,7 @@ export function linkedChoice(data: Record<ItemKind, Row[]>, kind: ItemKind, id: 
     for (const g of [r.brewerId, r.grinderId]) if (has("gear", g)) c.gear.add(g);
     addWater(r.waterId);
     for (const f of r.filters ?? []) if (has("filters", f.id)) c.filters.add(f.id);
+    for (const x of r.puckPrep ?? []) if (has("gear", x.id)) c.gear.add(x.id);
     if (withBag && has("bags", r.inventoryId)) c.bags.add(r.inventoryId);
   };
   if (kind === "filters" && has("filters", id)) c.filters.add(id);

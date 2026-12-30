@@ -550,9 +550,11 @@ export function NumInput(props: {
   fractions?: boolean;
   /** Shown but not typed in (the ratio card's locked field). */
   readOnly?: boolean;
+  /** Always all its decimals once you leave the field: a price reads 285.80, not 285.8. */
+  fixed?: boolean;
 }) {
   const { value, onChange, decimals = 2 } = props;
-  const show = (v: number | null | undefined) => (props.fractions ? fmtFraction(v, decimals) : fmtNum(v, decimals));
+  const show = (v: number | null | undefined) => (props.fractions ? fmtFraction(v, decimals) : props.fixed && v != null ? v.toFixed(decimals) : fmtNum(v, decimals));
   const [text, setText] = useState(show(value));
   const focused = useRef(false);
   useEffect(() => {
@@ -721,7 +723,7 @@ export function WaterInput({
 
 const CUSTOM_CHOICE = "__custom";
 /** A vocabulary choice with an editable custom value. */
-export function ChoiceField({ id, label, value, options, onChange, groupOf }: { id: string; label: string; value: string; options: string[]; onChange: (v: string) => void; /** Options under a heading of the list. */ groupOf?: (option: string) => string | undefined }) {
+export function ChoiceField({ id, label, value, options, onChange, groupOf, required, maxLength }: { /** Always one of them: no "Not set". */ required?: boolean; maxLength?: number; id: string; label: string; value: string; options: string[]; onChange: (v: string) => void; /** Options under a heading of the list. */ groupOf?: (option: string) => string | undefined }) {
   const groups = [...new Set(options.map((o) => groupOf?.(o)))].filter((g): g is string => g != null);
   const known = options.find((o) => o.toLowerCase() === value.trim().toLowerCase());
   const [custom, setCustom] = useState(Boolean(value.trim()) && !known);
@@ -731,12 +733,12 @@ export function ChoiceField({ id, label, value, options, onChange, groupOf }: { 
       if (e.target.value === CUSTOM_CHOICE) { setCustom(true); if (known) onChange(""); }
       else { setCustom(false); onChange(e.target.value); }
     }}>
-      <option value="">Not set</option>
+      {!required && <option value="">Not set</option>}
       {options.filter((o) => !groupOf?.(o)).map((o) => <option key={o} value={o}>{o}</option>)}
       {groups.map((g) => <optgroup key={g} label={g}>{options.filter((o) => groupOf!(o) === g).map((o) => <option key={o} value={o}>{o}</option>)}</optgroup>)}
       <option value={CUSTOM_CHOICE}>Custom…</option>
     </select>
-    {custom && <input id={`${id}-custom`} aria-label={`${label} (your own)`} value={value} onChange={(e) => onChange(e.target.value)} placeholder={`Your own ${label.toLowerCase()}`} />}</div>
+    {custom && <input id={`${id}-custom`} aria-label={`${label} (your own)`} maxLength={maxLength} value={value} onChange={(e) => onChange(e.target.value)} placeholder={required ? "Your own word" : `Your own ${label.toLowerCase()}`} />}</div>
   </Field>;
 }
 
@@ -1307,7 +1309,7 @@ export function Menu({ items, label = "More actions", icon, primary }: { items: 
 
 /** Title-bar actions. The App renders the buttons for the current route itself (so they can't
     go missing); a button fires a named action and the visible page handles it. */
-export type PageAction = "new-recipe" | "open-coffeejson" | "add-library-recipes" | "add-bag" | "log-brew" | "add-gear" | "add-custom-gear" | "add-water" | "add-own-water" | "import-brewlink";
+export type PageAction = "new-recipe" | "open-coffeejson" | "add-library-recipes" | "add-bag" | "log-brew" | "use-coffee" | "add-caffeine" | "add-gear" | "add-custom-gear" | "add-water" | "add-own-water" | "import-brewlink";
 export const fireAction = (name: PageAction) => window.dispatchEvent(new CustomEvent("brewlab:action", { detail: name }));
 export function useAction(name: PageAction, fn: () => void) {
   const ref = useRef(fn);
@@ -1325,6 +1327,7 @@ const ICONS = {
   plus: "M12 5v14M5 12h14",
   calc: "M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm1 4h8M8 11h.01M12 11h.01M16 11h.01M8 15h.01M12 15h.01M16 15h.01M8 19h.01M12 19h4",
   filter: "M3 5h18l-7 8v6l-4 2v-8L3 5Z",
+  camera: "M4 8a2 2 0 0 1 2-2h1.8l1.4-2h5.6l1.4 2H18a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8Zm8 7.5a3.25 3.25 0 1 0 0-6.5 3.25 3.25 0 0 0 0 6.5Z",
   search: "M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm10 2-4.35-4.35",
   star: "m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3Z",
   edit: "M4 20h4L19 9l-4-4L4 16v4Zm9-13 4 4",
@@ -1372,10 +1375,10 @@ export function useTemp() {
     fmt: (c: number | null | undefined) => (c == null ? "" : unit === "F" ? `${Math.round(cToF(c))}°F` : `${Math.round(c * 10) / 10}°C`),
   };
 }
-/** The household's currency and amounts written in it: `fmt` always with its decimals, `whole` without them on a whole amount. */
+/** The household's currency and amounts written in it: `fmt` always with its decimals; `tick` for a chart's scale, plain on a whole amount. */
 export function useMoney() {
   const code = useData().settings.currency ?? DEFAULT_CURRENCY;
-  return useMemo(() => ({ code, decimals: currencyDecimals(code), fmt: (n: number) => fmtMoney(n, code), whole: (n: number) => fmtMoney(n, code, { whole: true }) }), [code]);
+  return useMemo(() => ({ code, decimals: currencyDecimals(code), fmt: (n: number) => fmtMoney(n, code), tick: (n: number) => fmtMoney(n, code, { whole: true }) }), [code]);
 }
 /**
  * A price an import or lookup found, as it's told under the form: converted (what the source said, the rate and its day), or left
@@ -1427,6 +1430,10 @@ export function ElevationInput({ id, low, high, onChange }: { id: string; low: n
   );
 }
 
+/** A price: the currency inside the box, always with the decimals that currency is written with (2; yen 0). */
+export function PriceInput({ currency, ...p }: Omit<Parameters<typeof NumInput>[0], "decimals" | "fixed"> & { currency: string }) {
+  return <UnitInput {...p} unit={currency} decimals={currencyDecimals(currency)} fixed />;
+}
 /** A number with its unit inside the box, at the right edge, so boxes under each other line up whatever they count. */
 export function UnitInput({ unit, ...p }: Parameters<typeof NumInput>[0] & { unit: string }) {
   return <span className="with-suffix unit-box"><NumInput {...p} aria-describedby={[p["aria-describedby"], p.id && `${p.id}-unit`].filter(Boolean).join(" ") || undefined} /><span className="suffix" id={p.id && `${p.id}-unit`}>{unit}</span></span>;
@@ -1443,6 +1450,16 @@ export function DateInput({ value, onChange, label, always, ...p }: {
   // mouse or keyboard: on a touch screen that would open the picker.
   return <div className="date-clear">{box}
     <RemoveButton testId={p.id && `${p.id}-clear`} label={`Clear ${label}`} title="Clear" disabled={!value} onClick={() => { onChange(""); if (p.id && matchMedia("(pointer: fine)").matches) document.getElementById(p.id)?.focus(); }} /></div>;
+}
+
+/** A moment as two rows, its day and its time, each in the usual column. `value`: "2026-01-31T08:30" (a part left out isn't a valid time); `clear`: it can be empty. */
+export function WhenFields({ id, label, value, onChange, max, clear }: { id: string; label: string; value: string; onChange: (v: string) => void; max?: string; clear?: boolean }) {
+  const [day = "", time = ""] = value.split("T"), now = () => new Date().toTimeString().slice(0, 5);
+  const setDay = (d: string) => onChange(d ? `${d}T${time || now()}` : "");
+  return <>
+    <Field label={label} htmlFor={id}><DateInput id={id} always={!clear} label={label.toLowerCase()} value={day} max={max?.split("T")[0]} onChange={setDay} /></Field>
+    <Field label="Time" htmlFor={`${id}-time`}><input id={`${id}-time`} type="time" aria-label={`${label}, time`} value={time} disabled={!day} onChange={(e) => onChange(`${day}T${e.target.value}`)} /></Field>
+  </>;
 }
 
 /** Temperature field: the database keeps °C; the user types in their unit. */

@@ -1,4 +1,5 @@
 // The coffee filter field: one component in the recipe editor, Brew setup, Save to Brew Log and Log a brew / Edit brew.
+import { withBasket, type BasketUsed } from "../../shared/basket";
 import { useState } from "react";
 import type { CoffeeFilter } from "../api";
 import { isLow, leftWords, asksPlace, placeFor, filterField, filterFitsBrewer, filtersKey, filtersWords, MAX_USED, startFilters, tidyFilters, type FiltersUsed, type FilterStart, type UsedFilter } from "../../shared/coffeefilter";
@@ -13,10 +14,10 @@ const NEW = "new", NONE = "none", KEPT = "kept";
 const nth = (i: number) => ["First filter", "Second filter", "Third filter"][i] ?? `Filter ${i + 1}`;
 
 /** What a brew starts with (`startFilters`, over your own brews), for a brewer and grind category; `ready` once everything it goes by has loaded. */
-export function useFilterStart(plan: FiltersUsed | undefined, brewerId: string | null, method: Method | null, planMethod?: Method | null): FilterStart & { ready: boolean } {
+export function useFilterStart(plan: FiltersUsed | undefined, brewerId: string | null, method: Method | null, planMethod?: Method | null, basket?: BasketUsed, planBasket?: BasketUsed): FilterStart & { ready: boolean } {
   const { filters, brews, gear, loaded } = useData();
   const vocab = useBrewVocab();
-  return { ready: loaded && vocab != null, ...startFilters({ plan, planMethod, brews: brews.filter((b) => b.mine !== false), mine: filters, brewer: gear.find((g) => g.id === brewerId) ?? null, method, vocab }) };
+  return { ready: loaded && vocab != null, ...startFilters({ plan, planMethod, brews: brews.filter((b) => b.mine !== false), mine: filters, brewer: gear.find((g) => g.id === brewerId) ?? null, basket, planBasket, method, vocab }) };
 }
 /** Under the field in Brew setup: where the filter came from, that it isn't the recipe's, and when it's running out (`low`). */
 export function filterNote(value: FiltersUsed, start: FilterStart, recipe: FiltersUsed | undefined, low?: { filters: CoffeeFilter[]; at: number }): string | null {
@@ -31,7 +32,8 @@ export function filterNote(value: FiltersUsed, start: FilterStart, recipe: Filte
  * without one; behind "Add a filter" where the brewer usually has its own (catalog/brew-vocab.json). `whenNone`: also offered while you
  * have no filters yet.
  */
-export function FilterSelect({ id, value, onChange, brewerId, method, note, whenNone = false }: {
+export function FilterSelect({ id, value, onChange, brewerId, basket, method, note, whenNone = false }: {
+  /** The brewer's basket: only the shape it takes is said to fit. */ basket?: BasketUsed;
   id: string; value: FiltersUsed; onChange: (v: FiltersUsed) => void; brewerId: string | null; method: Method | null; note?: string | null; whenNone?: boolean;
 }) {
   const { filters, gear } = useData();
@@ -40,7 +42,7 @@ export function FilterSelect({ id, value, onChange, brewerId, method, note, when
   const [adding, setAdding] = useState<{ line: number; own: boolean } | null>(null);
   // A line added but not chosen yet: it's in the form only, never saved.
   const [extra, setExtra] = useState(false);
-  const brewer = gear.find((g) => g.id === brewerId) ?? null;
+  const brewer = withBasket(gear.find((g) => g.id === brewerId) ?? null, basket);
   const field = filterField(method, brewer, vocab);
   if (!vocab || (value == null && (field === "hidden" || (!filters.length && !whenNone && !opened)))) return null;
   const add = adding && (adding.own

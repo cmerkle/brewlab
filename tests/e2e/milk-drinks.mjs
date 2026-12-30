@@ -74,7 +74,7 @@ try {
   const card = p.getByTestId(`brew-${brew.id}`);
   await card.waitFor();
   check((await card.getByTestId("brew-drink").innerText()) === "Flat white · 120 g oat milk", "the log card says it");
-  await p.getByLabel("Search brews").fill("flat white");
+  await p.getByLabel("Search your log").fill("flat white");
   await p.waitForFunction(() => document.querySelectorAll('[data-testid="brew-details-open"]').length === 1);
   check(true, "search finds it");
   await card.getByTestId("brew-details-open").click();
@@ -84,7 +84,7 @@ try {
 
   // Log a brew: nothing for a pour-over recipe, the drink for the espresso one (prefilled from it).
   await p.goto(`${BASE}/#/brew/log`);
-  await p.getByRole("button", { name: "Log a brew manually" }).click();
+  await p.getByRole("button", { name: "Add to your log" }).click(); await p.getByTestId("add-new").click();
   await p.locator("#bl-recipe").waitFor();
   await p.locator("#bl-recipe").selectOption({ label: "Hoffmann V60" }).catch(async () => p.locator("#bl-recipe").selectOption({ index: 1 }));
   check(await p.locator("#bl-drink").count() === 0, "no drink for a pour-over");
@@ -106,7 +106,7 @@ try {
   // And another recipe replaces drink values still as the last recipe left them, never ones typed.
   const capp = await api("POST", "/api/recipes", { name: "Test Cappuccino", brewerId: "aeropress", method: "espresso", doseG: 18, waterG: 36, steps: [], drink: "Cappuccino", milkG: 90, milkType: "Whole" });
   await p.reload();
-  await p.getByRole("button", { name: "Log a brew manually" }).click();
+  await p.getByRole("button", { name: "Add to your log" }).click(); await p.getByTestId("add-new").click();
   await p.locator("#bl-recipe").selectOption(String(rec.id));
   await p.locator("#bl-drink").waitFor();
   await p.locator("#bl-recipe").selectOption(String(capp.id));

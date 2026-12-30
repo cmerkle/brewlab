@@ -1,15 +1,20 @@
 // Gear → Filters: your coffee filters, the library's, and their editor. Also the list of shapes a brewer or a filter names.
+import { useDelete } from "./useDelete";
+import { copyName } from "../../shared/copy";
+import { OwnedFields, ownedBody, ownedForm, useOwnedRows } from "./GearOwned";
 import { exportItem } from "../ItemsTransfer";
 import { FoldCard } from "./GearCard";
 import { GearPhotoField } from "./GearPhoto";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AI_EDIT_NOTE, AiDraftNote, useReportEdits, type DraftProps } from "./AiDraft";
 import { api, type CoffeeFilter, type FilterCatalog, type Gear, type LibraryFilter } from "../api";
-import { AutoTextarea, asSuggestions, ErrorBox, Field, FullScreen, ListTextInput, Menu, NumInput, SearchInput, Switch, useAction, useData, useDiscardGuard, useInfo, useShared, useUsedValues } from "../ui";
+import { AutoTextarea, asSuggestions, ErrorBox, Field, FullScreen, ListTextInput, Menu, NumInput, SearchInput, Switch, useAction, useData, useDiscardGuard, useInfo, useShared, useUsedValues, useMoney, fmtDate } from "../ui";
 import { httpUrl } from "../../shared/url";
 import { AddPack, PastBrews } from "./FilterStock";
 import { brewersTaking, countable, isLow, leftWords, COLOR_LABELS, FILTER_COLORS, FILTER_MATERIALS, MATERIAL_LABELS, materialWords, MAX_FITS, type FilterFit } from "../../shared/coffeefilter";
-import { AIDEN_PROFILES, BASKETS } from "../../shared/aiden";
+import { BASKETS } from "../../shared/aiden";
+import { useBrewVocab } from "./Advice";
+import { basketNoun, nouns } from "../../shared/basket";
 import { METHOD_LABELS } from "../../shared/grind";
 import { RemoveButton } from "../parts";
 
@@ -19,12 +24,16 @@ export const useFilterCatalog = () => useShared<FilterCatalog>("/api/filters/cat
 export const withFilter = (list: CoffeeFilter[], f: CoffeeFilter) =>
   [...list.filter((x) => x.id !== f.id), f].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) || a.id - b.id);
 
-export function FiltersTab() {
+/** `openId`: opened by a link to one filter (`onLeft` once its editor closes). */
+export function FiltersTab({ openId = null, onLeft }: { openId?: number | null; onLeft?: () => void }) {
   const { filters, gear, loaded, brews, settings } = useData();
-  const cat = useFilterCatalog();
+  const cat = useFilterCatalog(), vocab = useBrewVocab();
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<CoffeeFilter | "new" | null>(null);
+  const [copying, setCopying] = useState<CoffeeFilter | null>(null);
   const [stock, setStock] = useState<{ filter: CoffeeFilter; what: "add" | "past" } | null>(null);
+  useEffect(() => { const f = openId == null ? null : filters.find((x) => x.id === openId); if (f) setEditing(f); }, [openId, loaded]);
+  const del = useDelete(), ownedRows = useOwnedRows(), money = useMoney();
   useAction("add-gear", () => setAdding(true));
   useAction("add-custom-gear", () => setEditing("new"));
   const shape = (id: string) => cat?.shapes.find((s) => s.id === id)?.label ?? id;
@@ -41,19 +50,22 @@ export function FiltersTab() {
           return (
             <FoldCard key={f.id} name={f.name} testId={`filter-${f.id}`} onEdit={() => setEditing(f)} picture={{ photo: f.photo, tile: filters.some((x) => x.photo), icon: "filter" }}
               menu={<Menu label={`More actions for ${f.name}`} items={[
-                ...(f.left != null ? [{ label: "Add a pack…", onClick: () => setStock({ filter: f, what: "add" }), testId: "filter-add-pack" }] : []),
+                ...(f.left != null || countable(f) ? [{ label: "Add a pack…", onClick: () => setStock({ filter: f, what: "add" }), testId: "filter-add-pack" }] : []),
                 { label: "Set on past brews…", onClick: () => setStock({ filter: f, what: "past" }), testId: "filter-past" },
-                { label: "Export Brewlab JSON…", onClick: () => exportItem("filters", f.id), testId: "export-json" }]} />}
+                { label: "Duplicate", onClick: () => setCopying(f), testId: "duplicate" },
+                { label: "Export Brewlab JSON…", onClick: () => exportItem("filters", f.id), testId: "export-json" }, { label: "Delete", danger: true, onClick: () => void del.filter(f), testId: "delete" }]} />}
               always={() => low && <p className="note small" data-testid="filter-low">{f.left! > 0 ? `Running low: ${leftWords(f.left!)}` : leftWords(f.left!)}</p>}
-              summary={[f.left != null && !low ? leftWords(f.left) : null, f.brand && !f.name.toLowerCase().includes(f.brand.toLowerCase()) ? f.brand : null, materialWords(f), takes.length ? `fits ${takes.map((g) => takerWords(g, f.fits)).join(", ")}` : null].filter(Boolean).join(" · ")}>
+              summary={[f.left != null && !low ? leftWords(f.left) : null, f.brand && !f.name.toLowerCase().includes(f.brand.toLowerCase()) ? f.brand : null, materialWords(f), takes.length ? `fits ${takes.map((g) => takerWords(g, f.fits, basketNoun(g, vocab))).join(", ")}` : null].filter(Boolean).join(" · ")}>
               {f.notes && <p className="small muted">{f.notes}</p>}
               <dl className="rows">
                 <div><dt>Material</dt><dd>{materialWords(f)}</dd></div>
                 {f.size && <div><dt>Size</dt><dd>{f.size}</dd></div>}
                 {f.fits.length > 0 && <div><dt>Shape</dt><dd>{f.fits.map(shape).join(", ")}</dd></div>}
-                {takes.length > 0 && <div><dt>Fits your</dt><dd>{takes.map((g) => takerWords(g, f.fits)).join(", ")}</dd></div>}
+                {takes.length > 0 && <div><dt>Fits your</dt><dd>{takes.map((g) => takerWords(g, f.fits, basketNoun(g, vocab))).join(", ")}</dd></div>}
                 {used > 0 && <div><dt>Used in</dt><dd>{used} brew{used === 1 ? "" : "s"}</dd></div>}
                 {f.packSize != null && <div><dt>Pack</dt><dd>{f.packSize}</dd></div>}
+                {ownedRows(f).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+                {!!f.packs?.length && <div><dt>Packs since</dt><dd>{f.packs.length} · {money.fmt(f.packs.reduce((a, p) => a + p.price, 0))}</dd></div>}
               </dl>
               {httpUrl(f.source) && <a className="link small" href={httpUrl(f.source)!} target="_blank" rel="noreferrer">Source</a>}
             </FoldCard>
@@ -61,24 +73,26 @@ export function FiltersTab() {
         })}
       </div>
       {adding && <FilterLibrary onClose={() => setAdding(false)} onCustom={() => { setAdding(false); setEditing("new"); }} />}
-      {editing && <FilterEditor item={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
+      {editing && <FilterEditor item={editing === "new" ? null : editing} onClose={() => { setEditing(null); if (openId != null) onLeft?.(); }} />}
+      {copying && <FilterEditor item={null} copyOf={copying} onClose={() => setCopying(null)} />}
       {stock && (stock.what === "past" ? <PastBrews filter={stock.filter} onClose={() => setStock(null)} />
         : <AddPack filter={filters.find((f) => f.id === stock.filter.id) ?? stock.filter} onClose={() => setStock(null)} />)}
     </section>
   );
 }
 
-/** "Hario V60 02", or the basket it's for where a brewer has two: "Fellow Aiden's single-serve basket". */
-const takerWords = (g: Gear, fits: string[]) => {
-  const its = g.filterFits?.filter((x) => fits.includes(x.fit)) ?? [], ms = its.some((x) => !x.methods?.length) ? [] : [...new Set(its.flatMap((x) => x.methods!))];
-  const where = ms.map((m) => (g.profiles === AIDEN_PROFILES ? `${BASKETS[m === "batch" ? "batch" : "ss"].toLowerCase()} basket` : METHOD_LABELS[m]));
-  return where.length ? `${g.name}'s ${where.join(" and ")}` : g.name;
+/** "Hario V60 02", or the baskets it's for when it doesn't go in all of them: "Fellow Aiden's single-serve basket". */
+const takerWords = (g: Gear, fits: string[], noun: string) => {
+  const its = g.baskets?.filter((b) => b.fits?.some((x) => fits.includes(x))) ?? [];
+  if (its.length && its.length < g.baskets!.length) return `${g.name}'s ${its.map((b) => (Object.values(BASKETS).includes(b.name) ? b.name.toLowerCase() : b.name)).join(" and ")} ${(its.length > 1 ? nouns(noun) : noun).toLowerCase()}`;
+  const at = g.filterFits?.filter((x) => fits.includes(x.fit)) ?? [], ms = at.some((x) => !x.methods?.length) || g.baskets?.length ? [] : [...new Set(at.flatMap((x) => x.methods!))];
+  return ms.length ? `${g.name}'s ${ms.map((m) => METHOD_LABELS[m]).join(" and ")}` : g.name;
 };
 type Size = LibraryFilter["sizes"][number];
 /** A size's own line: the size, which of your brewers takes it and how many come in a pack. */
 function SizeFacts({ size: s }: { size: Size }) {
-  const { gear } = useData();
-  const fits = brewersTaking(s.fits, gear).map((g) => takerWords(g, s.fits)).join(", ");
+  const { gear } = useData(), vocab = useBrewVocab();
+  const fits = brewersTaking(s.fits, gear).map((g) => takerWords(g, s.fits, basketNoun(g, vocab))).join(", ");
   return <span className="small filter-size-facts"><strong>{s.label}</strong><span className="muted">{[fits && `fits your ${fits}`, s.packs?.length && `packs of ${s.packs.join(" or ")}`].filter(Boolean).map((x) => ` · ${x}`).join("")}</span></span>;
 }
 
@@ -195,41 +209,40 @@ function ShapeOptions({ cat, value, none }: { cat: FilterCatalog | null; value: 
   </>;
 }
 
-/** The filter shapes a brewer takes: a plain list (owner, 2026-12-29). What the library knows about a shape's basket (`methods`) stays with it until the shape is changed. */
-export function FitFields({ id, label, info, values, onChange }: {
-  id: string; label: string; info?: React.ReactNode; values: FilterFit[]; onChange: (v: FilterFit[]) => void;
-}) {
+/** The filters a brewer, or one of its baskets, takes: a plain list of shapes. What the library knows about one (`methods`) stays with it until it's changed. */
+export function FitFields({ id, label, info, values, onChange }: { id: string; label: string; info?: React.ReactNode; values: FilterFit[]; onChange: (v: FilterFit[]) => void }) {
   const cat = useFilterCatalog();
   const { button, panel } = useInfo(label, info);
   const add = useRef<HTMLButtonElement>(null);
   return (
     <div className="field list-fields" role="group" aria-labelledby={`${id}-label`} data-testid={id}>
-      <div className="label-info"><span className="label" id={`${id}-label`}>{label}</span>{button}</div>
+      <div className="label-info"><span className="label" id={`${id}-label`}>{label}</span>{info ? button : null}</div>
       {panel}
       {values.map((v, i) => (
         <div className="list-line" key={i}>
-          <select id={`${id}-${i}`} aria-label={`Shape ${i + 1}`} value={v.fit} onChange={(e) => onChange(values.map((x, j) => (j === i ? { fit: e.target.value } : x)))}>
+          <select id={`${id}-${i}`} aria-label={`Filter ${i + 1}`} value={v.fit} onChange={(e) => onChange(values.map((x, j) => (j === i ? { fit: e.target.value } : x)))}>
             <ShapeOptions cat={cat} value={v.fit} none="Choose a shape…" />
           </select>
-          <RemoveButton label={`Remove shape ${i + 1}`} onClick={() => { onChange(values.filter((_, j) => j !== i)); add.current?.focus(); }} />
+          <RemoveButton label={`Remove filter ${i + 1}`} onClick={() => { onChange(values.filter((_, j) => j !== i)); add.current?.focus(); }} />
         </div>
       ))}
-      <button type="button" className="small-btn" ref={add} disabled={values.length >= MAX_FITS} data-testid={`${id}-add`} onClick={() => onChange([...values, { fit: "" }])}>+ Add {values.length ? "another" : "a"} shape</button>
+      <button type="button" className="small-btn" ref={add} disabled={values.length >= MAX_FITS} data-testid={`${id}-add`} onClick={() => onChange([...values, { fit: "" }])}>+ Add {values.length ? "another" : "a"} filter</button>
     </div>
   );
 }
 
 /** A new filter from the assistant. `libraryId` + `size`: a library filter, saved from the library with anything edited here. */
-export type AssistantFilterDraft = { libraryId?: string | null; name: string | null; brand: string | null; material: CoffeeFilter["material"] | null; color: CoffeeFilter["color"]; size: string | null; shape: string | null; packSize: number | null; notes: string | null };
-export function FilterEditor({ item, onClose, onSaved, draft, resume, onEdit, warnings, aiEdit, changes, onDiscard, savedId }: { item: CoffeeFilter | null; onClose: () => void; onSaved?: (f: CoffeeFilter) => void; draft?: AssistantFilterDraft } & DraftProps) {
-  const { setFilters, reload, toast, act } = useData();
-  const used = useUsedValues();
+export type AssistantFilterDraft = { photo?: string | null; photoPages?: string[]; photoId?: string | null; libraryId?: string | null; name: string | null; brand: string | null; material: CoffeeFilter["material"] | null; color: CoffeeFilter["color"]; size: string | null; shape: string | null; packSize: number | null; price?: number | null; acquiredDate?: string | null; notes: string | null };
+export function FilterEditor({ item, copyOf, onClose, onSaved, draft, resume, onEdit, warnings, aiEdit, changes, onDiscard, savedId }: { item: CoffeeFilter | null; /** A new one starting from this one. */ copyOf?: CoffeeFilter; onClose: () => void; onSaved?: (f: CoffeeFilter) => void; draft?: AssistantFilterDraft } & DraftProps) {
+  const { filters, setFilters, reload, toast, act } = useData();
+  const used = useUsedValues(), money = useMoney();
   const cat = useFilterCatalog();
   const [shownLeft] = useState(item?.left == null ? null : Math.max(0, item.left));
+  const src = item ?? copyOf;
   const [f, setF] = useState({
-    name: item?.name ?? draft?.name ?? "", brand: item?.brand ?? draft?.brand ?? "", material: item?.material ?? draft?.material ?? "paper", color: item?.color ?? draft?.color ?? null, size: item?.size ?? draft?.size ?? "",
-    shape: item?.fits[0] ?? draft?.shape ?? "", packSize: item?.packSize ?? draft?.packSize ?? null, notes: item?.notes ?? draft?.notes ?? "", source: item?.source ?? "", photo: item?.photo ?? null as string | null,
-    counting: shownLeft != null, count: shownLeft,
+    name: copyOf ? copyName(copyOf.name, filters.map((x) => x.name)) : item?.name ?? draft?.name ?? "", brand: src?.brand ?? draft?.brand ?? "", material: src?.material ?? draft?.material ?? "paper", color: src?.color ?? draft?.color ?? null, size: src?.size ?? draft?.size ?? "",
+    shape: src?.fits[0] ?? draft?.shape ?? "", packSize: src?.packSize ?? draft?.packSize ?? null, notes: src?.notes ?? draft?.notes ?? "", source: src?.source ?? "", photo: src?.photo ?? draft?.photo ?? null as string | null,
+    counting: src?.left != null, count: copyOf ? copyOf.left != null ? copyOf.packSize : null : shownLeft, ...ownedForm(item ?? draft ?? (copyOf && { price: copyOf.price })), packs: item?.packs ?? [],
     ...((resume?.f ?? {}) as {}),
   });
   useReportEdits(onEdit, { f });
@@ -245,13 +258,13 @@ export function FilterEditor({ item, onClose, onSaved, draft, resume, onEdit, wa
     if (saving) return;
     setError(null);
     if (!f.name.trim()) { setError("Give the filter a name."); nameBox.current?.focus(); return; }
-    const { counting, count, shape, photo, ...rest } = f, counted = counting && countable(f);
+    const { counting, count, shape, photo, price: _p, acquiredDate: _a, retiredDate: _r, packs, ...rest } = f, counted = counting && countable(f);
     if (counted && count == null) { setError("Enter how many you have."); document.getElementById("fe-count")?.focus(); return; }
     setSaving(true);
     try {
       // The count goes along only when it was changed: brews logged while this was open still come off it.
       const now = counted ? count : null;
-      const body = { ...rest, ...(now !== shownLeft ? { count: now } : {}), ...(photo !== (item?.photo ?? null) ? { photo } : {}), brand: f.brand || null, size: f.size || null, fits: shape ? [shape] : [], notes: f.notes || null, source: f.source.trim() || null };
+      const body = { ...rest, ...ownedBody(f, item), ...(packs !== item?.packs && item ? { packs } : {}), ...(now !== shownLeft ? { count: now } : {}), ...(photo !== (item?.photo ?? null) ? { photo } : {}), brand: f.brand || null, size: f.size || null, fits: shape ? [shape] : [], notes: f.notes || null, source: f.source.trim() || null };
       const fromLibrary = !item && added.current == null && draft?.libraryId ? cat?.filters.find((x) => x.id === draft.libraryId)?.sizes.find((x) => x.label === f.size) : null;
       if (fromLibrary) {
         const copy = await api.post<CoffeeFilter>("/api/filters/from-catalog", { catalogId: draft!.libraryId, size: fromLibrary.label });
@@ -269,17 +282,12 @@ export function FilterEditor({ item, onClose, onSaved, draft, resume, onEdit, wa
       setError(e.message);
     } finally { setSaving(false); }
   };
+  const del = useDelete();
   const remove = async () => {
-    if (!item || !confirm(`Delete ${item.name}? Recipes and brews that used it keep its name.`)) return;
-    const ok = await act(async () => {
-      await api.del(`/api/filters/${item.id}`);
-      setFilters((x) => x.filter((y) => y.id !== item.id));
-      await reload(["recipes", "brews"]);
-    }, `${item.name} deleted`);
-    if (ok) onClose();
+    if (item && await del.filter(item)) onClose();
   };
   return (
-    <FullScreen title={item ? `Edit ${item.name}` : "Add a filter"} onClose={close}
+    <FullScreen title={item ? `Edit ${item.name}` : copyOf ? "Duplicate filter" : "Add a filter"} onClose={close}
       footer={<div className="row">{item && <button className="danger" onClick={remove}>Delete</button>}<button onClick={close}>Cancel</button><button className="primary grow" disabled={saving || uploading} onClick={save}>{uploading ? "Adding photo…" : "Save"}</button></div>}>
       <div className="stack form grouped" data-testid="filter-form">
         {(draft || aiEdit) && <AiDraftNote text={aiEdit ? AI_EDIT_NOTE : draft?.libraryId ? "From Brewlab's filter library. Check it before saving." : "AI-generated draft. Check it before saving."} warnings={warnings} changes={changes} onDiscard={onDiscard} />}
@@ -303,6 +311,11 @@ export function FilterEditor({ item, onClose, onSaved, draft, resume, onEdit, wa
           <Field label="Filters in a pack" htmlFor="fe-pack"><NumInput id="fe-pack" value={f.packSize} onChange={(n) => set("packSize", n)} min={1} max={100000} decimals={0} /></Field>
         </div>
         <GearPhotoField id="fe-photo" name={f.name || "this filter"} photo={f.photo} onChange={(p) => set("photo", p)} disabled={saving || uploading} onProcessing={setUploading} />
+        <OwnedFields retire={false} value={f} onChange={(p) => setF((x) => ({ ...x, ...p }))} />
+        {f.packs.length > 0 && <div className="group"><div className="field list-fields" role="group" aria-labelledby="fe-packs-label" data-testid="fe-packs">
+          <span className="label" id="fe-packs-label">Packs since</span>
+          {f.packs.map((p, i) => <div className="list-line" key={i}><span className="grow">{fmtDate(p.date)}</span><span>{money.fmt(p.price)}</span><RemoveButton label={`Remove the pack of ${fmtDate(p.date)}`} onClick={() => set("packs", f.packs.filter((_, j) => j !== i))} /></div>)}
+        </div></div>}
         {countable(f) && <div className="group">
           <Field label="Count what's left" htmlFor="fe-counting" info="Every brew with this filter takes off as many as it used. Editing or deleting a brew corrects the number.">
             <Switch id="fe-counting" checked={f.counting} onChange={(on) => setF((x) => ({ ...x, counting: on, count: on ? x.count ?? x.packSize : x.count }))} />

@@ -33,6 +33,7 @@ try {
     "Switch its grinder": { ...empty, recipes: [{ editId: switched.id, name: null, brewerId: null, grinderId: other.id, inventoryId: null, method: null, roastLevel: null, doseG: null, waterG: null, tempC: null, grindSetting: null, notes: null, steps: [] }] },
     "A recipe for a guest coffee": { ...empty, recipes: [{ editId: null, name: "Guest recipe", brewerId: null, grinderId: null, inventoryId: null, coffee: "Guest coffee", method: null, roastLevel: null, doseG: 15, waterG: 250, tempC: 94, grindSetting: null, notes: null, steps: [] }] },
     "I used some": { ...empty, actions: [{ type: "use_coffee", bagId: sized.id, grams: 15 }] },
+    "Log a tall latte": { ...empty, actions: [{ type: "add_caffeine", bagId: null, grams: null, name: "Tall latte, Example Café", mg: 75, date: "2024-03-02", time: "08:15" }] },
     "Log two brews": { ...empty, brews: [brewOf({ coffee: "First test coffee", doseG: 15, waterG: 250 }), brewOf({ coffee: "Second test coffee", doseG: 20, waterG: 320 })] },
     "Make a water": { ...empty, waters: [{ editId: null, name: "Assistant test water", baseId: "distilled", volume: 1, volumeUnit: "L", additives: [{ additiveId: "epsom-salt", name: "Epsom salt", amount: 0.1, unit: "g" }], notes: null }] },
   };
@@ -224,6 +225,13 @@ try {
   await page.getByRole("button", { name: `Use 15 g of ${sized.name}` }).click();
   await page.getByText(`✓ Used 15 g of ${sized.name}`).waitFor();
   assert.equal((await get(`inventory/${sized.id}`)).remainingG, left - 15);
+  // Caffeine from a drink not brewed here, the same way; it shows in the Brew Log.
+  await send("Log a tall latte", "Add caffeine: Tall latte, Example Café · 75 mg");
+  assert.equal((await get("caffeine-drinks")).length, 0, "not before the tap");
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/assistant-caffeine.png` });
+  await page.getByRole("button", { name: /Confirm: Add caffeine/ }).click(); await page.getByText("✓ Caffeine added: Tall latte").waitFor();
+  const [had] = await get("caffeine-drinks"); assert.equal(had.mg, 75); assert.equal(new Date(had.drankAt).toString(), new Date("2024-03-02T08:15").toString());
+  await fetch(`${base}/api/caffeine-drinks/${had.id}`, { method: "DELETE" });
   // Several drafts in one reply, each with its own button.
   await send("Log two brews", "Review brew: Second test coffee");
   assert.equal(await page.getByRole("button", { name: /^Review brew: (First|Second) test coffee/ }).count(), 2);

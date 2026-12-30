@@ -326,7 +326,7 @@ export function App() {
         return <Menu label="Add a bag" icon="plus" primary items={[{ label: "New coffee…", onClick: () => fireAction("add-bag"), testId: "add-new" }, { label: "Import CoffeeJSON…", onClick: () => fireAction("open-coffeejson"), testId: "add-coffeejson" }, { label: "Import Brewlab JSON…", onClick: importItems, testId: "add-import" }]} />;
       case "log":
         if (brewPage != null) return null;
-        return <IconButton label="Log a brew manually" icon="plus" primary onClick={() => fireAction("log-brew")} />;
+        return <Menu label="Add to your log" icon="plus" primary items={[{ label: "Log a brew…", onClick: () => fireAction("log-brew"), testId: "add-new" }, { label: "Use coffee…", onClick: () => fireAction("use-coffee"), testId: "add-use" }, { label: "Add caffeine…", onClick: () => fireAction("add-caffeine"), testId: "add-caffeine" }]} />;
       case "gear":
         return <GearAddMenu active={route.arg} onImport={importItems} />;
       case "water":

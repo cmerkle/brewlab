@@ -1,16 +1,12 @@
 {
   "id": "fellow-aiden",
-  "version": 3,
+  "version": 4,
   "name": "Fellow Aiden",
   "brand": "Fellow",
   "type": "brewer",
   "coffeejsonId": "fellow-aiden",
   "category": "batch-brewer",
   "details": "Programmable brewer (temperature, bloom, pulses): a single-serve basket up to 450 ml, a batch basket up to 1.5 L.",
-  "variants": [
-    "Single-serve basket",
-    "Batch basket"
-  ],
   "defaultMethod": "batch",
   "automatic": true,
   "profiles": "aiden",
@@ -27,5 +23,24 @@
         "batch"
       ]
     }
-  ]
+  ],
+  "baskets": [
+    {
+      "id": "single-serve",
+      "name": "Single-serve",
+      "fits": [
+        "wedge-2"
+      ],
+      "mode": "ss"
+    },
+    {
+      "id": "batch",
+      "name": "Batch",
+      "fits": [
+        "basket-8-12"
+      ],
+      "mode": "batch"
+    }
+  ],
+  "basketsSource": "https://fellowproducts.com/products/aiden-coffee-maker-brew-filters"
 }

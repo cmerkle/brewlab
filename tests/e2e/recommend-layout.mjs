@@ -14,7 +14,12 @@ try {
       await route.fulfill({ json: { name: "Layout recipe", brewerId: brewer.id, brewerName: brewer.name, grinderId: grinder.id, grinderName: grinder.name, method: "pourover", coffee: "Coffee", doseG: 18, waterG: 300, tempC: 94, grindSetting: 5, steps: [{ label: "Pour", detail: "Pour gently", atSec: 0, targetWaterG: 300 }], inventoryId: id, notes: "" } });
     });
     await page.goto(`${base}/#/brew/stash`);
-    await page.getByRole("button", { name: /^More actions for/ }).first().click(); await page.getByRole("menuitem", { name: "Recommend a brew…" }).click();
+    // The list can still be filling in, which closes a menu opened too soon: open it again then.
+    for (let i = 0; ; i++) {
+      await page.getByRole("button", { name: /^More actions for/ }).first().click();
+      if (await page.getByRole("menuitem", { name: "Recommend a brew…" }).click({ timeout: 3000 }).then(() => true, (e) => { if (i === 3) throw e; return false; })) break;
+      await page.keyboard.press("Escape");
+    }
     await page.getByRole("dialog").getByRole("button", { name: "Recommend a brew" }).click();
     await page.getByRole("button", { name: "Brew now" }).waitFor();
     const bounds = await page.evaluate(() => Object.fromEntries(["re-brewer", "re-method", "re-dose", "re-water", "re-ratio", "re-grinder", "re-grind"].map((id) => { const el = document.getElementById(id), box = el.closest(".grind-input") ?? el, r = box.getBoundingClientRect(); return [id, { x: r.x, y: r.y, w: r.width, end: r.right }]; })));

@@ -14,6 +14,8 @@
 // - Unknown units, roast levels and enums count as absent; unknown members ride along: an opened recipe or coffee
 //   keeps the element it came from, and sharing it again sends that element with only what was changed replaced.
 // - Shares carry no personal state: no bag size, price, purchase/opened dates, ratings or notes of your own.
+import { prepNote, readPrepNote, type PuckPrep } from "./puckprep.js";
+import { basketWords, readBasketWords, type BasketUsed } from "./basket.js";
 import { filtersWords, MAX_KEPT, tidyFilters, type FiltersUsed, type UsedFilter } from "./coffeefilter.js";
 import { versionMatch } from "./variants.js";
 import { componentsProblem, tidyComponents, varietiesOf, type Component } from "./composition.js";
@@ -227,13 +229,17 @@ export interface RecipeBase {
   grindSize?: string | null; grindTimeSec?: number | null;
   /** The filters (filterBase); absent when none is recorded, and in bases kept before filters. */
   filter?: string;
+  /** The basket's name; absent when none is recorded, and in bases kept before baskets. */
+  basket?: string;
+  /** Puck prep, as its paragraph of the notes. */
+  prep?: string;
   /** Source steps read into the notes instead of into the timer. */
   prepSteps?: number[];
 }
 export function recipeBase(r: {
   name?: string | null; method?: string | null; doseG?: number | null; waterG?: number | null; tempC?: number | null; brewerId?: string | null; brewerName?: string | null;
   grinderId?: string | null; grinderName?: string | null; grindSetting?: number | null; grindSize?: string | null; grindTimeSec?: number | null; steps?: Step[] | null; notes?: string | null; targetSec?: number | null;
-  drink?: string | null; milkG?: number | null; milkType?: string | null; filters?: FiltersUsed;
+  drink?: string | null; milkG?: number | null; milkType?: string | null; filters?: FiltersUsed; basket?: BasketUsed; puckPrep?: PuckPrep;
 }): RecipeBase {
   return {
     name: (r.name ?? "").trim(), method: r.method ?? null, doseG: r.doseG ?? null, waterG: r.waterG ?? null, tempC: r.tempC ?? null,
@@ -243,6 +249,8 @@ export function recipeBase(r: {
     notes: (r.notes ?? "").trim(), targetSec: r.targetSec ?? null, milk: milkKey(r),
     ...(r.grindSize ? { grindSize: r.grindSize } : {}), ...(r.grindTimeSec != null ? { grindTimeSec: r.grindTimeSec } : {}),
     ...(r.filters?.length ? { filter: filterBase(r.filters) } : {}),
+    ...(r.basket ? { basket: r.basket.name } : {}),
+    ...(prepNote(r.puckPrep) ? { prep: prepNote(r.puckPrep)! } : {}),
   };
 }
 /** What a recipe's filters are compared by: names, counts and places, never ids. */
@@ -267,6 +275,9 @@ export interface ImportedRecipe {
     milkG?: number | null; milkType?: string | null; drink?: string | null;
     /** The filter the recipe names: yours by that exact name, else its name only. */
     filters?: FiltersUsed;
+    /** The basket it names; the server links your brewer's own by that name. */
+    basket?: BasketUsed;
+    puckPrep?: PuckPrep;
     /** On your blade grinder: the recipe's size, and its time when it was written for one. */
     grindSize?: GrindSize | null; grindTimeSec?: number | null;
   };
@@ -576,11 +587,12 @@ function readRecipe(r: Obj, ctx: ReadContext): ImportedRecipe {
   // More than one filter, or where one sits, is a "Filters: …" paragraph Brewlab wrote: back into the field, so it follows the filters when shared again.
   const listed = more && isObj(r.filter) ? readFiltersNote(more, text(r.filter.label, 100)) : null;
   if (listed) more = withoutBlock(more!, listed.block) || null;
+  const prepared = more ? readPrepNote(more) : null;
+  if (prepared) more = withoutBlock(more!, prepared.block) || null;
   if (more) notes.unshift(more);
   if (desc) notes.unshift(desc);
-  const basket = gearRef(r.basket, ctx);
-  const shot = [stated(r.pressure) ? `pressure ${stated(r.pressure)}` : null, isNum(r.preinfusion_s) && r.preinfusion_s > 0 ? `pre-infusion ${r.preinfusion_s} s` : null,
-    basket ? `basket: ${basket.label}` : null].filter(Boolean);
+  const basket = readBasketWords(gearRef(r.basket, ctx)?.label ?? null);
+  const shot = [stated(r.pressure) ? `pressure ${stated(r.pressure)}` : null, isNum(r.preinfusion_s) && r.preinfusion_s > 0 ? `pre-infusion ${r.preinfusion_s} s` : null].filter(Boolean);
   if (shot.length) notes.push(`Shot: ${shot.join(", ")}.`);
   if (windowSaid) notes.push(`Brew time in the recipe: ${windowSaid}.`);
   let filters: FiltersUsed = null;
@@ -634,7 +646,7 @@ function readRecipe(r: Obj, ctx: ReadContext): ImportedRecipe {
     name, method, brewerId: brewer?.id ?? null, brewerName: brewer?.name ?? brewerRef?.label ?? null, doseG, waterG, tempC,
     grinderId: pick?.grinderId ?? blade?.id ?? null, grinderName: pick?.name ?? blade?.name ?? null, grindSetting: pick?.setting ?? null, ...(bladeGrind ?? {}), steps,
     notes: notes.join("\n\n").slice(0, 5000) || null, coffee: null, inventoryId: null, targetSec: finish,
-    ...(milkG != null || milkType || drink ? { milkG, milkType, drink } : {}), ...(filters ? { filters } : {}),
+    ...(milkG != null || milkType || drink ? { milkG, milkType, drink } : {}), ...(filters ? { filters } : {}), ...(basket ? { basket } : {}), ...(prepared ? { puckPrep: prepared.prep } : {}),
   };
   return { draft, statedGrind, grind, warnings, recommended: r.recommended === true, bean: null, carried: keep(r, { ...recipeBase(draft), prepSteps }) };
 }
@@ -864,6 +876,10 @@ export interface RecipeOut {
   drink?: string | null; milkG?: number | null; milkType?: string | null;
   /** The filters; the first goes out as the format's `filter`, `material` from your gear (unknown = other). */
   filters?: (UsedFilter & { material?: string | null })[] | null;
+  /** The brewer's basket, by its name and size. */
+  basket?: BasketUsed;
+  /** Said in the notes: the format has no puck prep. */
+  puckPrep?: PuckPrep;
   /** On a blade grinder: how coarse (the format's `grind.size`) and how long (its `setting`, in words). */
   grindSize?: string | null; grindTimeSec?: number | null;
 }
@@ -926,13 +942,14 @@ function authorRecipe(r: RecipeOut, gear: GearIn, ctx: WriteContext): Obj {
   // The drink's paragraph once (a copy already in the notes isn't repeated); a note of the person's own stays as written.
   const dn = drinkNote(r);
   const own = r.notes?.replace(OPENED_LINE, "").trim() ?? "";
-  const fn = filtersNote(r.filters);
-  const notes = [own.split("\n\n").filter((p) => p.trim() !== dn && p.trim() !== fn).join("\n\n").trim(), dn, fn].filter(Boolean).join("\n\n");
+  const fn = filtersNote(r.filters), pn = prepNote(r.puckPrep);
+  const notes = [own.split("\n\n").filter((p) => p.trim() !== dn && p.trim() !== fn && p.trim() !== pn).join("\n\n").trim(), dn, fn, pn].filter(Boolean).join("\n\n");
   return {
     title: r.name,
     ...(method ? { method: french && method === "immersion" ? "french_press" : TO_METHOD[method] } : {}),
     ...(espresso ? { basis: "yield" } : {}),
     ...(brewer ? { brewer } : {}),
+    ...(r.basket ? { basket: { id: "custom", label: basketWords(r.basket)! } } : {}),
     coffee: { value: r.doseG, unit: "gram" },
     ...(espresso ? { yield: { value: r.waterG, unit: "gram" } } : { water: { value: r.waterG, unit: "gram" } }),
     ...(r.tempC != null ? { water_temp: { value: r.tempC, unit: "celsius" } } : {}),
@@ -1196,6 +1213,11 @@ export function recipeElement(r: RecipeOut, gear: GearIn, ctx: WriteContext, car
       const kept = [withoutBlock(typeof out.notes === "string" ? out.notes : "", drinkNote(wasM)), drinkNote(nowM)].filter(Boolean).join("\n\n");
       if (kept) out.notes = kept; else delete out.notes;
     }
+  }
+  if (now.basket !== was.basket) overlay(out, fresh, ["basket"]);
+  if (now.prep !== was.prep && !notesChanged) {
+    const kept = [withoutBlock(typeof out.notes === "string" ? out.notes : "", was.prep ?? null), now.prep].filter(Boolean).join("\n\n");
+    if (kept) out.notes = kept; else delete out.notes;
   }
   if ((now.filter ?? "") !== (was.filter ?? "")) {
     overlay(out, fresh, ["filter"]);

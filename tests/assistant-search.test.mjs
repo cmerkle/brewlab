@@ -111,3 +111,50 @@ test("looked-up gear prices keep only with a page the search found, and say they
   assert.match(gear[3].warnings.join(" "), /didn't come from you or a page/);
   Object.assign(reply, was);
 });
+
+test("a draft's photo page is kept only when it's a page the search found, the person gave, or the item's own link", async () => {
+  const kept = reply.bags;
+  searched = ["https://roaster.example/lot"];
+  const own = (await call("POST", "/api/gear", { name: "Example Kettle", type: "other", url: "https://maker.example/kettle" })).body;
+  reply.bags = [{ ...kept[0], photoPages: ["https://roaster.example/lot"] }];
+  const g = (editId, ...photoPages) => ({ editId, name: null, type: null, kind: null, url: null, acquiredDate: null, price: null, priceSource: null, retiredDate: null, brand: null, details: null, units: null, burrs: null, variants: null, defaultMethod: null, automatic: null, blade: null, photoPages });
+  reply.gear = [g(own.id, "https://maker.example/kettle", "https://maker.example/kettle?other", "https://roaster.example/lot", "https://elsewhere.example/x"), g(own.id, "https://elsewhere.example/made-up")];
+  try {
+    const r = await call("POST", "/api/assistant", message);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.deepEqual(r.body.bags[0].photoPages, ["https://roaster.example/lot"]);
+    assert.deepEqual(r.body.gear[0].photoPages, ["https://maker.example/kettle", "https://roaster.example/lot"], "the item's own link and a page found, one per site");
+    assert.deepEqual(r.body.gear[1].photoPages, [], "a page from nowhere");
+    assert.match(r.body.gear[1].warnings.join(" "), /page for its photo/);
+  } finally { reply.bags = kept; reply.gear = []; await call("DELETE", `/api/gear/${own.id}`); }
+});
+
+const newGear = (o) => ({ editId: null, name: "Example Gravity Distributor 53.3 mm", type: "other", kind: "Distributor", url: null, acquiredDate: null, price: null, priceCurrency: null, priceSource: null, retiredDate: null, brand: "Example", details: null, units: null, burrs: null, variants: null, defaultMethod: null, automatic: null, blade: null, photoPages: [], ...o });
+test("a new item gets every page the search found for it, and a link among them", async () => {
+  const was = { bags: reply.bags, gear: reply.gear };
+  searched = ["https://www.maker.example/collections/tools/products/gravity-distributor-53-3mm?variant=12&utm_source=openai", "https://shop.example/gravity-distributor", "https://shop.example/another-gravity-distributor", "https://blog.example/blog/best-gravity-distributor", "https://other.example/products/tamper"];
+  try {
+    Object.assign(reply, { bags: [], gear: [newGear({ url: "https://made-up.example/x", photoPages: ["https://maker.example/products/gravity-distributor-53-3mm"], price: 45, priceCurrency: "USD", priceSource: "https://maker.example/products/gravity-distributor-53-3mm?variant=99" })] });
+    const [g] = (await call("POST", "/api/assistant", { messages: [{ role: "user", text: "Add my distributor" }] })).body.gear;
+    assert.deepEqual(g.photoPages, ["https://maker.example/products/gravity-distributor-53-3mm", "https://shop.example/gravity-distributor"], "the same product under another link counts; a blog, another product and a second page of one shop don't");
+    assert.equal(g.price, 45); assert.equal(g.url, "https://maker.example/products/gravity-distributor-53-3mm?variant=99", "its link is the page its price came from");
+    assert.doesNotMatch(g.warnings.join(" "), /link wasn't/);
+    assert.match(request.input, /complete draft without being asked/);
+  } finally { Object.assign(reply, was); }
+});
+
+test("one item can be searched for by itself: other shops, and a price only from a page found", async () => {
+  const was = { bags: reply.bags, gear: reply.gear }, find = (o) => call("POST", "/api/assistant/product", { kind: "gear", name: "Example Kettle", brand: "Example", tried: ["maker.example"], ...o });
+  searched = ["https://maker.example/kettle", "https://shop.example/products/kettle"];
+  try {
+    Object.assign(reply, { bags: [], gear: [newGear({ name: "Example Kettle", photoPages: ["https://maker.example/kettle", "https://made-up.example/kettle"], price: 80, priceCurrency: "USD", priceSource: "https://shop.example/products/kettle" })] });
+    let r = await find(); assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.deepEqual(r.body.pages, ["https://shop.example/products/kettle"], "not a shop already tried, nor a page from memory");
+    assert.equal(r.body.price, 80); assert.match(r.body.notes.join(" "), /Price found at shop\.example/);
+    assert.match(request.input, /didn't work: \["maker\.example"\]/); assert.ok(!request.input.includes("snapshot"), "nothing about the household goes along");
+    reply.gear[0].priceSource = "https://made-up.example/kettle"; r = await find(); assert.equal(r.body.price, null); assert.deepEqual(r.body.notes, []);
+    reply.gear[0].priceSource = "https://shop.example/products/kettle"; assert.equal((await find({ kind: "bags" })).body.price, null, "a coffee's price goes by its bag size");
+    assert.equal((await find({ name: "" })).status, 400);
+    await call("PUT", "/api/settings", { assistantWebSearch: false }); assert.equal((await find()).status, 403);
+  } finally { Object.assign(reply, was); await call("PUT", "/api/settings", { assistantWebSearch: true }); }
+});

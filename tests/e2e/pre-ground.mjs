@@ -97,7 +97,7 @@ try {
   await page.getByText("Pre-ground").first().waitFor();
   await fits("ground-brew-page");
   await go("brew/log");
-  await page.getByRole("button", { name: "Log a brew" }).first().click();
+  await page.getByRole("button", { name: "Add to your log" }).click(); await page.getByTestId("add-new").click();
   await page.locator("#bl-date").waitFor();
   ok(await page.getByTestId("bl-whole-bean").count() === 1, "Log a brew asks when there's no bag");
   await page.selectOption("#bl-recipe", String(recipe.id));
@@ -143,7 +143,7 @@ try {
   await page.evaluate(() => localStorage.removeItem("brewlab.activeBrew"));
   await go("brew/log");
   await page.evaluate(() => localStorage.removeItem("brewlab.activeBrew")); await page.reload();
-  await page.getByRole("button", { name: "Log a brew" }).first().click(); await page.locator("#bl-date").waitFor();
+  await page.getByRole("button", { name: "Add to your log" }).click(); await page.getByTestId("add-new").click(); await page.locator("#bl-date").waitFor();
   await page.selectOption("#bl-recipe", String(own.id)); await onGround("bl");
   ok(await page.inputValue("#bl-grind-size") === "medium", "and so does Log a brew");
   await page.selectOption("#bl-recipe", String(recipe.id));

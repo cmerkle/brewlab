@@ -459,7 +459,7 @@ try {
   // and every field matches.
   const LABEL = { turkish: "Turkish", espresso: "Espresso", moka: "Moka pot", aeropress: "AeroPress", pourover: "Pour-over (V60)",
     batch: "Drip coffee maker", immersion: "French press / immersion", coldbrew: "Cold brew", rapid: "Rapid Brewer" };
-  const FIELDS = ["brand", "type", "category", "details", "units", "burrs", "variants", "defaultMethod", "automatic", "profiles", "filterFits", "coffeejsonId", "grindRanges", "rangeInfo"];
+  const FIELDS = ["brand", "type", "category", "details", "units", "burrs", "variants", "defaultMethod", "automatic", "profiles", "filterFits", "baskets", "coffeejsonId", "grindRanges", "rangeInfo"];
   const norm = (v) => Array.isArray(v) ? (v.length ? v.map(norm) : undefined)
     : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, norm(v[k])]).filter(([, x]) => x !== undefined))
     : v === null || v === "" ? undefined : typeof v === "number" ? Math.round(v * 1e9) / 1e9 : v;
@@ -514,7 +514,9 @@ try {
       for (const [i, v] of (lib.variants ?? []).entries()) { await p.getByTestId("ge-var-add").click(); await p.fill(`#ge-var-${i}`, v); }
       await p.selectOption("#ge-dm", lib.defaultMethod);
       await p.selectOption("#ge-profiles", lib.profiles ?? "");
+      if (lib.profiles) check((await p.locator('[data-testid^="ge-baskets-group"]').count()) === lib.baskets.length, `${libId} gets its baskets with its profiles`);
       for (const [i, v] of (lib.filterFits ?? []).entries()) {
+        if (lib.profiles) { await p.getByTestId(`ge-baskets-fits-${i}-add`).click(); await p.selectOption(`#ge-baskets-fits-${i}-0`, v.fit); continue; } // the Aiden's: one in each
         await p.getByTestId("ge-fits-add").click();
         await p.selectOption(`#ge-fits-${i}`, v.fit);
       }
@@ -522,7 +524,7 @@ try {
     await p.getByRole("button", { name: "Save", exact: true }).click();
     await p.locator(".card h3", { hasText: name }).waitFor({ timeout: 5000 }).catch(() => {});
     const mine = (await (await fetch(`${BASE}/api/gear`)).json()).find((g) => g.name === name);
-    const diff = mine ? FIELDS.filter((k) => JSON.stringify(norm(mine[k])) !== JSON.stringify(norm(k === "filterFits" ? lib[k]?.map((x) => ({ fit: x.fit })) : lib[k]))) /* the shapes: which of the Aiden's baskets one is for is the library's own */ : ["(not saved)"];
+    const diff = mine ? FIELDS.filter((k) => JSON.stringify(norm(mine[k])) !== JSON.stringify(norm(lib[k]))) : ["(not saved)"];
     check(diff.length === 0, `${libId} rebuilt by hand in the gear editor matches the library copy${diff.length ? ` — differs: ${diff.map((k) => `${k}: ${JSON.stringify(norm(mine?.[k]))} ≠ ${JSON.stringify(norm(lib[k]))}`).join("; ").slice(0, 600)}` : ""}`);
   }
 
@@ -1071,9 +1073,9 @@ try {
   check(await logCount() === gN && showText === `Show ${gN} brew${gN === 1 ? "" : "s"}` && gN < logBefore,
     `filter by ${facetName} ${gName}: ${gN} of ${logBefore} brews shown, as the sheet said`);
   check(/Filters \(1 on\)/.test(await p.getByRole("button", { name: /^Filters/ }).getAttribute("aria-label")), "the filter button shows how many are on");
-  await p.getByLabel("Search brews").fill("zzzz-nothing");
+  await p.getByLabel("Search your log").fill("zzzz-nothing");
   check(await p.getByTestId("no-matches").isVisible(), "search and filters combine; nothing matching says so");
-  await p.getByLabel("Search brews").fill("");
+  await p.getByLabel("Search your log").fill("");
   await p.getByRole("button", { name: `Remove filter ${facetName}: ${gName}` }).click();
   check(await logCount() === logBefore && !(await p.getByTestId("active-filters").count()), "removing the chip shows every brew again");
   await fetch(`${BASE}/api/brews/${extra.id}`, { method: "DELETE" });
@@ -1119,8 +1121,8 @@ try {
   await reload(); // the bag was created through the API — load it
   await p.locator(`[data-testid="bag-${orig.id}"] .menu .icon-btn`).click();
   await p.getByRole("menuitem", { name: "Duplicate" }).click();
-  await p.locator('[data-testid="bag-copy-note"]').waitFor();
-  check(await p.getByRole("heading", { name: "Add another bag" }).isVisible(), "Duplicate opens “Add another bag”");
+  await p.getByRole("heading", { name: "Duplicate bag" }).waitFor();
+  check(await p.getByRole("heading", { name: "Duplicate bag" }).isVisible(), "Duplicate opens “Duplicate bag”");
   const val = (id) => p.inputValue(id);
   check((await val("#bf-name")) === "Twin Peaks" && (await val("#bf-roaster")) === "Sample Roasters" && (await val("#bf-origin")) === "Kenya", "coffee details copied");
   check((await val("#bf-roastDate")) === "2026-11-01" && (await val("#bf-purchaseDate")) === "2026-11-05", "dates copied");
@@ -1128,7 +1130,7 @@ try {
   check(!(await p.locator('[data-testid="bf-photo-picker"]').count()), "no import section on a copy");
   await p.fill("#bf-roastDate", "2026-11-03");
   await p.getByRole("button", { name: "Save bag" }).click();
-  await p.locator('[data-testid="bag-copy-note"]').waitFor({ state: "detached" });
+  await p.getByRole("heading", { name: "Duplicate bag" }).waitFor({ state: "detached" });
   const twins = (await (await fetch(`${BASE}/api/inventory`)).json()).filter((b) => b.name === "Twin Peaks");
   const copy = twins.find((b) => b.id !== orig.id);
   check(twins.length === 2, "two bags of the same coffee in the Stash");

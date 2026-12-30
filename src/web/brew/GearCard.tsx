@@ -1,5 +1,9 @@
+import { useDelete } from "./useDelete";
+import { Fragment, type ReactNode } from "react";
+import { basketNoun, basketWords, nouns } from "../../shared/basket";
 import { METHOD_LABELS } from "../../shared/grind";
 import { isBlade } from "../../shared/blade";
+import { useBrewVocab } from "./Advice";
 import type { Gear } from "../api";
 import { Menu, useData, useOneOpen } from "../ui";
 import { MetricIcon } from "../cards";
@@ -40,9 +44,9 @@ export function FoldCard({ name, summary, testId, onEdit, menu, picture, always,
 }
 
 /** A piece of gear, folded to its name and one line. */
-export function GearCard({ gear: g, photos, onEdit }: { gear: Gear; /** Something in the list has a photo. */ photos: boolean; onEdit: () => void }) {
+export function GearCard({ gear: g, photos, onEdit, onDuplicate }: { gear: Gear; /** Something in the list has a photo. */ photos: boolean; onEdit: () => void; onDuplicate: () => void }) {
   const { recipes } = useData();
-  const shapes = useFilterCatalog(), owned = useOwnedRows();
+  const shapes = useFilterCatalog(), owned = useOwnedRows(), del = useDelete();
   const used = recipes.filter((r) => r.brewerId === g.id || r.grinderId === g.id).length;
   const usedWords = used ? `${used} recipe${used > 1 ? "s" : ""}` : null;
   const ranges = Object.keys(g.grindRanges?.methods ?? {}).length;
@@ -54,7 +58,8 @@ export function GearCard({ gear: g, photos, onEdit }: { gear: Gear; /** Somethin
     grinder && !blade && !ranges ? "No conversion data yet" : null,
     usedWords,
   ].filter((x) => x && !g.name.toLowerCase().includes(x.toLowerCase())).join(" · "); // the name often says the brand already
-  const rows: [string, string][] = [
+  const noun = basketNoun(g, useBrewVocab()), perBasket = Boolean(g.baskets?.some((b) => b.fits?.length)), shape = (id: string) => shapes?.shapes.find((s) => s.id === id)?.label ?? id;
+  const rows: [string, ReactNode][] = [
     ...(grinder && blade ? [["Grind by", "Size and time (no dial)"] as [string, string]] : []),
     ...(grinder && !blade ? [
       ["Units", g.units || "Numbered settings"] as [string, string],
@@ -64,6 +69,7 @@ export function GearCard({ gear: g, photos, onEdit }: { gear: Gear; /** Somethin
     ] : []),
     ...(!grinder && g.defaultMethod ? [["Brews as", METHOD_LABELS[g.defaultMethod]] as [string, string]] : []),
     ...(g.variants?.length ? [[grinder ? "Version" : "Variants", g.variants.join(", ")] as [string, string]] : []),
+    ...(g.baskets?.length && !perBasket ? [[nouns(noun), <>{g.baskets.map((b, i) => <Fragment key={b.id}>{i > 0 && " "}<span className="nowrap">{basketWords(b)}{i < g.baskets!.length - 1 && ","}</span></Fragment>)}</>] as [string, ReactNode]] : []),
     ...(usedWords ? [["Used by", usedWords] as [string, string]] : []),
     ...owned(g),
   ];
@@ -71,11 +77,12 @@ export function GearCard({ gear: g, photos, onEdit }: { gear: Gear; /** Somethin
     <FoldCard name={g.name} summary={summary} testId={`gear-${g.id}`} onEdit={onEdit}
       picture={{ photo: g.photo, tile: photos, icon: grinder ? "grind" : "cup" }}
       always={(open) => <GearCareLines gear={g} dueOnly={!open} />}
-      menu={<Menu label={`More actions for ${g.name}`} items={[{ label: "Export Brewlab JSON…", onClick: () => exportItem("gear", g.id), testId: "export-json" }]} />}>
+      menu={<Menu label={`More actions for ${g.name}`} items={[{ label: "Duplicate", onClick: onDuplicate, testId: "duplicate" }, { label: "Export Brewlab JSON…", onClick: () => exportItem("gear", g.id), testId: "export-json" }, { label: "Delete", danger: true, onClick: () => void del.gear(g), testId: "delete" }]} />}>
       {g.details && <p className="small muted">{g.details}</p>}
       <dl className="rows">
         {rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
-        {!grinder && !!g.filterFits?.length && <div data-testid="takes-filters"><dt>Filters</dt><dd>{g.filterFits.map((x, i) => <div key={i}>{shapes?.shapes.find((s) => s.id === x.fit)?.label ?? x.fit}</div>)}</dd></div>}
+        {!grinder && (perBasket ? <div data-testid="takes-filters"><dt>{nouns(noun)} and filters</dt><dd>{g.baskets!.map((b) => <div key={b.id}>{b.fits?.length ? <><span className="muted">{basketWords(b)} · </span>{b.fits.map(shape).join(", ")}</> : basketWords(b)}</div>)}</dd></div>
+          : !!g.filterFits?.length && <div data-testid="takes-filters"><dt>Filters</dt><dd>{g.filterFits.map((x, i) => <div key={i}>{shape(x.fit)}</div>)}</dd></div>)}
       </dl>
     </FoldCard>
   );

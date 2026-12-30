@@ -413,8 +413,8 @@ const strongestBatch = (g: number) => Math.max(AIDEN_LIMITS.ratio.min, Math.ceil
 const batchRatiosText = () => [1200, 1300, 1400, 1500].map((g) => `1:${strongestBatch(g)} or weaker at ${g} g`).join(", ");
 /** How the Aiden brews, for AI prompts (Fellow's get-to-know-you guide and grind guidance). */
 export const aidenBrewText = () =>
-  `The Aiden has two baskets, and the recipe's grind category says which it uses: pourover for the single-serve basket (#2 wedge filter, up to ${AIDEN_LIMITS.singleServeMaxG} g of water, clearly finer than a batch), ` +
-  `batch for the batch basket (flat-bottom filter, more water than that, coarser for the largest batches). An amount on both baskets' lists is for the single-serve one unless a batch is asked for, and then give both baskets the same pulses. The batch basket takes at most ${AIDEN_LIMITS.batchMaxDoseG} g of coffee, so the strongest ratio depends on the water: ${batchRatiosText()}. ` +
+  `The Aiden has two baskets, and the recipe's grind category says which it uses: pourover for the single-serve basket (up to ${AIDEN_LIMITS.singleServeMaxG} g of water, clearly finer than a batch), ` +
+  `batch for the batch basket (more water than that, coarser for the largest batches). An amount on both baskets' lists is for the single-serve one unless a batch is asked for, and then give both baskets the same pulses. The batch basket takes at most ${AIDEN_LIMITS.batchMaxDoseG} g of coffee, so the strongest ratio depends on the water: ${batchRatiosText()}. ` +
   `The ratio goes in half steps. Fellow's own defaults are 96 °C, 1:16, a 2× bloom for 30 s, then 3 pulses 23 s apart for single serve and 1 for a batch: a reference, not a rule. ` +
   `Nobody pours, stirs or swirls: write no hand technique, only a bloom step and evenly spaced pulse steps that share the rest of the water equally.`;
 

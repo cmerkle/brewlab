@@ -184,10 +184,11 @@ bars("By weekday", [{ expr: `sum by (weekday) (${m("brews_by_weekday_hour_total"
 
 row("Ratings and ratios");
 // "3.5★" for the axis (a bare "3.5" would be read as a number); sorted by the numeric label.
-bars("Brew ratings (half stars)", [{ expr: `label_replace(${m("brews_by_rating_total", notNone("rating"))}, "stars", "$1★", "rating", "(.*)")` }], "stars", { w: 8, sortBy: "rating", rename: { Value: "Brews" } });
-bars("Brew ratios", [{ expr: m("brews_by_ratio_total") }], "ratio", { w: 8, rename: { Value: "Brews" }, description: "Water to coffee; under 1:4 is espresso-like." });
-stat("Rated brews", m("brews_rated_total"), { w: 4, h: 8 });
-stat("Not rated", m("brews_by_rating_total", 'rating="none"'), { w: 4, h: 8 });
+bars("Brew ratings (half stars)", [{ expr: `label_replace(${m("brews_by_rating_total", notNone("rating"))}, "stars", "$1★", "rating", "(.*)")` }], "stars", { w: 6, sortBy: "rating", rename: { Value: "Brews" } });
+bars("Brew ratios", [{ expr: m("brews_by_ratio_total") }], "ratio", { w: 6, rename: { Value: "Brews" }, description: "Water to coffee; under 1:4 is espresso-like." });
+bars("Brews against the target time", [{ expr: m("brews_by_target_time_total") }], "result", { w: 6, rename: { Value: "Brews" }, description: "Brews with a target time: within the margin in Settings counts as on target." });
+stat("Rated brews", m("brews_rated_total"), { w: 3, h: 8 });
+stat("Not rated", m("brews_by_rating_total", 'rating="none"'), { w: 3, h: 8 });
 
 row("How cups land (scales)");
 // One bar per scale: the average stop, 1–5 with 3 the middle. A stat per scale would hide the shape, so bars, sorted by scale.
@@ -236,6 +237,10 @@ stat("Your recipes", m("recipes", 'kind="own"'), { w: 4 });
 stat("Starter recipes", m("recipes", 'kind="starter"'), { w: 4 });
 stat("Favourite recipes", m("recipes_favorite"), { w: 4 });
 stat("Water recipes", `sum(${m("water_recipes")})`, { w: 4 });
+stat("Accessories", `sum(${m("accessories")})`, { w: 6, description: "Kettles, scales, tampers …, the ones still in use." });
+stat("What your gear cost", `sum(${m("gear_cost")})`, { w: 6, unit: MONEY, decimals: 0, description: "Prices of the gear still in use." });
+stat("Gear care due", m("gear_care_due"), { w: 6, description: "Care reminders due now (Settings → Brewing → Gear care).", color: { mode: "thresholds" }, thresholds: { mode: "absolute", steps: [{ color: "green", value: null }, { color: "orange", value: 1 }] } });
+stat("Filters running low", m("filters_running_low"), { w: 6, description: "Counted filters at or below the low mark in Settings.", color: { mode: "thresholds" }, thresholds: { mode: "absolute", steps: [{ color: "green", value: null }, { color: "orange", value: 1 }] } });
 
 row("Recipes and water");
 ranked("Brews by recipe", m("brews_by_recipe_total"), "recipe", { w: 12, h: 11, top: 20 });
@@ -249,6 +254,14 @@ row("Coffee filters");
 ranked("Brews by coffee filter", m("brews_by_filter_total", 'filter!="none"'), "filter", { w: 8, h: 9, description: "A brew with two filters counts under each. Brews that don't say theirs are left out." });
 ranked("Average rating by coffee filter", m("brew_rating_average_by_filter", 'filter!="none"'), "filter", { w: 8, h: 9, decimals: 2, max: 5 });
 ranked("Filters left", m("filter_left"), "name", { w: 8, h: 9, description: "The filters you count (Count what's left in the filter's editor)." });
+
+row("Baskets and puck prep");
+// Bounded by your own gear; "none" = not recorded, left out.
+ranked("Brews by basket or cap", m("brews_by_basket_total", 'basket!="none"'), "basket", { w: 8, h: 9 });
+ranked("Average rating by basket or cap", m("brew_rating_average_by_basket", 'basket!="none"'), "basket", { w: 8, h: 9, decimals: 2, max: 5 });
+ranked("Brews by puck prep step", m("brews_by_prep_total", 'prep!="none"'), "prep", { w: 8, h: 9, description: "A brew counts under each of its steps." });
+ranked("Brews by puck prep tool", m("brews_by_prep_tool_total"), "tool", { w: 12, h: 9, description: "A brew counts under each tool it was prepared with." });
+ranked("Average rating by puck prep tool", m("brew_rating_average_by_prep_tool"), "tool", { w: 12, h: 9, decimals: 2, max: 5 });
 
 row("Milk drinks");
 // What espresso and moka brews were made into, and the milk ("none" = not a drink or not recorded, left out).
@@ -317,6 +330,14 @@ bars("Cost of the coffee you brewed per month", [{ expr: m("coffee_brewed_cost_b
 pie("Spent by roaster", m("spent_by_roaster_total"), "roaster", { w: 12, unit: MONEY });
 series("Spending over time", [{ expr: m("spent_total"), legend: "all time" }, { expr: m("spent_this_year"), legend: "this year" }], { unit: MONEY, interp: "stepAfter" });
 
+row("Everything you buy");
+stat("Coffee", m("spending_total", 'kind="coffee"'), { unit: MONEY, decimals: 0, w: 6 });
+stat("Gear", m("spending_total", 'kind="gear"'), { unit: MONEY, decimals: 0, w: 6, description: "Also gear you no longer use." });
+stat("Filters", m("spending_total", 'kind="filters"'), { unit: MONEY, decimals: 0, w: 6, description: "Every pack with a price." });
+stat("Together", `sum(${m("spending_total")})`, { unit: MONEY, decimals: 0, w: 6 });
+bars("Spent per month on coffee, gear and filters", ["coffee", "gear", "filters"].map((k) => ({ expr: `sum by (month) (${m("spending_by_month_total", `kind="${k}"`)})` })), "month",
+  { w: 24, h: 9, unit: MONEY, stacking: "normal", sortBy: "month", rename: { "Value #A": "Coffee", "Value #B": "Gear", "Value #C": "Filters" }, color: { mode: "palette-classic" }, description: "What has a price and a date." });
+
 row("Discover, backups and the instance");
 stat("Board editions", m("discover_editions"), { w: 4 });
 stat("Last board refresh", `${m("discover_last_refresh_timestamp_seconds")} * 1000`, { unit: "dateTimeFromNow", w: 4 });
@@ -332,17 +353,20 @@ stat("AI provider", m("ai_configured"), { w: 4, h: 8, colorMode: "none", mapping
 row("Caffeine");
 const caffeineToday = "caffeine_estimated_window_milligrams", caffeineAvg = "caffeine_daily_average_window_milligrams";
 const caffeineForPerson = (name, window) => `max by (job, instance, person_id) (${m(name, `person_id!="household",window="${window}"`)})`;
-stat("Household caffeine today", m(caffeineToday, 'person_id="household",window="today"'), { w: 6, h: 7, unit: "suffix: mg", decimals: 0,
-  description: "Estimated caffeine in logged coffee since local midnight. A shared brew counts once." });
-stat("Household daily average (7 days)", m(caffeineAvg, 'person_id="household",window="7d"'), { w: 6, h: 7, unit: "suffix: mg/day", decimals: 0 });
+stat("Household caffeine today", m(caffeineToday, 'person_id="household",window="today"'), { w: 4, h: 7, unit: "suffix: mg", decimals: 0,
+  description: "Estimated caffeine since local midnight, from logged coffee and drinks you added. A shared brew counts once." });
+stat("Household daily average (7 days)", m(caffeineAvg, 'person_id="household",window="7d"'), { w: 4, h: 7, unit: "suffix: mg/day", decimals: 0 });
+stat("Not brewed here (7 days)", m("caffeine_not_brewed_window_milligrams", 'person_id="household",window="7d"'), { w: 4, h: 7, unit: "suffix: mg", decimals: 0, description: "From drinks added by hand (Add caffeine)." });
 table("Personal caffeine intake", [
   { expr: caffeineForPerson(caffeineToday, "today") },
   { expr: caffeineForPerson(caffeineAvg, "7d") },
   { expr: m("caffeine_daily_limit_milligrams") },
-], { w: 12, h: 7, decimals: 0, description: "Account IDs match Brewlab household members. Shared brews split evenly.",
+], { w: 12, h: 7, decimals: 0, description: "Account IDs match Brewlab household members. Shared brews split by how much each person drank (evenly unless they said).",
   rename: { person_id: "Account ID", "Value #A": "Today (mg)", "Value #B": "7-day avg (mg/day)", "Value #C": "Daily limit (mg)" } });
-bars("Estimated household caffeine by day", [{ expr: `sum by (day) (${m("caffeine_estimated_by_day_milligrams", 'person_id="household"')})` }], "day",
-  { w: 24, unit: "suffix: mg", decimals: 0, toTime: "YYYY-MM-DD", showValue: "never", spacing: 120, sortBy: "day", rename: { Value: "Estimated caffeine" } });
+const byDay = (name) => `sum by (day) (${m(name, 'person_id="household"')})`, allDay = byDay("caffeine_estimated_by_day_milligrams"), addedDay = byDay("caffeine_not_brewed_by_day_milligrams");
+// The day stays text: two merged queries can't turn it into a time.
+bars("Estimated household caffeine by day", [{ expr: `${allDay} - (${addedDay} or ${allDay} * 0)` }, { expr: addedDay }], "day",
+  { w: 24, unit: "suffix: mg", decimals: 0, showValue: "never", spacing: 120, sortBy: "day", stacking: "normal", color: { mode: "palette-classic" }, rename: { "Value #A": "Brewed", "Value #B": "Not brewed here" } });
 
 /* ---------- the dashboard ---------- */
 const dashboard = {

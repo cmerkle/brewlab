@@ -70,10 +70,10 @@ try {
   check(await p.getByTestId("photo-library").count() === 1, "Back returns to the Photos view");
 
   // The log's search narrows the photos; the view is remembered.
-  await p.getByLabel("Search brews").fill("Photo Test Older");
+  await p.getByLabel("Search your log").fill("Photo Test Older");
   await p.waitForFunction(() => document.querySelectorAll('[data-testid="photo-tile"]').length === 1);
   check(await tiles.count() === 1, "search narrows the photos");
-  await p.getByLabel("Search brews").fill("");
+  await p.getByLabel("Search your log").fill("");
   await p.reload();
   await tiles.first().waitFor();
   check(true, "Photos stays the view after a reload");
@@ -81,7 +81,7 @@ try {
   check(/rated 4\.5 stars/.test(await tiles.first().getAttribute("aria-label")), "a tile's name includes its rating");
 
   // At the end, focus moves to the button that still works; the open photo comes back after a reload (a fold).
-  await p.getByLabel("Search brews").fill("Photo Test Latte");
+  await p.getByLabel("Search your log").fill("Photo Test Latte");
   await p.waitForFunction(() => document.querySelectorAll('[data-testid="photo-tile"]').length === 2);
   await tiles.first().click();
   await viewer.waitFor();
@@ -100,16 +100,16 @@ try {
   await p.setViewportSize({ width: 390, height: 664 });
   await p.locator("button.back-btn").first().click();
   await viewer.waitFor({ state: "detached" });
-  await p.getByLabel("Search brews").fill("");
+  await p.getByLabel("Search your log").fill("");
 
   // Times with different offsets sort by the instant: B (23:30 UTC) is newer than A (01:00 at +04:00 = 21:00 UTC).
   await api("POST", "/api/brews", { ...base, coffee: "Offset Test A", photos: [await upload()], brewedAt: "2026-12-01T01:00:00+04:00" });
   await api("POST", "/api/brews", { ...base, coffee: "Offset Test B", photos: [await upload()], brewedAt: "2026-11-30T23:30:00Z" });
   await p.reload();
-  await p.getByLabel("Search brews").fill("Offset Test");
+  await p.getByLabel("Search your log").fill("Offset Test");
   await p.waitForFunction(() => document.querySelectorAll('[data-testid="photo-tile"]').length === 2);
   check(/Offset Test B/.test(await tiles.first().getAttribute("aria-label")), "photos sort by the instant, not the text");
-  await p.getByLabel("Search brews").fill("");
+  await p.getByLabel("Search your log").fill("");
 
   await p.getByTestId("log-view-list").click();
   await p.locator('[data-testid^="brew-"]').first().waitFor();

@@ -29,8 +29,8 @@ if (has("--verify")) {
 const built = path.join(root, "dist/server.js"), newest = Math.max(...[...files(path.join(root, "src"))].map((f) => fs.statSync(f).mtimeMs));
 if (!fs.existsSync(built) || fs.statSync(built).mtimeMs < newest) { console.log("The build is older than the source: run `npm run build` first."); process.exit(1); }
 
-const page = val("--page"), view = val("--view"), usual = ["Duo outer portrait", "^iPhone \\(6.1.*portrait", "iPhone SE portrait", "Duo inner landscape", "Desktop"];
-const sizes = has("--all") ? ["iPhone", "Duo outer", "Duo inner (portrait|landscape)", "Split View", "Large foldable", "Desktop"] : view ? [view] : page ? usual.slice(0, 2) : usual;
+const page = val("--page"), view = val("--view"), usual = ["Duo outer portrait", "^iPhone \\(6.1.*portrait", "Split View portrait", "iPhone SE portrait", "Duo inner landscape", "Desktop"];
+const sizes = has("--all") ? ["iPhone", "Duo outer", "Duo inner (portrait|landscape)", "Split View", "Large foldable", "Desktop"] : view ? [view] : page ? usual.slice(0, 3) : usual;
 const PARTS = 5, jobs = [];
 for (const s of sizes) { if (page) jobs.push({ view: s, part: "" }); else { for (let i = 1; i <= PARTS; i++) jobs.push({ view: s, part: `${i}/${PARTS}` }); jobs.push({ view: s, part: "auth" }); } }
 if (!page) jobs.push({ view: "", part: "fold" });

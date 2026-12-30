@@ -60,6 +60,8 @@ try {
     "Use the blade grinder": { ...empty, recipes: [{ ...noRecipe, editId: recipe.id, grinderId: blade.id }] },
     "Grind it 12 seconds": { ...empty, recipes: [{ ...noRecipe, editId: recipe.id, grindTimeSec: 12 }] },
     "I used the blade grinder": { ...empty, brews: [{ ...noBrew, editId: brew.id, grinderId: blade.id, grindSize: "medium", grindTimeSec: 14 }] },
+    "It used my test water": { ...empty, brews: [{ ...noBrew, editId: brew.id, waterId: water.id }] },
+    "Make it with my test water": { ...empty, recipes: [{ ...noRecipe, editId: recipe.id, waterId: water.id }] },
     "Rate the brew": { ...empty, brews: [{ ...noBrew, editId: brew.id, rating: 4.5 }] },
     "It was an oat latte": { ...empty, brews: [{ ...noBrew, editId: shot.id, drink: "Latte", milkG: 200, milkType: "Oat" }] },
     "Make the pour-over a latte": { ...empty, brews: [{ ...noBrew, editId: brew.id, drink: "Latte", milkG: 200, milkType: null }] },
@@ -146,6 +148,8 @@ try {
     assert.equal(a.waterG, 300);
     assert.deepEqual(a.steps.map((s) => s.targetWaterG), [60, 300], "the steps follow the water, as in the editor");
   }, ["Water: 250 g → 300 g", "Steps: water targets scaled to the new water"]);
+  await applyEach("It used my test water", "Brew changed", "brews", brew.id, ["waterId", "waterName", "drinkers"], (a) => assert.deepEqual([a.waterId, a.waterName], [water.id, "Apply test water"]), ["Water recipe: — → Apply test water"]);
+  await applyEach("Make it with my test water", "Recipe changed", "recipes", recipe.id, ["waterId", "waterName"], (a) => assert.equal(a.waterId, water.id), ["Water recipe: — → Apply test water"]);
   await applyEach("Rate the brew", "Brew changed", "brews", brew.id, ["rating", "drinkers"], (a) => assert.equal(a.rating, 4.5));
   // A drink on an espresso brew applies in one tap; on a pour-over it would be dropped, so it opens the editor instead.
   await applyEach("It was an oat latte", "Brew changed", "brews", shot.id, ["drink", "milkG", "milkType", "drinkers"], (a) => assert.deepEqual([a.drink, a.milkG, a.milkType], ["Latte", 200, "Oat"]),

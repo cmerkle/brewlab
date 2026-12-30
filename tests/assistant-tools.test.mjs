@@ -279,6 +279,8 @@ test("brew_setup sets a Fellow Aiden up as Brew setup does: basket, dial amounts
   assert.equal(lib.items[0].takesAidenProfiles, true);
 });
 
+/** A bag action has none of caffeine's fields. */
+const none = { name: null, mg: null, date: null, time: null };
 test("drafts can change existing items, several at once, and actions are checked", async () => {
   use("openai-compatible");
   next = () => null;
@@ -288,15 +290,19 @@ test("drafts can change existing items, several at once, and actions are checked
   const stock = (await call("POST", "/api/water", { name: "Test stock", concentrate: true, baseId: "distilled", volume: 1, volumeUnit: "L", additives: [] })).body;
   const plain = (await call("POST", "/api/water", { name: "Plain", baseId: "distilled", volume: 1, volumeUnit: "L", additives: [] })).body;
   Object.assign(final, {
-    brews: [{ editId: brew.id, coffee: null, inventoryId: null, recipeId: null, brewedOn: null, brewerId: null, grinderId: null, doseG: null, waterG: null, tempC: null, grindSetting: 45, rating: 4.5, tasteTags: [], processTags: [], notes: null, totalTimeSec: null },
+    brews: [{ editId: brew.id, coffee: null, inventoryId: null, recipeId: null, waterId: stock.id, brewedOn: null, brewerId: null, grinderId: null, doseG: null, waterG: null, tempC: null, grindSetting: 45, rating: 4.5, tasteTags: [], processTags: [], notes: null, totalTimeSec: null },
       { editId: 999999, coffee: null, inventoryId: null, recipeId: null, brewedOn: null, brewerId: null, grinderId: null, doseG: null, waterG: null, tempC: null, grindSetting: null, rating: 2, tasteTags: [], processTags: [], notes: null, totalTimeSec: null }],
     bags: [{ ...empty, editId: open.id, price: 18 }, { ...empty, editId: 999999, name: "Ghost" }],
     waters: [{ editId: null, name: "Soft", baseId: "nope", volume: 1, volumeUnit: "L", additives: [{ concentrateId: null, additiveId: "epsom-salt", name: "Epsom salt", amount: 0.1, unit: "g" }, { concentrateId: null, additiveId: "made-up", name: "Mystery drops", amount: 2, unit: "drops" }, { concentrateId: null, additiveId: "epsom-salt", name: "Epsom salt", amount: 3, unit: "drops" },
       { concentrateId: stock.id, additiveId: null, name: "Test stock", amount: 5, unit: "g" }, { concentrateId: plain.id, additiveId: null, name: "Plain", amount: 5, unit: "g" }], notes: null }],
-    actions: [{ type: "use_coffee", bagId: open.id, grams: 20 }, { type: "use_coffee", bagId: noSize.id, grams: 20 }, { type: "finish_bag", bagId: old.id, grams: null }],
+    actions: [{ type: "use_coffee", bagId: open.id, grams: 20, date: "2024-03-02" }, { type: "use_coffee", bagId: noSize.id, grams: 20 }, { type: "finish_bag", bagId: old.id, grams: null },
+      { type: "add_caffeine", bagId: open.id, grams: 3, name: " Example latte ", mg: 75, date: "2024-03-02", time: "08:15" }, { type: "add_caffeine", name: "Later", mg: 50, date: "2999-01-01", time: "8am" },
+      { type: "add_caffeine", name: "No amount", mg: null }, { type: "add_caffeine", name: "A vat", mg: 99999 }],
   });
-  const r = (await ask()).body;
+  const reply = await ask(), r = reply.body;
+  assert.equal(reply.status, 200, r.error);
   assert.equal(r.brews.length, 1, "a brew that isn't in your log can't be changed"); assert.equal(r.brews[0].editId, brew.id);
+  assert.equal(r.brews[0].waterId, null, "a concentrate isn't brewed with"); assert.match(r.brews[0].warnings.join(" "), /isn't one of your water recipes/);
   assert.equal(r.brews[0].grindSetting, null, "a change is checked against the brew's own grinder");
   assert.match(r.brews[0].warnings.join(" "), /outside Small grinder's dial/, "a draft's note goes on that draft");
   assert.doesNotMatch(r.warnings.join(" "), /outside Small grinder's dial/, "…not on the reply");
@@ -310,7 +316,9 @@ test("drafts can change existing items, several at once, and actions are checked
   assert.equal(r.waters[0].additives[3].concentrateId, stock.id, "your own concentrate stays linked"); assert.equal(r.waters[0].additives[3].additiveId, null);
   assert.equal(r.waters[0].additives[4].concentrateId, null, "a water that isn't a concentrate isn't one");
   assert.match(r.waters[0].warnings.join(" "), /Plain isn't one of your concentrates/);
-  assert.deepEqual(r.actions, [{ type: "use_coffee", bagId: open.id, grams: 20 }], "no size, or already finished: left out");
+  assert.deepEqual(r.actions, [{ type: "use_coffee", bagId: open.id, grams: 20, ...none, date: "2024-03-02" }, { type: "add_caffeine", bagId: null, grams: null, name: "Example latte", mg: 75, date: "2024-03-02", time: "08:15" },
+    { type: "add_caffeine", bagId: null, grams: null, ...none, name: "Later", mg: 50 }], "no size, already finished, or no usable amount of caffeine: left out");
+  assert.match(r.warnings.join(" "), /Later wasn't a valid past day/); assert.match(r.warnings.join(" "), /how many mg/); assert.match(r.warnings.join(" "), /A vat was left out/);
   assert.match(r.warnings.join(" "), /No size lot has no bag size/);
   assert.equal((await call("GET", `/api/inventory/${open.id}`)).body.unloggedG, 0, "an action never runs by itself");
   Object.assign(final, { brews: [], bags: [], waters: [], actions: [] });
@@ -323,7 +331,7 @@ test("bag actions are offered only for a bag they can change", async () => {
   const fresh = await mk({ name: "Fresh lot" }), opened = await mk({ name: "Opened lot", openedDate: "2024-01-02" });
   const done = await mk({ name: "Done lot", openedDate: "2024-01-02", finishedDate: "2024-01-20" });
   const frozen = await mk({ name: "Frozen lot", frozenPeriods: [{ from: "2024-01-03T10:00:00.000Z", to: null }] });
-  const act = (type, bag) => ({ type, bagId: bag.id, grams: null });
+  const act = (type, bag) => ({ ...none, type, bagId: bag.id, grams: null });
   Object.assign(final, { actions: [act("open_bag", fresh), act("open_bag", opened), act("unopen_bag", opened), act("unopen_bag", fresh), act("unfinish_bag", done)] });
   let r = (await ask()).body;
   assert.deepEqual(r.actions, [act("open_bag", fresh), act("unopen_bag", opened), act("unfinish_bag", done)]);
@@ -336,7 +344,7 @@ test("bag actions are offered only for a bag they can change", async () => {
   r = (await ask()).body;
   assert.deepEqual(r.actions, [], "a finished bag only goes back to the Stash");
   const sized = await mk({ name: "Sized lot", amountG: 200 });
-  const left = (bag, grams) => ({ type: "set_remaining", bagId: bag.id, grams });
+  const left = (bag, grams) => ({ ...none, type: "set_remaining", bagId: bag.id, grams });
   Object.assign(final, { actions: [left(sized, 200), left(sized, 0), left(sized, 250), left(fresh, 100), left(sized, null)] });
   r = (await ask()).body;
   assert.deepEqual(r.actions, [left(sized, 200), left(sized, 0)], "what's left: 0 to the bag size, for a bag with a size");

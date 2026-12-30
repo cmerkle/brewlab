@@ -1,7 +1,7 @@
-// When a grinder, brewer or accessory was bought, for how much, and whether it's still used: the same three fields in every editor,
+// When a grinder, brewer, accessory or filter was bought, for how much, and (not filters) whether it's still used: the same fields in every editor,
 // the same lines on every card, and the folded list of what's no longer used (src/shared/gear.ts).
 import type { Gear } from "../api";
-import { Field, fmtDate, UnitInput, Switch, useData, useMoney, DateInput } from "../ui";
+import { Field, fmtDate, PriceInput, Switch, useData, useMoney, DateInput } from "../ui";
 import { inUse } from "../../shared/gear";
 import { dayKey } from "../../shared/insights";
 
@@ -14,17 +14,17 @@ export const ownedBody = (f: Owned, src: Source): Record<string, string | number
   return Object.fromEntries((["acquiredDate", "price", "retiredDate"] as const).filter((k) => f[k] !== was[k]).map((k) => [k, f[k] === "" ? null : f[k]]));
 };
 
-export function OwnedFields({ value, onChange }: { value: Owned; onChange: (patch: Partial<Owned>) => void }) {
+export function OwnedFields({ value, onChange, retire = true }: { /** False: no "No longer used" (filters). */ retire?: boolean; value: Owned; onChange: (patch: Partial<Owned>) => void }) {
   const money = useMoney(), { limits } = useData();
   const today = dayKey(new Date());
   return (
     <div className="group" data-testid="gear-owned">
       <Field label="Date acquired" htmlFor="go-acquired"><DateInput id="go-acquired" label="date acquired" max={today} value={value.acquiredDate} onChange={(acquiredDate) => onChange({ acquiredDate })} /></Field>
-      <Field label="Price" htmlFor="go-price"><UnitInput unit={money.code} id="go-price" value={value.price} onChange={(price) => onChange({ price })} min={limits?.price.min} max={limits?.price.max} decimals={money.decimals} /></Field>
-      <Field label="No longer used" htmlFor="go-retired" info="Keeps it on your past recipes and brews, but it isn't offered for new ones and has no care reminders.">
+      <Field label="Price" htmlFor="go-price"><PriceInput currency={money.code} id="go-price" value={value.price} onChange={(price) => onChange({ price })} min={limits?.price.min} max={limits?.price.max} /></Field>
+      {retire && <><Field label="No longer used" htmlFor="go-retired" info="Keeps it on your past recipes and brews, but it isn't offered for new ones and has no care reminders.">
         <Switch id="go-retired" checked={Boolean(value.retiredDate)} onChange={(on) => onChange({ retiredDate: on ? today : "" })} />
       </Field>
-      {value.retiredDate && <Field label="Since" htmlFor="go-retired-on"><DateInput always id="go-retired-on" max={today} value={value.retiredDate} onChange={(v) => v && onChange({ retiredDate: v })} /></Field>}
+      {value.retiredDate && <Field label="Since" htmlFor="go-retired-on"><DateInput always id="go-retired-on" max={today} value={value.retiredDate} onChange={(v) => v && onChange({ retiredDate: v })} /></Field>}</>}
     </div>
   );
 }
@@ -32,7 +32,7 @@ export function OwnedFields({ value, onChange }: { value: Owned; onChange: (patc
 /** A card's lines about it, as label and value. */
 export function useOwnedRows() {
   const money = useMoney();
-  return (g: Gear): [string, string][] => [
+  return (g: Source & object): [string, string][] => [
     ...(g.acquiredDate ? [["Acquired", fmtDate(g.acquiredDate)] as [string, string]] : []),
     ...(g.price != null ? [["Price", money.fmt(g.price)] as [string, string]] : []),
     ...(g.retiredDate ? [["No longer used", `since ${fmtDate(g.retiredDate)}`] as [string, string]] : []),

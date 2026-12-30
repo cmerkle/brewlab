@@ -1,6 +1,11 @@
+import { useDelete } from "./useDelete";
+import { aidenBaskets, basketNoun, mergeBaskets, nouns, usualNoun } from "../../shared/basket";
+import { useBasketFields, type BasketForm } from "./BasketSelect";
+import { useBrewVocab } from "./Advice";
+import { copyName } from "../../shared/copy";
 import { BLADE_GRINDER, isBlade } from "../../shared/blade";
 import { AiDraftNote, AI_EDIT_NOTE, useReportEdits, type DraftProps } from "./AiDraft";
-import { PROFILE_FORMATS } from "../../shared/aiden";
+import { AIDEN_PROFILES, PROFILE_FORMATS } from "../../shared/aiden";
 import { exportItem } from "../ItemsTransfer";
 import { CareFields, GearCareLines, careForm, careFromForm } from "./GearCare";
 import { LibraryRecipes, brewerOffer, type BrewerOffer } from "../Setup";
@@ -29,9 +34,11 @@ const TYPES = [
 type GearSection = (typeof TYPES)[number]["id"];
 const GEAR_TAB_PREF = "gear.tab";
 export const gearEditArg = (id: string) => `edit_${id}`;
+export const filterEditArg = (id: number) => `filter_${id}`;
 export const gearTabHref = (t: GearSection) => `#/brew/gear/${TYPES.find((x) => x.id === t)!.slug}`;
 /** What the address says: a tab, or a piece of gear on its own tab (a link from before the tabs has its bare id); else the tab last used on this device. */
-function gearRoute(arg: string, gear: GearT[]): { tab: GearSection; editId: string | null } {
+function gearRoute(arg: string, gear: GearT[]): { tab: GearSection; editId: string | null; filterId?: number } {
+  if (/^filter_\d+$/.test(arg)) return { tab: "filter", editId: null, filterId: Number(arg.slice(7)) }; // one filter (Insights' spending)
   if (arg === "other") arg = "accessories"; // the tab's address before 0.27
   const named = TYPES.find((t) => t.slug === arg);
   // Filters are their own table (Filters.tsx), so `filter` is never a gear item's type.
@@ -68,13 +75,14 @@ export function GearAddMenu({ active, onImport }: { active: string; onImport: ()
 
 export function Gear({ arg }: { arg: string }) {
   const { gear, filters, recipes, settings, refreshCare, loaded } = useData();
-  const { tab, editId } = gearRoute(arg, gear);
+  const { tab, editId, filterId } = gearRoute(arg, gear);
   const shapes = useFilterCatalog();
   useEffect(() => { if (loaded) setPref(GEAR_TAB_PREF, tab); }, [tab, loaded]);
   const [land, setLand] = useState<GearSection | null>(null); // the tab to show once the open dialogs are closed
   // Someone else's brew, or a day gone by, may have made something due since the app opened.
   useEffect(() => { if (settings.gearCare.enabled) refreshCare().catch(() => {}); }, [settings.gearCare.enabled, refreshCare]);
   const [editing, setEditing] = useState<GearT | "new" | null>(null);
+  const [copying, setCopying] = useState<GearT | null>(null);
   const [picking, setPicking] = useState(false);
   const kind: GearTab = tab === "brewer" ? "brewer" : "grinder";
   const [blank, setBlank] = useState<GearTab>(kind);
@@ -87,7 +95,7 @@ export function Gear({ arg }: { arg: string }) {
     if (g.type === "brewer") setOffer(await brewerOffer(g, filters));
   };
   // Changing the address while a dialog is open would rewrite the dialog's own history entry (Back then goes wrong), so wait for it to go.
-  const busy = Boolean(picking || editing || offer);
+  const busy = Boolean(picking || editing || copying || offer);
   useEffect(() => {
     if (!land || busy) return;
     let timer = 0;
@@ -114,8 +122,8 @@ export function Gear({ arg }: { arg: string }) {
   };
   return (
     <div className="stack">
-      {tab === "filter" && <FiltersTab />}
-      {tab === "other" && <AccessoriesTab onEdit={setEditing} onAdd={() => setEditing("new")} />}
+      {tab === "filter" && <FiltersTab openId={filterId} onLeft={() => setLand("filter")} />}
+      {tab === "other" && <AccessoriesTab onEdit={setEditing} onDuplicate={setCopying} onAdd={() => setEditing("new")} />}
       {TYPES.filter((t) => t.id === tab && t.id !== "filter" && t.id !== "other").map((t) => {
         const items = gear.filter((g) => g.type === t.id);
         return (
@@ -124,7 +132,7 @@ export function Gear({ arg }: { arg: string }) {
             {loaded && items.length === 0 && <div className="card"><h2>No {t.label.toLowerCase()} yet</h2>
               <div className="row wrap"><button className="primary" onClick={() => setPicking(true)}>Add from the library</button></div></div>}
             <UsedThenRetired items={items}>{(list) => <div className="cards gear-cards">
-              {list.map((g) => <GearCard key={g.id} gear={g} photos={items.some((x) => x.photo)} onEdit={() => setEditing(g)} />)}
+              {list.map((g) => <GearCard key={g.id} gear={g} photos={items.some((x) => x.photo)} onEdit={() => setEditing(g)} onDuplicate={() => setCopying(g)} />)}
             </div>}</UsedThenRetired>
           </section>
         );
@@ -133,6 +141,8 @@ export function Gear({ arg }: { arg: string }) {
       {editing && !convert && (editing === "new" ? tab === "other" : editing.type === "other")
         ? <AccessoryEditor item={editing === "new" ? null : editing} onClose={close} onCreated={(g) => void added(g)} onConvert={() => setConvert(true)} />
         : editing && <GearEditor item={editing === "new" ? null : editing} startType={blank} onClose={close} onCreated={(g) => void added(g)} />}
+      {copying && (copying.type === "other" ? <AccessoryEditor item={null} copyOf={copying} onClose={() => setCopying(null)} />
+        : <GearEditor item={null} copyOf={copying} onClose={() => setCopying(null)} />)}
       {offer && <LibraryRecipes brewer={offer} onClose={() => setOffer(null)} onDone={() => { setOffer(null); setPicking(false); }} />}
     </div>
   );
@@ -140,22 +150,27 @@ export function Gear({ arg }: { arg: string }) {
 
 type RangeForm = Partial<Record<Method, { low: number | null; high: number | null }>>;
 
-export type AssistantGearDraft = { kind?: string | null; url?: string | null; acquiredDate?: string | null; price?: number | null; retiredDate?: string | null; name: string | null; type: GearT["type"] | null; brand: string | null; details: string | null; units: string | null; burrs: string | null; variants?: string[] | null; defaultMethod: Method | null; automatic?: boolean | null; /** A blade grinder (no dial). */ blade?: boolean | null };
+export type AssistantGearDraft = { baskets?: { name: string; grams: number | null }[] | null; photo?: string | null; photoPages?: string[]; photoId?: string | null; kind?: string | null; url?: string | null; acquiredDate?: string | null; price?: number | null; retiredDate?: string | null; name: string | null; type: GearT["type"] | null; brand: string | null; details: string | null; units: string | null; burrs: string | null; variants?: string[] | null; defaultMethod: Method | null; automatic?: boolean | null; /** A blade grinder (no dial). */ blade?: boolean | null };
 /**
  * `template`: a library entry (with `draft`: only its date, price and no longer used) (GET /api/catalog/gear/:id) to start from: its specs, cited ranges and their source are
  * filled in, and Save installs it from the library (linked, so library updates still apply), then saves any changes.
  */
-export function GearEditor({ item, startType = "grinder", template, onClose, draft, onSaved, onCreated, resume, onEdit, warnings, aiEdit, changes, onDiscard }: { item: GearT | null; /** A blank one's type (the tab it was added from). */ startType?: "grinder" | "brewer"; template?: GearT; onClose: () => void; draft?: AssistantGearDraft; onSaved?: () => void; /** A new item, once saved. */ onCreated?: (g: GearT) => void } & DraftProps) {
+export function GearEditor({ item, copyOf, startType = "grinder", template, onClose, draft, onSaved, onCreated, resume, onEdit, warnings, aiEdit, changes, onDiscard }: { item: GearT | null; /** A new one starting from this one. */ copyOf?: GearT; /** A blank one's type (the tab it was added from). */ startType?: "grinder" | "brewer"; template?: GearT; onClose: () => void; draft?: AssistantGearDraft; onSaved?: () => void; /** A new item, once saved. */ onCreated?: (g: GearT) => void } & DraftProps) {
   const rangeHelp = useInfo("grind ranges", item?.library?.hasRanges && !item.library.rangesDiffer && !item.library.unitsDiffer
     ? <p data-testid="library-same">Same as the gear library's entry.</p> : null);
-  const { reload, toast, recipes, act, care } = useData();
+  const { reload, toast, recipes, act, care, gear } = useData();
+  const brewVocab = useBrewVocab();
   const [unitFactor, setUnitFactor] = useState<number | null>(null);
   // Editing pre-fills the saved ranges (copied from the library when the gear was added).
-  const src = item ?? template ?? null;
+  const src = item ?? template ?? copyOf ?? null;
+  // What the saved item already has, so only what differs is sent (a duplicate sends everything it starts with).
+  const has = item ?? template ?? null;
+  // A duplicate of library gear is installed from the library too, so it keeps following it.
+  const libraryId = template?.id ?? (copyOf?.library ? copyOf.catalogId : null);
   const base: GrindRanges | null = src?.grindRanges ?? null;
   const used = useUsedValues();
   const [f, setF] = useState({
-    name: src?.name ?? draft?.name ?? "",
+    name: copyOf ? copyName(copyOf.name, gear.map((g) => g.name)) : src?.name ?? draft?.name ?? "",
     type: (src?.type ?? (draft ? draft.type ?? "other" : startType)) as GearT["type"],
     brand: src?.brand ?? draft?.brand ?? "",
     details: src?.details ?? draft?.details ?? "",
@@ -168,6 +183,8 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
     category: (src?.category ?? (draft?.type === "grinder" && draft.blade ? BLADE_GRINDER : "")) as string,
     coffeejsonId: src?.coffeejsonId ?? "",
     filterFits: (src?.filterFits ?? []) as FilterFit[],
+    baskets: (src?.baskets ?? mergeBaskets(null, draft?.baskets ?? [])) as BasketForm[],
+    basketName: (src?.basketName ?? null) as string | null,
     step: base?.step ?? null as number | null,
     stepless: base?.stepless === true,
     min: base?.min ?? null as number | null,
@@ -181,8 +198,8 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
     secondaryEnabled: Boolean(base?.secondaryLabel),
     direction: base?.direction ?? "coarser-up" as "coarser-up" | "finer-up",
     care: careForm(src?.care),
-    photo: src?.photo ?? null as string | null,
-    ...ownedForm(item ?? draft),
+    photo: src?.photo ?? draft?.photo ?? null as string | null,
+    ...ownedForm(item ?? draft ?? (copyOf && { price: copyOf.price })),
     ...((resume?.f ?? {}) as {}),
     // Edits kept by a version before 0.26 have them as one text with commas.
     ...(typeof resume?.f?.variants === "string" ? { variants: resume.f.variants.split(",").map((s: string) => s.trim()).filter(Boolean) as string[] } : {}),
@@ -265,6 +282,8 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
         missing.length ? `Couldn't estimate ${missing.join(", ")}.` : ""].filter(Boolean).join(" "),
     );
   };
+  const noun = basketNoun(f, brewVocab), aiden = f.profiles === AIDEN_PROFILES;
+  const usual = usualNoun(f, brewVocab), baskets = useBasketFields({ id: "ge-baskets", brewerId: item?.id ?? null, noun, called: f.basketName ?? usual, words: [...new Set([...(brewVocab?.basketWords ?? []), usual])], onCalled: (v) => set("basketName", v), values: f.baskets, own: f.filterFits, aiden, onChange: (v, own) => setF((x) => ({ ...x, baskets: v, ...(own ? { filterFits: own } : {}) })) });
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
   // A blade grinder has no dial, burrs or ranges: none of that is asked for, or saved.
   const blade = f.type === "grinder" && f.category === BLADE_GRINDER, dial = f.type === "grinder" && !blade;
@@ -304,8 +323,12 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
         : null;
     }
     // Its own care intervals: sent only when changed (always left alone while reminders are off, when the fields aren't shown).
-    const ownCare = JSON.stringify(f.care) === JSON.stringify(careForm(src?.care)) ? null : careFromForm(f.care, f, care.tasks);
+    const ownCare = JSON.stringify(f.care) === JSON.stringify(careForm(has?.care)) ? null : careFromForm(f.care, f, care.tasks);
     if (ownCare && "error" in ownCare) return setError(ownCare.error);
+    const nameless = f.type === "brewer" ? f.baskets.findIndex((x) => !x.name.trim()) : -1;
+    if (nameless >= 0) { setError(`Give the new ${noun.toLowerCase()} a name.`); document.getElementById(`ge-baskets-${nameless}`)?.focus(); return; }
+    const twice = f.type === "brewer" ? f.baskets.find((x, i) => x.name.trim() && f.baskets.some((y, j) => j < i && y.name.trim().toLowerCase() === x.name.trim().toLowerCase())) : undefined;
+    if (twice) return setError(`Two ${nouns(noun).toLowerCase()} are called ${twice.name.trim()}. Give each its own name.`);
     const body = {
       ...(ownCare ? { care: ownCare.care } : {}),
       name: f.name, type: f.type, brand: f.brand || null, details: f.details || null,
@@ -315,10 +338,12 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
       defaultMethod: f.type === "brewer" ? f.defaultMethod : null, automatic: f.type === "brewer" ? f.automatic : null, profiles: f.type === "brewer" ? f.profiles : null, grindRanges,
       category: f.category || null,
       ...ownedBody(f, item),
-      ...(f.photo !== (src?.photo ?? null) ? { photo: f.photo } : {}),
+      ...(f.photo !== (has?.photo ?? null) ? { photo: f.photo } : {}),
       // Unchanged: left as it is (library gear keeps following the library's id until you set one).
-      ...(f.type === "brewer" && JSON.stringify(f.filterFits) !== JSON.stringify(src?.filterFits ?? []) ? { filterFits: f.filterFits.filter((x: FilterFit) => x.fit) } : {}),
-      ...(f.coffeejsonId.trim() !== (src?.coffeejsonId ?? "") ? { coffeejsonId: f.coffeejsonId.trim().toLowerCase() } : {}),
+      ...(f.type === "brewer" && (copyOf?.library || JSON.stringify(f.baskets) !== JSON.stringify(has?.baskets ?? [])) ? { baskets: f.baskets.map((x) => ({ ...x, fits: x.fits?.filter(Boolean) ?? null })) } : {}),
+      ...(f.type === "brewer" ? { basketName: f.basketName?.trim() && f.basketName.trim().toLowerCase() !== usual.toLowerCase() ? f.basketName.trim() : null } : {}),
+      ...(f.type === "brewer" && (copyOf?.library || JSON.stringify(f.filterFits) !== JSON.stringify(has?.filterFits ?? [])) ? { filterFits: f.filterFits.filter((x: FilterFit) => x.fit) } : {}),
+      ...(f.coffeejsonId.trim() !== ((copyOf?.library ? copyOf : has)?.coffeejsonId ?? "") ? { coffeejsonId: f.coffeejsonId.trim().toLowerCase() } : {}),
       ...(dial
         ? { rangeInfo: {
             confidence: info.confidence ?? null,
@@ -331,12 +356,12 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
     try {
       let created: GearT | undefined;
       if (item) await api.put(`/api/gear/${item.id}`, body);
-      else if (template) {
-        const copy = installed.current ??= await api.post<GearT>("/api/gear/from-catalog", { catalogId: template.id });
+      else if (libraryId) {
+        const copy = installed.current ??= await api.post<GearT>("/api/gear/from-catalog", { catalogId: libraryId });
         created = copy;
         // A draft's price and dates aren't the library's, so they're sent even when nothing was edited here.
-        if (draft || JSON.stringify({ f, spans, cannot, notes, ranges, info }) !== opened)
-          await api.put(`/api/gear/${copy.id}`, { ...body, name: f.name === template.name ? copy.name : f.name });
+        if (draft || copyOf || JSON.stringify({ f, spans, cannot, notes, ranges, info }) !== opened)
+          await api.put(`/api/gear/${copy.id}`, { ...body, name: f.name === template?.name ? copy.name : f.name });
       }
       else created = await api.post<GearT>("/api/gear", body);
       await reload(item?.type === "brewer" ? ["gear", "recipes", "brews"] : ["gear", "recipes"]);
@@ -348,19 +373,13 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
       setError(e.message);
     } finally { setSaving(false); }
   };
+  const del = useDelete();
   const remove = async () => {
-    if (!item) return;
-    const n = recipes.filter((r) => r.brewerId === item.id || r.grinderId === item.id).length;
-    if (!confirm(`Delete ${item.name}?${n ? ` ${n} recipe(s) keep working with the recorded name "${item.name}".` : ""}`)) return;
-    const ok = await act(async () => {
-      await api.del(`/api/gear/${item.id}`);
-      await reload(["gear", "recipes", "brews"]);
-    }, `${item.name} deleted`);
-    if (ok) onClose();
+    if (item && await del.gear(item)) onClose();
   };
 
   return (
-    <FullScreen title={item ? `Edit ${item.name}` : template ? `Add ${template.name}` : draft && askType ? "Add gear" : `Add a ${f.type}`} onClose={close}
+    <FullScreen title={item ? `Edit ${item.name}` : template ? `Add ${template.name}` : draft && askType ? "Add gear" : `${copyOf ? "Duplicate" : "Add a"} ${f.type}`} onClose={close}
       footer={<div className="row">{item && <button className="danger" onClick={remove}>Delete</button>}<button onClick={close}>Cancel</button><button className="primary grow" disabled={saving || uploading} onClick={save}>{uploading ? "Adding photo…" : "Save"}</button></div>}>
       <div className="stack form grouped">
         {/* A library entry opened from an assistant draft (it has the draft's props) says so too; its specs and ranges are
@@ -532,26 +551,31 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
         )}
         {f.type === "brewer" && (
           <div className="group">
-            <ListFields id="ge-var" label="Sizes and baskets" item="size or basket" values={f.variants} onChange={(v) => set("variants", v)} placeholder="e.g. 02, Double basket" />
+            <ListFields id="ge-var" label="Sizes" item="size" values={f.variants} onChange={(v) => set("variants", v)} placeholder={f.defaultMethod === "espresso" ? "e.g. 54 mm portafilter" : "e.g. 02"} />
             <Field label="Grind category" htmlFor="ge-dm" info="Which grind range on your grinders this brewer uses. Recipes can still pick another (e.g. a Switch as pour-over).">
               <select id="ge-dm" value={f.defaultMethod ?? ""} onChange={(e) => set("defaultMethod", (e.target.value || null) as Method | null)}>
                 <option value="" disabled>Choose…</option>
                 {METHODS.map((m) => <option key={m} value={m}>{METHOD_LABELS[m]}</option>)}
               </select>
             </Field>
-            {f.profiles ? <div className="field" data-testid="ge-automatic-fixed"><span className="label">Brews by itself</span><span className="muted">Yes, with its own brew screen</span></div> : <Field label="Brews by itself" htmlFor="ge-automatic" info="For a drip coffee maker: you fill it, press start and it does the rest. Brewing on it shows what to do at the machine instead of the pour timer.">
+            {f.profiles ? <div className="field static-row" data-testid="ge-automatic-fixed"><span className="label">Brews by itself</span><span className="muted">Yes</span></div> : <Field label="Brews by itself" htmlFor="ge-automatic" info="For a drip coffee maker: you fill it, press start and it does the rest. Brewing on it shows what to do at the machine instead of the pour timer.">
               <Switch id="ge-automatic" checked={f.automatic} onChange={(v) => set("automatic", v)} aria-label="Brews by itself" />
             </Field>}
-            <FitFields id="ge-fits" label="Filters it takes" values={f.filterFits} onChange={(v) => set("filterFits", v)}
-              info="The shapes of filter that go in it." />
+            {!f.baskets.length && <FitFields id="ge-fits" label="Filters it takes" values={f.filterFits} onChange={(v) => set("filterFits", v)} info="The shapes of filter that go in it." />}
+            {!f.baskets.length && baskets.first}
             <Field label="Brew profiles" htmlFor="ge-profiles" info="For a brewer you can program. Its own settings then replace the standard ones in its recipes, and a recipe can be sent straight to it. For a Fellow Aiden, connect your Fellow account in Settings → Brewing. Leave it at None for any other brewer.">
-              <select id="ge-profiles" value={f.profiles ?? ""} onChange={(e) => set("profiles", e.target.value || null)}>
+              <select id="ge-profiles" value={f.profiles ?? ""} onChange={(e) => {
+                const profiles = e.target.value || null, on = profiles === AIDEN_PROFILES;
+                // An Aiden comes with its two baskets, and each of its baskets says how it's run.
+                setF((x) => ({ ...x, profiles, baskets: !on ? x.baskets.map(({ mode: _m, ...b }) => b) : x.baskets.length ? x.baskets.map((b) => ({ ...b, mode: b.mode ?? (/batch/i.test(b.name) ? "batch" : "ss") })) : aidenBaskets(x.filterFits) }));
+              }}>
                 <option value="">None</option>
                 {Object.entries(PROFILE_FORMATS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
               </select>
             </Field>
           </div>
         )}
+        {baskets.groups}
         <div className="group">
         <Field label="Details" htmlFor="ge-details" info={dial ? "Free text — e.g. microns per click (a note only; the converter doesn't use it)." : undefined}>
           <textarea id="ge-details" rows={2} value={f.details} onChange={(e) => set("details", e.target.value)} />
@@ -588,14 +612,15 @@ function SuggestToLibrary({ item, onClose }: { item: GearT; onClose: () => void 
   const [confidence, setConfidence] = useState<string>(item.rangeInfo?.confidence ?? "manufacturer");
   const [source, setSource] = useState(item.rangeInfo?.source ?? "");
   const [note, setNote] = useState(item.rangeInfo?.note ?? "");
+  const [basketsSource, setBasketsSource] = useState("");
   const [entry, setEntry] = useState<LibraryEntry | null>(null);
   const hasRanges = item.type === "grinder" && Boolean(item.grindRanges && Object.keys(item.grindRanges.methods ?? {}).length);
   useEffect(() => {
     const t = setTimeout(() => {
-      api.post<LibraryEntry>(`/api/gear/${encodeURIComponent(item.id)}/library-entry`, { confidence, source, note }).then(setEntry).catch(() => {});
+      api.post<LibraryEntry>(`/api/gear/${encodeURIComponent(item.id)}/library-entry`, { confidence, source, note, basketsSource }).then(setEntry).catch(() => {});
     }, 250);
     return () => clearTimeout(t);
-  }, [item.id, confidence, source, note]);
+  }, [item.id, confidence, source, note, basketsSource]);
   const copy = async () => {
     if (await copyText(entry!.json)) toast("Copied");
     else toast("Couldn't copy — select the text instead", "err");
@@ -634,6 +659,10 @@ function SuggestToLibrary({ item, onClose }: { item: GearT; onClose: () => void 
             </Field>
           </>
         )}
+        {entry?.kind === "new" && !!item.baskets?.length && <>
+          <Field label="Baskets link (optional)" htmlFor="sg-baskets"><input id="sg-baskets" type="url" inputMode="url" placeholder="https://…" value={basketsSource} onChange={(e) => setBasketsSource(e.target.value)} autoCapitalize="off" spellCheck={false} /></Field>
+          <p className="muted small">The maker's page or manual that shows the baskets. Without it, they're left out.</p>
+        </>}
         {!entry && <p className="muted">Preparing…</p>}
         {entry && (
           <>

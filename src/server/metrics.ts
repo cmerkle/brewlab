@@ -22,7 +22,10 @@ import { BREW_FACETS, withBags, type FilterBag, type FilterBrew } from "../share
 import { restState } from "../shared/stash.js";
 import { bagStats, effectiveWindow } from "../shared/coffee.js";
 import { stepWord } from "../shared/suggest.js";
-import { brewDate } from "../shared/insights.js";
+import { brewDate, filterSpendEvents, gearSpendEvents, spendEvents } from "../shared/insights.js";
+import { againstTarget } from "../shared/target.js";
+import { prepToolNames } from "../shared/puckprep.js";
+import { careItems } from "./routes-care.js";
 import { caffeineShareMg } from "../shared/caffeine.js";
 
 type Labels = Record<string, string | number | null | undefined>;
@@ -109,6 +112,17 @@ export function collect(db: DB, now = new Date()): Family[] {
     const drinkers = (b.drinkers as { id: number; drank?: boolean; drankShare: number }[]).filter((d) => d.drank !== false);
     for (const drinker of drinkers) addCaffeine(String(drinker.id), day, b.caffeineMg * drinker.drankShare);
   }
+  // Drinks nobody brewed here: in the totals, and on their own (never their names: free text).
+  const notBrewed = new Map([...caffeine.keys()].map((id) => [id, new Map<string, number>()] as const));
+  for (const c of db.prepare("SELECT userId, mg, drankAt FROM caffeine_drinks").all() as { userId: number; mg: number; drankAt: string }[]) {
+    const day = localDay(new Date(c.drankAt));
+    if (day > today) continue;
+    for (const person of ["household", String(c.userId)]) {
+      addCaffeine(person, day, c.mg);
+      const own = notBrewed.get(person);
+      own?.set(day, (own.get(day) ?? 0) + c.mg);
+    }
+  }
   const oldestCaffeineDay = localDay(since(400));
   const dailyCaffeine: Family["samples"] = [], caffeineWindows: Family["samples"] = [], caffeineAverages: Family["samples"] = [];
   for (const [person_id, intake] of caffeine) {
@@ -128,7 +142,11 @@ export function collect(db: DB, now = new Date()): Family[] {
     }
   }
   add("caffeine_estimated_by_day_milligrams", "Estimated caffeine on logged days in the last 400 local days, by account ID or household.", "gauge", dailyCaffeine);
-  add("caffeine_estimated_window_milligrams", "Estimated caffeine from logged coffee in the selected local-day window, by how much each person drank (an even share unless they said).", "gauge", caffeineWindows);
+  add("caffeine_estimated_window_milligrams", "Estimated caffeine from logged coffee and drinks entered by hand in the selected local-day window, by how much each person drank (an even share unless they said).", "gauge", caffeineWindows);
+  add("caffeine_not_brewed_by_day_milligrams", "The part of a day's caffeine from drinks not brewed here (entered by hand), last 400 local days, by account ID or household.", "gauge",
+    [...notBrewed].flatMap(([person_id, own]) => [...own].filter(([day]) => day >= oldestCaffeineDay).sort(([a], [b]) => a.localeCompare(b)).map(([day, value]) => ({ labels: { person_id, day }, value }))));
+  add("caffeine_not_brewed_window_milligrams", "Caffeine from drinks not brewed here in the selected local-day window.", "gauge",
+    [...notBrewed].flatMap(([person_id, own]) => windows.map(([window, days]) => ({ labels: { person_id, window }, value: [...own].reduce((sum, [day, mg]) => sum + (day >= localDay(since(days)) ? mg : 0), 0) }))));
   add("caffeine_daily_average_window_milligrams", "Estimated caffeine per calendar day in the selected window, including days without a cup, from the first cup logged.", "gauge", caffeineAverages);
   add("caffeine_daily_limit_milligrams", "Configured personal daily caffeine limit by account ID.", "gauge", [...caffeine.keys()]
     .filter((id) => id !== "household").map((person_id) => ({ labels: { person_id }, value: (person_id === "1" ? settings : getSettings(db, Number(person_id))).dailyCaffeineLimitMg })));
@@ -226,6 +244,21 @@ export function collect(db: DB, now = new Date()): Family[] {
     add(`coffee_used_by_${dim}_grams_total`, `Coffee brewed by ${word}, in grams.`, "counter", rows.map(([v, e]) => ({ labels: { [dim]: v }, value: e.grams })));
     add(`brew_rating_average_by_${dim}`, `Average brew rating by ${word} (rated brews only).`, "gauge", rows.filter(([, e]) => e.rN).map(([v, e]) => ({ labels: { [dim]: v }, value: e.rSum / e.rN })));
   }
+
+  one("milk_used_grams_total", "Milk in the drinks made, in grams (brews with an amount).", brews.reduce((a, b: any) => a + (b.milkG ?? 0), 0), "counter");
+  // Against the target time, as the app says it (within the margin in Settings counts as on target).
+  const tookSec = (b: any): number | null => b.totalTimeSec ?? (b.timeline ? JSON.parse(b.timeline)?.finishSec : null) ?? null; // the timer's own finish, like the brew's page
+  const onTime = brews.filter((b: any) => b.targetSec != null && tookSec(b) != null).map((b: any) => againstTarget(tookSec(b)!, b.targetSec, settings.targetMarginPct).state);
+  add("brews_by_target_time_total", "Brews with a target time and a time: on target, short of it or over it.", "counter", ([["in", "on target"], ["short", "short"], ["long", "over"]] as const).map(([state, result]) => ({ labels: { result }, value: onTime.filter((x) => x === state).length })));
+
+  // The tools puck prep was done with, each once per brew (the steps are the "prep" facet). Brews without one aren't here.
+  const tools = new Map<string, { label: string; n: number; rSum: number; rN: number }>();
+  for (const b of brews) for (const name of prepToolNames(b.puckPrep)) {
+    const k = name.toLowerCase(), e = tools.get(k) ?? { label: name, n: 0, rSum: 0, rN: 0 };
+    e.n++; if (b.rating != null) { e.rSum += b.rating; e.rN++; } tools.set(k, e);
+  }
+  add("brews_by_prep_tool_total", "Brews by puck prep tool (each tool a brew was prepared with counts it).", "counter", [...tools.values()].map((e) => ({ labels: { tool: e.label }, value: e.n })));
+  add("brew_rating_average_by_prep_tool", "Average brew rating by puck prep tool (rated brews only).", "gauge", [...tools.values()].filter((e) => e.rN).map((e) => ({ labels: { tool: e.label }, value: e.rSum / e.rN })));
 
   /* ---------------- brew history (labels, so a dashboard has the whole history from the first scrape) ---------------- */
   const month = (iso: string) => localDay(new Date(iso)).slice(0, 7);
@@ -358,6 +391,21 @@ export function collect(db: DB, now = new Date()): Family[] {
   const count = (sql: string) => (db.prepare(sql).get() as { n: number }).n;
   add("gear_items", "Gear by type.", "gauge", ["grinder", "brewer", "other"].map((t) => ({ labels: { type: t }, value: count(`SELECT COUNT(*) n FROM gear_items WHERE type='${t}'`) })));
   add("gear_cost", "What the gear still in use cost (its prices, in the household's currency), by type.", "gauge", ["grinder", "brewer", "other"].map((t) => ({ labels: { type: t }, value: (db.prepare("SELECT COALESCE(SUM(price), 0) n FROM gear_items WHERE type=? AND retiredDate IS NULL").get(t) as { n: number }).n })));
+  // Accessories by type, in Brewlab's words or your own.
+  add("accessories", "Accessories by type, the ones still in use.", "gauge",
+    (db.prepare("SELECT COALESCE(NULLIF(TRIM(kind), ''), 'none') kind, COUNT(*) n FROM gear_items WHERE type='other' AND retiredDate IS NULL GROUP BY 1 ORDER BY 1").all() as { kind: string | null; n: number }[]).map((x) => ({ labels: { kind: x.kind }, value: x.n })));
+  one("gear_care_due", "Gear care reminders due now (0 while reminders are off).", careItems(db, 1, now).filter((x) => x.due).length);
+  // Everything bought: coffee, gear (put away too: it was paid for) and filters (every pack), like Insights' spending chart.
+  const gearRows = db.prepare("SELECT price, acquiredDate FROM gear_items").all() as { price: number | null; acquiredDate: string | null }[];
+  const filterRows = (db.prepare("SELECT * FROM coffee_filters").all() as any[]).map((f) => filterRow(db, f));
+  const sum = (l: (number | null | undefined)[]) => l.reduce((a: number, x) => a + (x ?? 0), 0);
+  add("spending_total", "Money spent, by what on: coffee, gear or filters.", "counter", ([["coffee", sum(bagRows.map((b) => b.price))], ["gear", sum(gearRows.map((g) => g.price))],
+    ["filters", sum(filterRows.flatMap((f) => [f.price, ...f.packs.map((p: { price: number }) => p.price)]))]] as const).map(([kind, value]) => ({ labels: { kind }, value })));
+  add("spending_by_month_total", "Money spent per month by what on, for what has a date.", "counter", ([["coffee", spendEvents(bagRows)], ["gear", gearSpendEvents(gearRows)], ["filters", filterSpendEvents(filterRows)]] as const).flatMap(([kind, { events }]) => {
+    const by = new Map<string, number>();
+    for (const e of events) { const k = localDay(e.date).slice(0, 7); by.set(k, (by.get(k) ?? 0) + e.value); }
+    return [...by].sort((a, b) => a[0].localeCompare(b[0])).map(([k, value]) => ({ labels: { month: k, kind }, value }));
+  }));
   one("coffee_filters", "Coffee filters in Gear (how many kinds, not how many are left).", count("SELECT COUNT(*) n FROM coffee_filters"));
   const papers = (db.prepare("SELECT * FROM coffee_filters ORDER BY name COLLATE NOCASE, id").all() as any[]).map((f) => filterRow(db, f)).filter((f) => f.left != null);
   add("filter_left", "How many of a coffee filter are left, for the ones being counted (Count what's left).", "gauge", papers.map((f) => ({ labels: { id: f.id, name: f.name, brand: f.brand }, value: f.left })));

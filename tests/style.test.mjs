@@ -35,9 +35,11 @@ const DIALOGS = {
   "brew/RecommendBrew.tsx": ["dialog: Recommend a brew"],
   "brew/ScaleDialog.tsx": ["dialog: Resume brew, grinder gone", "dialog: Brew setup", "dialog: Brew setup, a step"],
   "brew/Stash.tsx": ["dialog: Choose a recipe", "dialog: Freeze bag", "dialog: Usage history", "dialog: Finish bag", "dialog: Edit bag"],
+  "brew/UseCoffee.tsx": ["dialog: Use coffee", "dialog: Edit use"],
   "brew/Water.tsx": ["dialog: Water library", "dialog: Water editor"],
   "discover/Discover.tsx": ["dialog: Log a coffee", "dialog: Add to avoid list", "dialog: Add candidate"],
   "filters.tsx": ["dialog: Filter brews"],
+  "insights/CaffeineDrink.tsx": ["dialog: Add caffeine"],
   "insights/Drill.tsx": ["Insights origin drill"],
 };
 
@@ -48,6 +50,10 @@ test("text sizes come from the --fs-* scale (SVG text in charts uses the drawing
 
 test("weights are 400, 500, 600 or 700", () => {
   none(values("font-weight").filter((l) => !/^(400|500|600|700|inherit|normal)$/.test(l.value)), "use 400, 500, 600 or 700");
+});
+
+test("a thin divider is a strip --hair high: a border under 1px on an empty ::before vanishes in Safari", () => {
+  none(lines.filter((l) => /::(before|after)[^{]*\{[^}]*border(-\w+)?: 0?\.\d+px/.test(l.text)), "use height: var(--hair) and a background");
 });
 
 test("corners come from the --radius-* sizes (4px or less for ticks and bars)", () => {
@@ -184,4 +190,11 @@ test("a unit is inside its box: never beside it, never in the label", () => {
     for (const m of s.matchAll(/label="([^"]*\((?:g|ml|oz|%|ppm|days?|seconds|minutes|hours|GH, ppm|KH, ppm|g,[^)]*|g ground|brews)\)[^"]*)"/g)) if (m[1] !== "Coffee (g)") bad.push(`${f}: label "${m[1]}"`);
   }
   assert.deepEqual(bad, [], "use UnitInput");
+});
+
+test("a price is typed in PriceInput, which always shows its cents", () => {
+  const bad = [];
+  for (const f of readdirSync(root, { recursive: true }).map(String).filter((x) => x.endsWith(".tsx")))
+    for (const m of readFileSync(new URL(f, root), "utf8").matchAll(/<(?:NumInput|UnitInput)\b[^\n]*?(?:id="[^"]*price"|money\.code|priceCurrency)[^\n]*/gi)) bad.push(`${f}: ${m[0].slice(0, 80)}`);
+  assert.deepEqual(bad, [], "use PriceInput");
 });

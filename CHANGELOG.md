@@ -1,5 +1,50 @@
 # Changelog
 
+## 0.28.0
+
+- **Photos from product pages.** Ask the assistant to add photos to your gear, filters or coffees, or give it a product link. Each card shows the photos
+  found on the page: pick one and tap Apply, or Apply all. An item that already has a photo shows it beside the new ones, and nothing is saved until you say so.
+- New gear and filters from the assistant come filled in: with web search on it looks up the details, today's price, a link and photos by itself, and tries other shops when the first ones have no photo or price.
+  Each found price says where it's from, since it may not be what you paid.
+- **From a link.** The photo field for gear, accessories, filters and coffees can also take a photo from a product page, without AI.
+- Brewlab reads the page itself and keeps its own copy of the photo, so it stays if the shop removes it. Shops that block automatic requests say so.
+- **Send photos to the assistant.** The camera button beside the message box adds up to four photos (or paste them): a coffee bag, a grinder, a written recipe, or a
+  shopping cart or order to add what's in it, prices included. A photo you sent can become an item's photo or go on a brew.
+- **Latte art advice.** Ask "How's my latte art?" and the assistant looks at the photos on your own latest milk drink; ask if you're getting better and it compares
+  several. The photos it looked at are shown under its answer. It doesn't score them.
+- Filters have a price and a date acquired, and *Add a pack* takes them for each new pack. Insights' spending chart shows filters on their own or with everything else;
+  they're used up, so they aren't part of what your gear cost.
+- **Duplicate** is in the ⋯ menu of every recipe, brew, coffee, water, filter, grinder, brewer and accessory. It opens a new entry filled in from that one, and nothing is saved
+  until you tap Save. (*Copy recipe* used to save straight away.)
+- **Baskets and caps.** List the baskets of any brewer in its editor, as many as you have, each with the filters that go in it and how much coffee it's made for. An AeroPress has caps instead, such as
+  Standard and Flow control, and any brewer's can be called something else. Recipes and brews say which one they use, Brew setup starts with it and offers its filters, and a dose that's too big for a basket is pointed out. Dialing in treats another
+  basket or cap as another setup, and Insights compares them. The Aiden's single-serve and batch baskets are listed the same way, and you can add your own.
+- **Puck prep.** Espresso recipes and brews can list how the puck was prepared: each step (spray, shake, WDT, distribute, tamp, or your own) with the gear you used for it, in the order you drag them
+  into. Brew setup starts with the recipe's steps, or the last ones used on that machine, and the timer shows them before you start the shot. Dialing in points out when they changed.
+- A new espresso recipe starts at 18 g to 36 g with one step, or at your basket's size, and Log a brew starts at 1:2. The timer's words fit a shot too.
+- The assistant's cards for new gear, coffee and recipes say what each one is: type, brand, price or amounts.
+- **Caffeine from drinks you didn't brew.** *Add caffeine…* in the Brew Log's + menu records a drink from a café, with how much caffeine it had and when. It counts toward your day's caffeine and
+  daily limit, not your brews, coffee used or ratings.
+- The Brew Log's + is a menu: *Log a brew…*, *Use coffee…* (pick a coffee and how much, without opening the Stash) and *Add caffeine…*.
+- On iPhone, the lines between rows of a form or a menu no longer go missing at some scroll positions.
+- A date with a time is two fields, so everything in a form lines up.
+- The assistant can add caffeine from a drink you didn't brew: tell it what you had and confirm.
+- *Use coffee* takes a date and time, and is the same form from the Brew Log, a bag's ⋯ menu and its usage history. It shows what's left in the bag. What you typed there or in *Add caffeine…* survives folding the phone.
+- A frozen bag that's used up offers *Mark finished* first, on its Stash card and its page.
+- The assistant can set the water recipe on a brew or recipe.
+- Sharing a recipe as CoffeeJSON says when its water recipe, secondary grind or roast level can't go along.
+- Prometheus and the Grafana dashboard have puck prep tools, spending on coffee, gear and filters, accessories, gear care due and the caffeine you didn't brew. The dashboard also shows brews against their target time, baskets, puck prep steps and what your gear cost.
+- Added caffeine and *Use coffee* show in the Brew Log between your brews, as short rows you can tap to change, duplicate or delete. The log's filters can show only those, with their total, and the date range covers them too. They don't count as brews.
+- Insights → Setup shows how many brews each puck prep tool was used for.
+- A recipe's ⋯ menu is at the top right of its card, open or closed, and has *Edit*.
+- Removing a basket that recipes use asks first, and brews made with it keep it.
+- A use of coffee dated on a phone in another time zone than the server opens the bag on the right day.
+- *Delete* is in every item's ⋯ menu, also for gear, filters, waters and brews in the log. It asks first.
+- New accessory types: blind shaker and dosing cup, under Puck prep, and milk pitcher.
+- A toggle in a form, such as Whole bean / Pre-ground, is exactly as wide as the fields around it.
+- Settings pickers that don't fit beside their label fill the row below it.
+- Prices always show their cents ($285.80, not $285.8), in the fields and everywhere they're listed.
+
 ## 0.27.0
 
 - **Photos of your gear.** Add a photo to a grinder, brewer or filter in its editor. It shows on its card in Gear, and large with a tap when the card is open. Like bag

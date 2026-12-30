@@ -21,7 +21,7 @@ try {
   assert.equal(await page.locator("#c-price").inputValue(), "");
   currency = "USD";
   await page.getByRole("button", { name: "Fetch", exact: true }).click();
-  await page.waitForFunction(() => document.querySelector("#c-price")?.value === "25");
+  await page.waitForFunction(() => document.querySelector("#c-price")?.value === "25.00");
   await page.selectOption("#c-origin", "__custom");
   await page.fill("#c-origin-custom", "Custom Region");
   await page.selectOption("#c-processMethod", "__custom");

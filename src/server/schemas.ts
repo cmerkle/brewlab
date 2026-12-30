@@ -1,3 +1,6 @@
+import { MAX_DRINK_MG } from "../shared/caffeine.js";
+import { MAX_PREP } from "../shared/puckprep.js";
+import { MAX_BASKETS } from "../shared/basket.js";
 import { BREW_PHOTO_PATH, GEAR_PHOTO_PATH, MAX_BREW_PHOTOS } from "../shared/brew-photos.js";
 import { CATEGORIES, GearCareOwnSchema } from "./catalog.js";
 import { z } from "zod";
@@ -80,6 +83,16 @@ const usedFilters = z.array(z.object({
   id: z.number().int().nullable().optional(), name: str(200), n: z.number().int().min(1).max(9, "At most 9 of one filter").default(1), place: z.enum(FILTER_PLACES).nullable().optional(),
 })).max(MAX_KEPT, `At most ${MAX_KEPT} filters in a brew`).nullable().optional();
 
+/** The basket a recipe asks for or a brew used (one of its brewer's; a name alone for one it doesn't have). Null = not recorded; left out = kept. */
+const usedBasket = z.object({ id: str(120), name: z.string().trim().min(1, "Give the basket a name").max(100), grams: z.number().positive().max(200, "A basket holds at most 200 g").nullable().optional() }).nullable().optional();
+
+/** Puck prep steps and the accessory for each. Null = not recorded; left out = kept. */
+const usedPrep = z.array(z.object({ step: z.string().trim().min(1, "Name the puck prep step").max(60), id: str(100), name: str(200) })).max(MAX_PREP, `At most ${MAX_PREP} puck prep steps`).nullable().optional();
+
+/** A drink you didn't brew, for the day's caffeine. */
+export const CaffeineDrinkSchema = z.object({ name: z.string().trim().min(1, "Say what you had").max(100), mg: z.number({ error: "Enter how much caffeine it had" }).positive("Enter how much caffeine it had").max(MAX_DRINK_MG, `At most ${MAX_DRINK_MG} mg`),
+  drankAt: z.string().refine((x) => /^\d{4}-\d{2}-\d{2}T/.test(x) && !Number.isNaN(Date.parse(x)), "Enter a valid date and time") });
+
 export const RecipeSchema = z.object({
   name: z.string().trim().min(1, "Name is required").max(200),
   brewerId: str(100),
@@ -107,6 +120,8 @@ export const RecipeSchema = z.object({
   inventoryId: z.number().int().nullable().optional(),
   /** Coffee filters: null = not recorded, [] = none used. Left out = kept. */
   filters: usedFilters,
+  basket: usedBasket,
+  puckPrep: usedPrep,
   waterId: z.number().int().nullable().optional(),
   waterName: str(200),
   /** The roast the recipe was written for (a roast level; null = the roast nudge's baseline). */
@@ -174,6 +189,8 @@ export const BrewSchema = z.object({
   }).optional(),
   /** Coffee filters: null = not recorded, [] = none used. Left out = kept. */
   filters: usedFilters,
+  basket: usedBasket,
+  puckPrep: usedPrep,
   waterId: z.number().int().nullable().optional(),
   waterName: str(200),
   /** How it tasted (your own) and how it went (the brewer's): tags, like a bag's tasting notes. */
@@ -225,6 +242,7 @@ export const WaterSchema = z.object({
 const filterCount = (least: number) => z.number({ error: "Enter how many" }).int("Enter a whole number").min(least, `Enter at least ${least}`).max(100000, "Enter at most 100000");
 /** A grinder's, brewer's or filter's photo, uploaded with POST /api/gear-photos. Omit to keep it; null removes it. */
 const gearPhoto = z.string().regex(GEAR_PHOTO_PATH, "Invalid photo reference").nullable().optional();
+const boughtPack = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Dates must be YYYY-MM-DD"), price: num("price", "Price") });
 export const FilterSchema = z.object({
   /** How many there are now: starts or corrects the count; null stops it; left out keeps it as it is. */
   count: filterCount(0).nullable().optional(),
@@ -239,10 +257,15 @@ export const FilterSchema = z.object({
   notes: str(2000),
   source: linkUrl,
   photo: gearPhoto,
+  /** What the first pack cost and when it was bought, and the packs bought since: omit to keep them. */
+  price: optNum("price", "Price"),
+  acquiredDate: date,
+  packs: z.array(boughtPack).max(500).optional(),
 });
 
-/** A pack added to a counted filter (routes-filters.ts). */
-export const FilterPackSchema = z.object({ add: filterCount(1), left: z.number({ error: "Say how many were left" }).int() });
+/** Another pack (routes-filters.ts): added to a counted filter, and what it cost when `price` is given. A filter that isn't counted only takes the cost. */
+export const FilterPackSchema = z.object({ add: filterCount(1).optional(), left: z.number({ error: "Say how many were left" }).int().optional(), price: optNum("price", "Price"), date, opId: z.string().regex(/^[\w-]{8,64}$/, "Invalid operation id.").optional() })
+  .refine((p) => p.add == null || p.left != null, "Say how many were left").refine((p) => p.add != null || p.price != null, "Enter how many, or what it cost");
 export const PastBrewsSchema = z.object({ ids: z.array(z.number().int()).min(1, "Choose some brews").max(20000), undo: z.boolean().default(false) });
 
 /** Elevation in metres (src/shared/elevation.ts). */
@@ -393,6 +416,10 @@ export const GearSchema = z.object({
   /** Brew-profile format a brewer takes ("aiden" = Fellow Aiden), or null. */
   profiles: z.enum(Object.keys(PROFILE_FORMATS) as [string, ...string[]]).nullable().optional(),
   /** The filter shapes a brewer takes ([] = none said). Omit to keep them. */
+  /** What it calls its baskets (null = the usual word for its method). Left out = kept. */
+  basketName: z.string().trim().max(20).nullable().optional(),
+  /** The baskets it has. Left out = kept. */
+  baskets: z.array(z.object({ id: str(120), name: z.string().trim().max(100), grams: z.number({ error: "A basket's size must be a number" }).positive("A basket's size must be more than 0 g").max(200, "A basket holds at most 200 g").nullable().optional(), fits: z.array(z.string().min(1).max(60)).max(MAX_FITS).nullable().optional(), mode: z.enum(["ss", "batch"]).nullable().optional() })).max(MAX_BASKETS).nullable().optional(),
   filterFits: z.array(z.object({ fit: z.string().min(1).max(60), methods: z.array(z.enum(METHODS)).max(METHODS.length).optional() })).max(MAX_FITS).nullable().optional(),
   /** The same model's id in CoffeeJSON's gear registry ("hario-v60"), or null. Omit to keep it. */
   coffeejsonId: z.preprocess((x) => (typeof x === "string" ? x.trim().toLowerCase() : x),

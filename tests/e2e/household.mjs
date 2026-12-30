@@ -144,7 +144,7 @@ try {
 
   // Who drank this: the admin logs a brew for both of them.
   await p.goto(`${BASE}/#/brew/log`);
-  await p.getByRole("button", { name: "Log a brew manually" }).click();
+  await p.getByRole("button", { name: "Add to your log" }).click(); await p.getByTestId("add-new").click();
   const bf = p.locator('[data-testid="brew-form"]');
   await bf.getByLabel("Coffee (g)").fill("20");
   await bf.locator("#bl-water").fill("320");
@@ -168,7 +168,7 @@ try {
   }
 
   // Made for Sam only: unticking yourself hides your tasting fields and needs someone else ticked.
-  await p.getByRole("button", { name: "Log a brew manually" }).click();
+  await p.getByRole("button", { name: "Add to your log" }).click(); await p.getByTestId("add-new").click();
   await bf.getByLabel("Coffee (g)").fill("18");
   await bf.locator("#bl-water").fill("300");
   check(await bf.getByText("Your rating").count() + await bf.getByText("Rating", { exact: true }).count() > 0, "your rating is asked while you drank it");

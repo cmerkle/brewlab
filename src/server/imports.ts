@@ -12,6 +12,7 @@ import https from "node:https";
 import net from "node:net";
 import zlib from "node:zlib";
 import ipaddr from "ipaddr.js";
+import { imagesInHtml, rememberPagePhotos, shopifyImages } from "./page-photos.js";
 import { llmEnabled, readLabelWithVision, researchSupported, lookupBagOnline, type BagLookupT, type LookupInput } from "./llm.js";
 
 const execFileP = promisify(execFile);
@@ -46,7 +47,7 @@ export type ImportResult =
   | { found: true; draft: BagDraft; fields: string[]; source: string; message: string; rawText?: string; aiFields?: string[] }
   | { found: false; message: string; source: string; rawText?: string; rateLimited?: boolean };
 
-const BROWSER_UA =
+export const BROWSER_UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 const clean = (s: unknown) =>
@@ -342,14 +343,14 @@ export function guardedLookup(hostname: string, options: dns.LookupOptions, cb: 
   }, (err) => cb(err)); // fail closed
 }
 
-export interface GuardedResponse { status: number; ok: boolean; headers: { get(name: string): string | null }; text(): Promise<string>; json(): Promise<any> }
+export interface GuardedResponse { status: number; ok: boolean; headers: { get(name: string): string | null }; text(): Promise<string>; json(): Promise<any>; /** The body as it came; null when it's over the size limit. */ bytes(): Promise<Buffer | null> }
 const MAX_BYTES = 3_000_000;
 
 /**
  * GET `u` without following redirects, only to public addresses (see above). TLS and the Host
- * header keep the URL's hostname. Bodies are capped at 3 MB and decompressed.
+ * header keep the URL's hostname. Bodies are capped (3 MB unless said) and decompressed.
  */
-export function guardedGet(u: URL, headers: Record<string, string>, timeoutMs = 15000): Promise<GuardedResponse> {
+export function guardedGet(u: URL, headers: Record<string, string>, timeoutMs = 15000, maxBytes = MAX_BYTES): Promise<GuardedResponse> {
   const host = hostOf(u);
   const allowed = allowedHosts().has(host);
   if (!allowed && (localName(host) || (net.isIP(host) && isPrivateAddress(host)))) return Promise.reject(privateError());
@@ -364,17 +365,18 @@ export function guardedGet(u: URL, headers: Record<string, string>, timeoutMs = 
       const enc = String(res.headers["content-encoding"] || "").toLowerCase();
       const stream = enc === "gzip" ? res.pipe(zlib.createGunzip()) : enc === "deflate" ? res.pipe(zlib.createInflate()) : enc === "br" ? res.pipe(zlib.createBrotliDecompress()) : res;
       const chunks: Buffer[] = [];
-      let size = 0;
+      let size = 0, cut = false;
       const body = new Promise<Buffer>((ok, fail) => {
         stream.on("data", (c: Buffer) => {
-          if (size >= MAX_BYTES) return;
+          if (size >= maxBytes) return;
           chunks.push(c);
           size += c.length;
-          if (size >= MAX_BYTES) { ok(Buffer.concat(chunks)); req.destroy(); }
+          if (size >= maxBytes) { ok(Buffer.concat(chunks)); req.destroy(); }
         });
         stream.on("end", () => ok(Buffer.concat(chunks)));
-        stream.on("error", (e: Error) => (size ? ok(Buffer.concat(chunks)) : fail(e)));
+        stream.on("error", (e: Error) => { cut = true; if (size) ok(Buffer.concat(chunks)); else fail(e); });
       });
+      body.catch(() => {}); // a caller may not read it (a redirect)
       const charset = /charset=([\w-]+)/i.exec(String(res.headers["content-type"] || ""))?.[1] ?? "utf-8";
       const text = async () => { try { return new TextDecoder(charset).decode(await body); } catch { return new TextDecoder().decode(await body); } };
       const status = res.statusCode ?? 0;
@@ -382,6 +384,7 @@ export function guardedGet(u: URL, headers: Record<string, string>, timeoutMs = 
         status, ok: status >= 200 && status < 300,
         headers: { get: (n: string) => { const v = res.headers[n.toLowerCase()]; return v == null ? null : Array.isArray(v) ? v.join(", ") : String(v); } },
         text, json: async () => JSON.parse(await text()),
+        bytes: async () => { const b = await body; return cut || size >= maxBytes ? null : b; },
       });
     });
     req.on("timeout", () => req.destroy(Object.assign(new Error("timeout"), { code: "ETIMEDOUT" })));
@@ -390,12 +393,25 @@ export function guardedGet(u: URL, headers: Record<string, string>, timeoutMs = 
   });
 }
 
+/** `guardedGet` following redirects, each hop checked like the first. `url` is where it ended up. */
+export async function guardedFollow(start: URL, headers: Record<string, string>, opts: { timeoutMs?: number; maxBytes?: number } = {}): Promise<{ res: GuardedResponse; url: URL }> {
+  let u = start;
+  for (let hop = 0; hop < 6; hop++) {
+    if (!/^https?:$/.test(u.protocol) || u.username || u.password) throw new Error("Only http and https links can be fetched.");
+    const res = await guardedGet(u, headers, opts.timeoutMs, opts.maxBytes);
+    const loc = res.headers.get("location");
+    if (!(res.status >= 300 && res.status < 400 && loc)) return { res, url: u };
+    u = new URL(loc, u);
+  }
+  throw new Error("Too many redirects.");
+}
+
 /* ------------------------------ Shopify product data ------------------------------
    Most roasters run on Shopify, which publishes every product as JSON at
    /products/<handle>.js — the roaster's own data: title, vendor, description HTML, tags,
    variants (bag sizes) and price. Far more reliable than scraping themed page markup. */
 
-async function fetchShopifyProduct(u: URL): Promise<any | null> {
+export async function fetchShopifyProduct(u: URL): Promise<any | null> {
   const m = u.pathname.match(/^(.*\/products\/[^/?#.]+)(?:\.(?:js|json))?\/?$/);
   if (!m) return null;
   const jsUrl = new URL(`${m[1]}.js`, u.origin);
@@ -508,7 +524,12 @@ export async function importFromLink(url: string): Promise<ImportResult> {
       }
       break;
     }
-    if (res && res.ok) pageResult = extractFromHtml((await res.text()).slice(0, 3_000_000), url);
+    if (res && res.ok) {
+      const html = (await res.text()).slice(0, 3_000_000);
+      pageResult = extractFromHtml(html, url);
+      // Its photos, so "Get photo from link" on the same page doesn't ask the roaster's site again.
+      rememberPagePhotos(url, [...imagesInHtml(html, u.href), ...shopifyImages(shop, u.href)]);
+    }
     else if (res) pageError = res.status === 429
       ? "The roaster's site is limiting or blocking automated requests (HTTP 429). Try again later, or copy the product details from the page and paste them below."
       : `The page returned HTTP ${res.status}, so no details could be read.`;

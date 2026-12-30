@@ -82,6 +82,9 @@ A base water can have a `note` that stays visible in the editor, and optional ba
 
 Shapes are listed in `catalog/filter-fits.json`. A brewer's `filterFits` says which shapes it takes, for example `[{ "fit": "cone-02" }]`; add `methods` when a shape is only for some grind categories.
 
+An espresso machine can list the baskets it comes with: `"baskets": [{ "id": "double", "name": "Double", "grams": 18 }]`, with `basketsSource` linking to the
+maker's page or manual that says how much coffee each holds.
+
 ## Coffee words
 
 `catalog/coffee-vocab.json` holds the bag form's lists: roast levels (with other spellings to match and a rule-of-thumb rest / peak window in days), processes, origins and tasting-note suggestions. Add an origin or process there, not in the code.

@@ -137,7 +137,7 @@ function IntervalFields({ id, unit, value, onChange, daysOnly }: { daysOnly?: bo
   // An accessory isn't part of a brew, so there's nothing to count but days.
   if (daysOnly) return <Field label="Every" htmlFor={`${id}-days`}><UnitInput unit="days" id={`${id}-days`} value={value.days} {...CARE_LIMITS.days} decimals={0} onChange={(days) => onChange({ days })} /></Field>;
   return (
-    <div className="cols cols-2">
+    <div className="cols cols-2 care-every">
       <Field label="Every" htmlFor={`${id}-amount`}><UnitInput unit={unit === "g" ? "g ground" : "brews"} id={`${id}-amount`} value={value.amount} {...CARE_LIMITS.amount} decimals={0} placeholder="—" onChange={(amount) => onChange({ amount })} /></Field>
       <Field label="Or every" htmlFor={`${id}-days`}><UnitInput unit="days" id={`${id}-days`} value={value.days} {...CARE_LIMITS.days} decimals={0} placeholder="—" onChange={(days) => onChange({ days })} /></Field>
     </div>

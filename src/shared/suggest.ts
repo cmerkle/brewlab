@@ -2,6 +2,7 @@
 // The words and the rules of thumb are data (catalog/brew-vocab.json); this turns a brew's tags and
 // ratings into at most a couple of concrete changes. The AI path (server, llm.ts) returns the same
 // `Advice` shape, so the app shows and applies both the same way.
+import type { PrepStepDef } from "./puckprep.js";
 import { isBlade } from "./blade.js";
 import type { Step } from "./brew.js";
 import { aidenRatioTrial } from "./aidenfit.js";
@@ -36,6 +37,8 @@ export interface BrewVocab {
   /** Scales a cup is placed on, between two words (stored 1–5, 3 = the middle): sour ↔ bitter, weak ↔ strong … */
   sliders: SliderDef[];
   /** The ratio card's buttons for methods with their own; the rest use FILTER_RATIOS (brew.ts). */
+  /** What a new recipe and Log a brew start with, per method. */
+  starts?: Partial<Record<Method, { doseG?: number; ratio: number; step: string }>>;
   quickRatios?: Partial<Record<Method, number[]>>;
   /** Milk drinks (src/shared/drinks.ts). */
   drinkMethods?: Method[];
@@ -44,6 +47,13 @@ export interface BrewVocab {
   methodDrinks?: Partial<Record<Method, string>>;
   /** Where the coffee filter field asks for a place, isn't shown, or waits behind a button (src/shared/coffeefilter.ts). */
   filterPlaceMethods?: Method[];
+  /** Puck prep (puckprep.ts): the steps, and the methods that ask about it. */
+  prepSteps?: PrepStepDef[];
+  prepMethods?: Method[];
+  /** What baskets can be called, the word a method's brewers start with, and how far over a basket's size a dose may go before it's called too big. */
+  basketWords?: string[];
+  basketNames?: Partial<Record<Method, string>>;
+  basketRoomG?: number;
   filterNoMethods?: Method[];
   filterBuiltInMethods?: Method[];
   drinks?: DrinkWord[];
@@ -148,6 +158,8 @@ export interface AdviceInput {
   targetMarginPct?: number;
   /** One of the person's filters that ran faster in their own brews like this one (`filterTrial`), for a brew that ran slow. */
   filterTrial?: AdviceChange | null;
+  /** The most coffee its basket takes, when it says: never advise more. */
+  maxDoseG?: number | null;
 }
 
 const norm = (s: string) => s.trim().toLowerCase();
@@ -329,6 +341,8 @@ function techniqueTrial(input: AdviceInput, word: BrewWord): { text: string; pul
 export const pulsesText = (from: number, to: number) =>
   `Set the Aiden to ${to === 1 ? "one pulse" : `${to} pulses`} instead of ${from}, keeping the water, coffee, grind and temperature the same.`;
 
+/** More coffee than the brew's basket takes. */
+export const overBasket = (b: Pick<AdviceInput, "doseG" | "maxDoseG">, to: number) => b.maxDoseG != null && to > b.maxDoseG && to > (b.doseG ?? 0);
 export const doseChange = (b: AdviceInput, to: number, why: string): AdviceChange => ({ kind: "dose", from: b.doseG, to,
   text: `Use ${to > b.doseG! ? "more" : "less"} coffee${b.waterG ? ` for 1:${round1(b.waterG / to)}` : ""} (same water)`, why });
 
@@ -360,6 +374,7 @@ function make(c: LeanChange, b: AdviceInput, vocab: BrewVocab, why: string, scal
       const word = c.percent > 0 ? "more" : "less";
       if (b.doseG == null) return { kind: "dose", from: null, to: null, text: `Use a little ${word} coffee`, why };
       const to = round1(b.doseG * (1 + c.percent * scale / 100));
+      if (overBasket(b, to)) return null;
       if (b.aidenWater && b.waterG) {
         const fits = aidenRatioTrial({ kind: "dose", to }, b.doseG, b.waterG, basketOf(b.waterG, b.method), b.method === "coldbrew"); // one of the Aiden's half-step ratios
         return fits && doseChange(b, fits.to, why);

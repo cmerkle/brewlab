@@ -97,7 +97,7 @@ try {
   await page.getByText("Renamed Mesh").first().waitFor();
   await page.evaluate(() => { location.hash = "#/brew/log"; });
   // Log a brew by hand starts the same way.
-  await page.getByRole("button", { name: "Log a brew manually" }).click();
+  await page.getByRole("button", { name: "Add to your log" }).click(); await page.getByTestId("add-new").click();
   await page.selectOption("#bl-recipe", String(recipe.id));
   assert.equal(await picked("#bl-filter"), "Renamed Mesh");
   await page.getByRole("button", { name: "Back" }).first().click(); await gone();

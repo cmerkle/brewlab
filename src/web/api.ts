@@ -1,3 +1,5 @@
+import type { PuckPrep } from "../shared/puckprep";
+import type { Basket, BasketUsed } from "../shared/basket";
 import type { GrindSize } from "../shared/grindsize";
 import type { AidenProfile, RecipeAiden } from "../shared/aiden";
 import type { RoasterNoteScore } from "../shared/roaster-notes";
@@ -51,6 +53,10 @@ export interface CoffeeFilter {
   packSize: number | null; notes: string | null; source: string | null; catalogId: string | null; catalogSize: string | null;
   /** How many are left, worked out from the brews since they were counted; null = not counted. */
   left?: number | null;
+  /** What a pack cost, and when it was bought. */
+  price?: number | null; acquiredDate?: string | null;
+  /** Packs bought since. */
+  packs?: { date: string; price: number }[];
   /** /uploads/gear-u<uid>-… */
   photo?: string | null;
 }
@@ -150,6 +156,10 @@ export interface Gear {
   defaultMethod: Method | null;
   /** The filter shapes a brewer takes (null = follow the library, [] = none said). */
   filterFits?: FilterFit[] | null;
+  /** The baskets a brewer has (null = never said). */
+  baskets?: Basket[] | null;
+  /** What it calls them (null = the usual word for its method). */
+  basketName?: string | null;
   /** The same model's id in CoffeeJSON's gear registry ("" = none, null = follow the library). */
   coffeejsonId?: string | null;
   /** This gear's own care: override and added reminders (src/shared/care.ts); null = follows Settings. */
@@ -215,6 +225,10 @@ export interface Recipe {
   waterName: string | null;
   /** Coffee filters: null = not recorded, [] = none. */
   filters: FiltersUsed;
+  /** The brewer's basket (null = not recorded). */
+  basket: BasketUsed;
+  /** Puck prep (null = not recorded). */
+  puckPrep: PuckPrep;
   /** The roast it was written for (a roast level label; null = the roast nudge's baseline). */
   roastLevel: string | null;
   /** When the whole brew should finish, in seconds. */
@@ -231,6 +245,9 @@ export interface Recipe {
   aidenProfile?: RecipeAiden | null;
 }
 
+export type { CaffeineDrink } from "../shared/caffeine";
+/** Grams taken from a bag without a brew (Use coffee). */
+export interface CoffeeUse { id: number; userId: number; inventoryId: number | null; /** The coffee's name then. */ coffee: string | null; grams: number; usedAt: string }
 export interface Brew {
   /** Estimated caffeine in the full brew. A personal view applies the drinker's share. */
   caffeineMg?: number | null;
@@ -275,6 +292,10 @@ export interface Brew {
   waterName: string | null;
   /** Coffee filters: null = not recorded, [] = none. */
   filters: FiltersUsed;
+  /** The brewer's basket (null = not recorded). */
+  basket: BasketUsed;
+  /** Puck prep (null = not recorded). */
+  puckPrep: PuckPrep;
   /** Households: false = someone else's brew you drank (only your rating and notes are yours). */
   mine?: boolean;
   /** Who made it, when it isn't you. */

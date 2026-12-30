@@ -1,7 +1,7 @@
 // A filter's ⋯ menu: adding a pack to one you count, and setting it on brews logged before filters were recorded.
-import { useState } from "react";
-import { api, type CoffeeFilter, type Gear } from "../api";
-import { ErrorBox, Field, FullScreen, NumInput, useData, useDiscardGuard, DateInput } from "../ui";
+import { useRef, useState } from "react";
+import { api, opId, type CoffeeFilter, type Gear } from "../api";
+import { ErrorBox, Field, FullScreen, NumInput, useData, useDiscardGuard, DateInput, PriceInput, useMoney } from "../ui";
 import { filterField, filterFitsBrewer, leftWords } from "../../shared/coffeefilter";
 import { localDay } from "../../shared/filters";
 import { METHODS, METHOD_LABELS, type Method } from "../../shared/grind";
@@ -10,21 +10,29 @@ import { withFilter } from "./Filters";
 
 const brewsWord = (n: number) => `${n} brew${n === 1 ? "" : "s"}`;
 
-/** Add a pack to a filter that's being counted (the count itself is in the filter's editor). */
+/** Another pack: what it cost counts as spending on its day, and a counted filter gets that many more (the count itself is in the filter's editor). */
 export function AddPack({ filter: f, onClose }: { filter: CoffeeFilter; onClose: () => void }) {
-  const { setFilters, reload, toast } = useData();
+  const { setFilters, reload, toast, limits } = useData();
+  const money = useMoney(), today = localDay(new Date().toISOString()), counted = f.left != null;
   const [n, setN] = useState<number | null>(f.packSize);
+  const [price, setPrice] = useState<number | null>(f.packs?.at(-1)?.price ?? f.price ?? null);
+  const [date, setDate] = useState(today);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const close = useDiscardGuard(n, onClose);
+  const close = useDiscardGuard({ n, price, date }, onClose);
+  // The same pack sent again (the reply was lost) is added once.
+  const op = useRef<{ what: string; id: string } | null>(null);
   const save = async () => {
     if (busy) return;
-    if (n == null) { setError("Enter how many."); document.getElementById("fc-count")?.focus(); return; }
+    if (!counted && price == null) { setError("Enter what it cost."); document.getElementById("fc-price")?.focus(); return; }
+    if (counted && n == null) { setError("Enter how many."); document.getElementById("fc-count")?.focus(); return; }
     setBusy(true); setError(null);
+    const what = JSON.stringify([n, price, date]);
+    if (op.current?.what !== what) op.current = { what, id: opId() };
     try {
-      const saved = await api.put<CoffeeFilter>(`/api/filters/${f.id}/stock`, { add: n, left: f.left });
+      const saved = await api.put<CoffeeFilter>(`/api/filters/${f.id}/stock`, { ...(counted ? { add: n, left: f.left } : {}), price, date, opId: op.current.id });
       setFilters((x) => withFilter(x, saved));
-      toast(`${n} added: ${leftWords(saved.left ?? 0).toLowerCase()}`);
+      toast(counted ? `${n} added: ${leftWords(saved.left ?? 0).toLowerCase()}` : "Pack added");
       onClose();
     } catch (e: any) {
       setError(e.message);
@@ -38,8 +46,12 @@ export function AddPack({ filter: f, onClose }: { filter: CoffeeFilter; onClose:
       <div className="stack form grouped" data-testid="filter-pack-form">
         <div className="group">
           <div className="field static-row"><span className="label">Filter</span><span className="muted">{f.name}</span></div>
-          <div className="field static-row"><span className="label">Left now</span><span className="muted" data-testid="fc-left">{leftWords(f.left ?? 0)}</span></div>
-          <Field label="Filters in the pack" htmlFor="fc-count"><NumInput id="fc-count" value={n} onChange={(x) => { setN(x); setError(null); }} min={1} max={100000} decimals={0} /></Field>
+          {counted && <><div className="field static-row"><span className="label">Left now</span><span className="muted" data-testid="fc-left">{leftWords(f.left ?? 0)}</span></div>
+          <Field label="Filters in the pack" htmlFor="fc-count"><NumInput id="fc-count" value={n} onChange={(x) => { setN(x); setError(null); }} min={1} max={100000} decimals={0} /></Field></>}
+        </div>
+        <div className="group">
+          <Field label="Date acquired" htmlFor="fc-date"><DateInput always id="fc-date" max={today} value={date} onChange={(v) => v && setDate(v)} /></Field>
+          <Field label="Price" htmlFor="fc-price"><PriceInput currency={money.code} id="fc-price" value={price} onChange={(x) => { setPrice(x); setError(null); }} min={limits?.price.min} max={limits?.price.max} /></Field>
         </div>
         <ErrorBox error={error} />
       </div>

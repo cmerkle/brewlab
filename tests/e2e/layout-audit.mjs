@@ -33,6 +33,7 @@ const VIEWPORTS = [
 ]).concat([{ name: "Desktop (mouse)", w: 1280, h: 800, touch: false }]);
 
 // A roaster's bag as a CoffeeJSON link (fictional): one coffee with a long name, two recipes, one the roaster's pick.
+const AUDIT_PHOTO = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 const CJ_BAG = { coffeejson: "1.3", beans: [{ name: "Kiambu Peaberry Extended Fermentation Micro-lot Number Seven", roaster: { name: "Example Roastery" }, origin: { items: [{ country: "KE", region: "Kiambu" }] }, process: ["anaerobic", "natural"], roast_level: "light_medium", roaster_notes: ["blackcurrant", "tomato", "brown sugar"] }],
   recipes: [{ title: "The roaster's cone recipe for this coffee", recommended: true, coffee: { value: 15, unit: "gram" }, water: { value: 250, unit: "gram" } }, { title: "French press", method: "french_press", coffee: { value: 30, unit: "gram" }, water: { value: 500, unit: "gram" } }] };
 const CJ_BAG_LINK = `https://coffeejson.org/r?d=${Buffer.from(JSON.stringify(CJ_BAG)).toString("base64url")}`;
@@ -63,8 +64,9 @@ const PAGES = [
   { name: "Guide", hash: "brew/guide" },
   { name: "Guide comparison", hash: "brew/guide", act: async (p) => p.getByRole("button", { name: "Compare grinders" }).click() },
   { name: "Stash", hash: "brew/stash" },
+  { name: "Recipes ⋯ menu", hash: "brew/recipes", act: async (p) => { await p.getByTestId("recipe-1001").locator('[aria-haspopup="menu"]').click(); await p.getByTestId("recipe-edit").waitFor(); } },
   { name: "Stash ⋯ menu", hash: "brew/stash", act: async (p) => p.locator('[data-testid="bag-1"] .menu .icon-btn').click() },
-  { name: "Stash use coffee", hash: "brew/stash", act: async (p) => { await p.locator('[data-testid="bag-1"] .menu .icon-btn').click(); await p.getByRole("menuitem", { name: "Use coffee…" }).click(); await p.locator('[data-testid="bag-use"]').waitFor(); } },
+  { name: "Stash use coffee", hash: "brew/stash", act: async (p) => { await p.locator('[data-testid="bag-1"] .menu .icon-btn').click(); await p.getByRole("menuitem", { name: "Use coffee…" }).click(); await p.getByTestId("use-coffee").waitFor(); }, dialog: true },
   { name: "Brew Log", hash: "brew/log" },
   // The Photos view (with a brew photo made here), then its large view. The view is a per-device pref: set back to List after.
   ...[false, true].map((large) => ({ name: large ? "Brew Log photo viewer" : "Brew Log photos", hash: "brew/log", dialog: large, act: async (p) => {
@@ -83,7 +85,7 @@ const PAGES = [
   } })),
   { name: "Coffee page unopened", hash: "brew/stash/bag-2", act: async (p) => p.getByTestId("coffee-2").waitFor() },
   { name: "Coffee page ⋯ menu", hash: "brew/stash/bag-1", act: async (p) => p.locator('[data-testid="coffee-1"] .coffee-hero .menu .icon-btn').click() },
-  { name: "Coffee page use coffee", hash: "brew/stash/bag-1", act: async (p) => { await p.locator('[data-testid="coffee-1"] .coffee-hero .menu .icon-btn').click(); await p.getByRole("menuitem", { name: "Use coffee…" }).click(); await p.locator('[data-testid="bag-use"]').waitFor(); } },
+  { name: "Coffee page use coffee", hash: "brew/stash/bag-1", act: async (p) => { await p.locator('[data-testid="coffee-1"] .coffee-hero .menu .icon-btn').click(); await p.getByRole("menuitem", { name: "Use coffee…" }).click(); await p.getByTestId("use-coffee").waitFor(); }, dialog: true },
   { name: "Coffee page log brew", hash: "brew/stash/bag-1", act: async (p) => { await p.getByTestId("coffee-log").click(); await p.getByTestId("bl-sliders").waitFor(); } },
   { name: "Brew page", hash: "brew/log", act: async (p) => { await p.locator('[data-testid="brew-details-open"]').first().click(); await p.getByTestId("brew-rate").waitFor(); } },
   { name: "Brew details", hash: "brew/log", act: async (p) => { await p.locator('[data-testid="brew-details-open"]').first().click(); await p.getByTestId("brew-rate").click(); await p.getByTestId("brew-details").waitFor(); } },
@@ -133,8 +135,15 @@ const PAGES = [
     await p.reload(); await p.locator('[data-testid="accessories"] [data-testid="gear-toggle"]').first().click(); } },
   { name: "dialog: Accessory editor", after: true, hash: "brew/gear/accessories", dialog: true, act: async (p) => {
     await p.locator('[data-testid="accessories"]').getByRole("button", { name: "Edit" }).first().click(); await p.locator("#go-retired").click(); await p.locator("#go-retired-on").waitFor(); } },
+  { name: "dialog: Aiden editor baskets", after: true, hash: "brew/gear/brewers", dialog: true, act: async (p) => {
+    await p.evaluate(async () => {
+      if (!(await (await fetch("/api/gear")).json()).some((g) => g.profiles)) await fetch("/api/gear/from-catalog", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ catalogId: "fellow-aiden" }) });
+    });
+    await p.reload(); await p.locator("article").filter({ hasText: "Fellow Aiden" }).getByRole("button", { name: "Edit" }).click(); await p.getByTestId("ge-baskets").evaluate((e) => e.scrollIntoView()); } },
+  { name: "dialog: AeroPress caps", after: true, hash: "brew/gear/brewers", dialog: true, act: async (p) => {
+    await p.locator("article").filter({ hasText: "AeroPress" }).first().getByRole("button", { name: "Edit" }).click(); await p.getByTestId("ge-baskets-add").click(); } },
   { name: "dialog: Brewer editor filters", hash: "brew/gear/brewers", dialog: true, act: async (p) => {
-    await p.locator("article").first().getByRole("button", { name: "Edit" }).click(); await p.getByTestId("ge-fits-add").click();
+    await p.locator("article").filter({ hasText: "V60" }).first().getByRole("button", { name: "Edit" }).click(); await p.getByTestId("ge-fits-add").click();
     await p.getByTestId("ge-fits").scrollIntoViewIfNeeded();
   } },
   // Gear care on, with a task long overdue on the first grinder; later pages (Settings, the gear editor) show it too.
@@ -294,6 +303,41 @@ const PAGES = [
   { name: "dialog: Recipe editor", hash: "brew/recipes", dialog: true, act: async (p) => { await p.locator('[data-testid="recipe-1001"] [data-testid="recipe-toggle"]').click(); await p.locator('[data-testid="recipe-1001"]').getByRole("button", { name: "Edit" }).click(); } },
   { name: "dialog: Recommend a brew", hash: "brew/stash", dialog: true, beforeLoad: async (p) => p.route("**/api/ai", (r) => r.fulfill({ json: { enabled: true, using: "household", researchSupported: false } })), act: async (p) => { await p.getByRole("button", { name: /^More actions for/ }).first().click(); await p.getByRole("menuitem", { name: "Recommend a brew…" }).click(); await p.getByTestId("recommend-brew-form").waitFor(); } },
   { name: "dialog: Brewlab assistant", hash: "more", dialog: true, beforeLoad: async (p) => p.route("**/api/ai", (r) => r.fulfill({ json: { enabled: true, using: "household", researchSupported: false } })), act: async (p) => { await p.getByRole("button", { name: /Brewlab assistant/ }).click(); await p.getByTestId("assistant").waitFor(); } },
+  { name: "dialog: Duplicate brew", hash: "brew/log", dialog: true, act: async (p) => { await p.locator('[data-testid^="brew-"] .menu button').first().click(); await p.getByTestId("duplicate").click(); await p.locator(".fullscreen").waitFor(); } },
+  { name: "dialog: Edit brewer (baskets)", hash: "brew/gear/brewers", dialog: true, act: async (p) => {
+    const m = await p.evaluate(async () => { const has = (await (await fetch("/api/gear")).json()).find((g) => g.baskets?.some((b) => b.grams)); return has ?? (await fetch("/api/gear", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "brewer", name: "Audit espresso machine", defaultMethod: "espresso", filterFits: [{ fit: "espresso-54" }, { fit: "espresso-58" }], baskets: [{ name: "Single", grams: 9 }, { name: "Precision basket with a long name", grams: 18.5, fits: ["espresso-58"] }] }) })).json(); });
+    await p.reload(); await p.getByTestId(`gear-${m.id}`).getByRole("button", { name: "Edit" }).click(); await p.getByTestId("ge-baskets").waitFor(); } },
+  // Caffeine and a use between the brews; added once, then the use's editor.
+  ...["Brew Log with caffeine and a use", "dialog: Edit use"].map((name) => ({ name, hash: "brew/log", dialog: name.startsWith("dialog"), act: async (p) => {
+    await p.evaluate(async () => { const send = (u, b) => fetch(`/api${u}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) });
+      if ((await (await fetch("/api/coffee-uses")).json()).length) return;
+      await send("/caffeine-drinks", { name: "Large iced latte with an extra shot from the café", mg: 225, drankAt: new Date(Date.now() - 3600000).toISOString() });
+      await send(`/inventory/${(await (await fetch("/api/inventory")).json()).find((b) => b.status !== "finished" && b.remainingG > 5).id}/use`, { grams: 2.5 }); });
+    await p.reload(); const use = p.locator('[data-testid^="use-"]').first(); await use.waitFor();
+    if (name.startsWith("dialog")) { await use.locator(".brew-open").click(); await p.getByTestId("edit-use").waitFor(); } else await use.scrollIntoViewIfNeeded();
+  } })),
+  { name: "dialog: Use coffee", hash: "brew/log", dialog: true, act: async (p) => { await p.getByRole("button", { name: "Add to your log" }).click(); await p.getByTestId("add-use").click(); await p.getByTestId("use-coffee").waitFor(); } },
+  { name: "dialog: Add caffeine", hash: "brew/log", dialog: true, act: async (p) => { await p.getByRole("button", { name: "Add to your log" }).click(); await p.getByTestId("add-caffeine").click(); await p.getByTestId("caffeine-drink").waitFor(); } },
+  { name: "dialog: Log a brew (puck prep)", hash: "brew/log", dialog: true, act: async (p) => {
+    const m = await p.evaluate(async () => { const all = await (await fetch("/api/gear")).json(), add = async (g) => all.find((x) => x.name === g.name) ?? (await fetch("/api/gear", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(g) })).json();
+      await add({ type: "other", kind: "WDT tool", name: "Audit WDT tool with a long name" }); await add({ type: "other", kind: "Tamper", name: "Audit tamper" }); return add({ type: "brewer", name: "Audit puck machine", defaultMethod: "espresso" }); });
+    await p.reload(); await p.getByRole("button", { name: "Add to your log" }).click(); await p.getByTestId("add-new").click(); await p.locator("#bl-brewer").selectOption(m.id); const g = p.getByTestId("bl-prep"), add = p.getByTestId("bl-prep-add"), last = g.locator(".prep-what").last();
+    for (const w of ["WDT", "Tamp"]) { await add.click(); await last.selectOption(w); await g.getByLabel(`Gear for ${w}`).selectOption({ index: 1 }); } await add.click(); await last.selectOption({ label: "Custom…" }); await last.fill("Tap on the counter"); } },
+  { name: "dialog: Brew setup (puck prep)", hash: "brew/recipes", dialog: true, act: async (p) => {
+    await p.evaluate(async () => { const post = async (u, b) => (await fetch(`/api${u}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) })).json(), all = await (await fetch("/api/recipes")).json();
+      if (all.some((r) => r.name === "Audit shot")) return; const m = await post("/gear", { type: "brewer", name: "Audit prep machine", defaultMethod: "espresso" });
+      await post("/recipes", { name: "Audit shot", brewerId: m.id, method: "espresso", doseG: 18, waterG: 36, tempC: 93, steps: [], notes: "", puckPrep: [{ step: "WDT", id: null, name: "Audit WDT tool with a long name" }, { step: "Tamp", id: null, name: "Audit tamper" }] }); });
+    await p.reload(); await p.locator(".card").filter({ hasText: "Audit shot" }).first().getByTestId("recipe-brew").first().click(); await p.getByTestId("sd-prep").scrollIntoViewIfNeeded(); } },
+  { name: "dialog: Log a brew (basket too small)", hash: "brew/log", dialog: true, act: async (p) => {
+    const m = await p.evaluate(async () => { const has = (await (await fetch("/api/gear")).json()).find((g) => g.baskets?.some((b) => b.grams)); return has ?? (await fetch("/api/gear", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "brewer", name: "Audit espresso machine", defaultMethod: "espresso", filterFits: [{ fit: "espresso-54" }, { fit: "espresso-58" }], baskets: [{ name: "Single", grams: 9 }, { name: "Precision basket with a long name", grams: 18.5, fits: ["espresso-58"] }] }) })).json(); });
+    await p.reload(); await p.getByRole("button", { name: "Add to your log" }).click(); await p.getByTestId("add-new").click(); await p.locator("#bl-brewer").selectOption(m.id); await p.locator("#bl-basket").selectOption(m.baskets[0].id); await p.locator("#bl-dose").fill("18"); await p.getByTestId("basket-note").waitFor(); } },
+  { name: "dialog: Edit filter (packs)", hash: "brew/gear/filters", dialog: true, act: async (p) => {
+    const id = await p.evaluate(async () => { const all = await (await fetch("/api/filters")).json(), f = all.find((x) => x.packs.length) ?? all[0]; if (!f.packs.length) for (const [price, date] of [[9.5, "2026-08-04"], [1110.25, "2026-11-20"]]) await fetch(`/api/filters/${f.id}/stock`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ price, date }) }); return f.id; });
+    await p.reload(); await p.getByTestId(`filter-${id}`).getByRole("button", { name: "Edit" }).click(); await p.getByTestId("fe-packs").waitFor(); } },
+  { name: "dialog: Brewlab assistant (photos)", hash: "more", dialog: true, beforeLoad: async (p) => { await p.route("**/api/ai", (r) => r.fulfill({ json: { enabled: true, using: "household", researchSupported: true } })); await p.route("**/api/assistant", (r) => r.fulfill({ json: { answer: "Your latest pour is more even than the one before.",
+      brews: [], recipes: [], bags: [], waters: [], gear: [], actions: [], warnings: [], sources: [], lookups: ["3 brew photos"], photos: [1, 2, 3].map((n) => ({ photo: AUDIT_PHOTO, brewId: n })) } })); }, act: async (p) => { await p.getByRole("button", { name: /Brewlab assistant/ }).click(); await p.getByTestId("assistant").waitFor();
+      const photo = (n) => ({ name: `${n}.png`, mimeType: "image/png", buffer: Buffer.from(AUDIT_PHOTO.split(",")[1], "base64") }), add = async (n) => { await p.getByTestId("assistant-photo-input").setInputFiles(Array.from({ length: n }, (_, i) => photo(i))); await p.getByTestId("assistant-attached").getByRole("listitem").nth(n - 1).waitFor(); };
+      await add(2); await p.locator("#assistant-message").fill("Is my latte art getting better?"); await p.getByRole("button", { name: "Send", exact: true }).click(); await p.getByTestId("assistant-viewed").waitFor(); await add(4); } },
   { name: "dialog: Brewlab assistant (reply)", hash: "more", dialog: true, beforeLoad: async (p) => { await p.route("**/api/ai", (r) => r.fulfill({ json: { enabled: true, using: "household", researchSupported: true } })); await p.route("**/api/assistant", (r) => r.fulfill({ json: { answer: "Your three best-rated brews of this coffee were all around 1:16 at 93 °C, a little finer than your usual setting.\n- Try 15 g to 240 g\n- Grind one step finer", sources: [{ title: "A very long roaster product page title that needs to wrap on a narrow phone screen", url: "https://roaster.example/products/a-very-long-product-handle-that-keeps-going-and-going" }], warnings: ["The grinder it named isn't in your gear, so pick one and a grind setting in the editor."], lookups: ["your brews", "bag: A coffee with a fairly long name from a roaster", "brew stats", "grind conversion"], recipes: [], gear: [], waters: [],
       filters: [{ editId: null, libraryId: null, name: "A coffee filter with a rather long product name", brand: null, material: "paper", color: "white", size: null, shape: null, packSize: null, notes: null, warnings: ["Its shape isn't one Brewlab knows, so pick one in the editor."] }],
       brews: [1, 2].map((n) => ({ editId: null, coffee: `A coffee with a fairly long name from a roaster ${n}`, inventoryId: null, recipeId: null, brewedOn: null, brewerId: null, grinderId: null, doseG: 15, waterG: 250, tempC: null, grindSetting: null, rating: null, tasteTags: [], processTags: [], notes: null, totalTimeSec: null })),
@@ -309,13 +353,14 @@ const PAGES = [
     const file = { format: "brewlab-items", version: 1, app: "audit", gear: [], waters: [], bags: [{ id: 1, name: "Audit Example Lot With A Long Name", roaster: "Example Roasters" }], recipes: [{ id: 2, name: "Audit Example Recipe", brewerName: "Example Dripper", doseG: 15, waterG: 250, steps: [] }] };
     await p.getByTestId("items-file").setInputFiles({ name: "items.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(file)) });
     await p.getByTestId("items-import-sheet").waitFor(); } },
-  { name: "dialog: Duplicate bag", hash: "brew/stash", dialog: true, act: async (p) => { await p.locator('[data-testid="bag-1"] .menu .icon-btn').click(); await p.getByRole("menuitem", { name: "Duplicate" }).click(); await p.locator('[data-testid="bag-copy-note"]').waitFor(); } },
+  { name: "dialog: Duplicate bag", hash: "brew/stash", dialog: true, act: async (p) => { await p.locator('[data-testid="bag-1"] .menu .icon-btn').click(); await p.getByRole("menuitem", { name: "Duplicate" }).click(); await p.getByRole("heading", { name: "Duplicate bag" }).waitFor(); } },
   { name: "dialog: Freeze bag", hash: "brew/stash", dialog: true, act: async (p) => { await p.locator('[data-testid="bag-1"]').getByRole("button", { name: /^More actions for/ }).click(); await p.getByRole("menuitem", { name: "Freeze…" }).click(); await p.getByTestId("storage-dialog").waitFor(); } },
   { name: "dialog: Storage history", hash: "brew/stash", dialog: true, act: async (p) => { await p.locator('[data-testid="bag-1"] .menu .icon-btn').click(); await p.getByRole("menuitem", { name: "Storage history" }).click(); await p.getByTestId("storage-dialog").waitFor(); } },
   { name: "dialog: Storage history (new period)", hash: "brew/stash", dialog: true, act: async (p) => { await p.locator('[data-testid="bag-1"] .menu .icon-btn').click(); await p.getByRole("menuitem", { name: "Storage history" }).click(); await p.getByTestId("storage-dialog").getByRole("button", { name: "+ Add a freeze period" }).click(); await p.locator("#history-to").waitFor(); } },
   { name: "dialog: Finish bag", hash: "brew/stash", dialog: true, act: async (p) => { await p.getByTestId("bag-1").getByRole("button", { name: /^More actions for/ }).click(); await p.getByRole("menuitem", { name: "Mark finished" }).click(); } },
   { name: "dialog: Brew log form", hash: "brew/log", dialog: true, act: async (p) => { const entry = p.getByTestId("brew-1"); await entry.getByRole("button", { name: "More actions for this entry" }).click(); await entry.getByTestId("edit-brew").click(); } },
   { name: "dialog: Filter brews", hash: "brew/log", dialog: true, act: async (p) => { await p.getByRole("button", { name: /^Filters/ }).click(); await p.getByTestId("filter-sheet").waitFor(); await p.getByTestId("filter-sheet").locator("button.chip").first().click(); } },
+  { name: "Brew log (caffeine only)", hash: "brew/log", act: async (p) => { await p.getByRole("button", { name: /^Filters/ }).click(); await p.getByTestId("filter-sheet").getByRole("button", { name: /^Caffeine, / }).click(); await p.getByTestId("filter-show").click(); await p.getByTestId("extra-stats").waitFor(); } },
   { name: "Brew log (filtered)", hash: "brew/log", act: async (p) => { await p.getByRole("button", { name: /^Filters/ }).click(); await p.getByTestId("filter-sheet").locator("button.chip").first().click(); await p.getByTestId("filter-show").click(); await p.getByTestId("active-filters").waitFor(); } },
   { name: "dialog: Filter your stash", hash: "brew/stash", dialog: true, act: async (p) => { await p.getByRole("button", { name: /^Filters/ }).click(); await p.getByTestId("filter-sheet").waitFor(); } },
   { name: "Stash (filtered)", hash: "brew/stash", act: async (p) => { await p.getByRole("button", { name: /^Filters/ }).click(); await p.getByTestId("filter-sheet").locator("button.chip").first().click(); await p.getByTestId("filter-show").click(); await p.getByTestId("active-filters").waitFor(); } },
@@ -346,13 +391,13 @@ const PAGES = [
   { name: "dialog: Usage history", hash: "brew/stash", dialog: true, act: async (p) => { await p.evaluate(() => fetch("/api/inventory/1/use", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ grams: 5, opId: "layout-audit-usage-history" }) }));
     await p.reload(); await p.getByTestId("bag-1").getByRole("button", { name: /^More actions for/ }).click(); await p.getByTestId("usage-history").click(); await p.getByTestId("usage-dialog").waitFor(); } },
   { name: "dialog: Usage history (edit)", hash: "brew/stash", dialog: true, act: async (p) => { await p.evaluate(() => fetch("/api/inventory/1/use", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ grams: 5, opId: "layout-audit-usage-history" }) }));
-    await p.reload(); await p.getByTestId("bag-1").getByRole("button", { name: /^More actions for/ }).click(); await p.getByTestId("usage-history").click(); await p.getByTestId("usage-dialog").waitFor(); await p.getByTestId("usage-dialog").getByRole("button", { name: /^Edit the use/ }).first().click(); await p.locator("#use-when").waitFor(); } },
+    await p.reload(); await p.getByTestId("bag-1").getByRole("button", { name: /^More actions for/ }).click(); await p.getByTestId("usage-history").click(); await p.getByTestId("usage-dialog").waitFor(); await p.getByTestId("usage-dialog").getByRole("button", { name: /^Edit the use/ }).first().click(); await p.locator("#eu-when").waitFor(); } },
   { name: "dialog: Caffeine estimates", hash: "more/settings/brewing-caffeine", dialog: true, act: async (p) => { await p.locator(".caffeine-info").first().click(); await p.getByRole("dialog").waitFor(); } },
   { name: "dialog: Brew setup, a step", hash: "brew/recipes", dialog: true, act: async (p) => { await p.locator('[data-testid="recipe-1001"] [data-testid="recipe-brew"]').click(); await p.getByTestId("step-edit-0").click(); await p.getByRole("dialog").nth(1).waitFor(); } },
   { name: "dialog: Recipe library", hash: "brew/recipes", dialog: true, act: async (p) => { await p.getByRole("button", { name: "New recipe" }).click(); await p.getByTestId("add-library").click(); await p.getByRole("dialog").waitFor(); } },
   { name: "dialog: New recipe", hash: "brew/recipes", dialog: true, act: async (p) => { await p.getByRole("button", { name: "New recipe" }).click(); await p.getByTestId("add-new").click(); await p.getByRole("dialog").waitFor(); } },
   { name: "dialog: New water", hash: "brew/water", dialog: true, act: async (p) => { await p.getByRole("button", { name: "Add water" }).click(); await p.getByTestId("add-blank").click(); await p.getByTestId("water-form").waitFor(); } },
-  { name: "dialog: Log a brew", hash: "brew/log", dialog: true, act: async (p) => { await p.getByRole("button", { name: "Log a brew" }).click(); await p.getByRole("dialog").waitFor(); } },
+  { name: "dialog: Log a brew", hash: "brew/log", dialog: true, act: async (p) => { await p.getByRole("button", { name: "Add to your log" }).click(); await p.getByTestId("add-new").click(); await p.getByRole("dialog").waitFor(); } },
   ...["grinders", "brewers", "filters", "accessories"].map((t) => ({ name: `dialog: New gear (${t})`, hash: `brew/gear/${t}`, dialog: true, act: async (p) => {
     await p.getByRole("button", { name: "Add gear" }).first().click(); await p.getByTestId("add-blank").click(); await p.getByRole("dialog").waitFor(); } })),
   { name: "dialog: Resume brew, grinder gone", hash: "brew/recipes", dialog: true, beforeLoad: (p) => p.addInitScript(() => localStorage.setItem("brewlab.activeBrew", JSON.stringify({ startAt: Date.now(), phase: "timer", grindUnitVersion: 1, grinderId: "gone", plan: { grindSetting: 5, grinderId: "gone" } }))),
@@ -521,7 +566,7 @@ async function navChecks(p, v) {
     const issues = [];
     const tabbar = document.documentElement.classList.contains("tabbar");
     if (tabbar !== touch) issues.push(`wrong layout: ${tabbar ? "tab bar" : "top nav"} on a ${touch ? "touch" : "desktop"} screen`);
-    const want = { "#/brew/recipes": ["New recipe"], "#/brew/stash": ["Add a bag"], "#/brew/log": ["Log a brew manually"], "#/brew/gear/grinders": ["Add gear"], "#/brew/gear/brewers": ["Add gear"], "#/brew/gear/filters": ["Add gear"], "#/brew/gear/accessories": ["Add gear"] }[location.hash] ?? [];
+    const want = { "#/brew/recipes": ["New recipe"], "#/brew/stash": ["Add a bag"], "#/brew/log": ["Add to your log"], "#/brew/gear/grinders": ["Add gear"], "#/brew/gear/brewers": ["Add gear"], "#/brew/gear/filters": ["Add gear"], "#/brew/gear/accessories": ["Add gear"] }[location.hash] ?? [];
     for (const label of want)
       if (!document.querySelector(`.head-actions button[aria-label="${label}"]`)) issues.push(`title-bar button "${label}" missing`);
     const nav = document.querySelector(".nav");

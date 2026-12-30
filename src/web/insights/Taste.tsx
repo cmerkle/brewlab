@@ -26,13 +26,14 @@ import { ROASTER_NOTE_SCALE } from "../../shared/roaster-notes";
 import * as T from "../../shared/taste";
 import { DIST_STEPS } from "../../shared/theme";
 import { Seg } from "../parts";
+import { useBasketLabels } from "../brew/BasketSelect";
 
 type Item = BrewItem<Brew>;
 /** The section's filters: the Brew Log's, less rating and the free-typed tags (they'd decide the outcome). Dates: the page's period. */
 const FACETS = BREW_FACETS.filter((f) => !["rating", "tasted", "went"].includes(f.id)) as unknown as typeof BREW_FACETS;
 const NO_DATES: readonly DateDef<Item>[] = [];
 /** What the group cards can group by, in this order. */
-const GROUP_IDS = ["origin", "process", "roastLevel", "roaster", "variety", "species", "elevation", "blend", "coffee", "brewer", "grinder", "recipe", "method", "water", "filter"];
+const GROUP_IDS = ["origin", "process", "roastLevel", "roaster", "variety", "species", "elevation", "blend", "coffee", "brewer", "grinder", "recipe", "method", "water", "basket", "prep", "filter"];
 const GROUPS = GROUP_IDS.map((id) => FACETS.find((f) => f.id === id)!).filter(Boolean);
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -72,7 +73,7 @@ export function CoffeeSettings({ brews, onDrill, onOpen }: { brews: Brew[]; onDr
   return <SettingsVsOutcome c={ctx} kind="coffee" />;
 }
 export function TasteSection({ brews, view, person, household, onDrill, onOpen }: { brews: Brew[]; view: TasteView; person?: string; household: boolean; onDrill: (d: Drill) => void; onOpen: (b: Brew) => void }) {
-  const { gear } = useData();
+  const { gear } = useData(), facets = useBasketLabels().label(FACETS);
   const bags = useBandedBags(); // elevation bands in the person's unit (filters, group-by)
   const vocab = useBrewVocab();
   const scales: SliderDef[] = useMemo(() => vocab ? [...vocab.sliders.filter((s) => !s.retired), ROASTER_NOTE_SCALE] : [], [vocab]);
@@ -117,7 +118,7 @@ export function TasteSection({ brews, view, person, household, onDrill, onOpen }
           <FilterButton filters={filters ?? NO_FILTERS} onClick={() => setSheet(true)} />
         </div>
       </div>
-      <ActiveFilters facets={FACETS} dates={NO_DATES} filters={filters ?? NO_FILTERS} onChange={setFilters} />
+      <ActiveFilters facets={facets} dates={NO_DATES} filters={filters ?? NO_FILTERS} onChange={setFilters} />
       {/* The same metric cards as Overview's headline numbers. */}
       <MetricCards label="Taste totals" className="taste-stats" testId="taste-stats" tiles={[
         { key: "cup", label: household ? "Brews" : "Cups", value: String(cups.length) },
@@ -163,7 +164,7 @@ export function TasteSection({ brews, view, person, household, onDrill, onOpen }
           <OverTime c={ctx} />
         </div>
       )}
-      {sheet && <FilterSheet title="Filter this section" items={items} facets={FACETS} dates={NO_DATES} filters={filters ?? NO_FILTERS} onChange={setFilters}
+      {sheet && <FilterSheet title="Filter this section" items={items} facets={facets} dates={NO_DATES} filters={filters ?? NO_FILTERS} onChange={setFilters}
         onClose={() => setSheet(false)} query={() => true} noun={["cup", "cups"]} />}
     </section>
   );
@@ -480,7 +481,7 @@ function ProfileByGroup({ c }: { c: Ctx }) {
   const [by, setBy] = usePref<string>("insights.tasteMatrixBy", "origin");
   const [show, setShow] = usePref<"avg" | "diff">("insights.tasteMatrixShow", "avg");
   const diff = show === "diff";
-  const g = groupDef(by);
+  const { label } = useBasketLabels(), g = label([groupDef(by)])[0];
   const groups = T.groupsOf(c.cups, (b) => g.get(b) as string | string[] | null, g.order);
   const cell = (cups: Item[], def: SliderDef) => T.summarize(cups, (x) => T.answerOf(x, def.id), c.w);
   const overall = new Map(c.scales.map((def) => [def.id, cell(c.cups, def).mean]));
@@ -491,7 +492,7 @@ function ProfileByGroup({ c }: { c: Ctx }) {
       sub={diff ? `Difference from all cups, in scale stops · + = higher · averages: ${unitWord(c.w)}`
         : `Each group's average on every scale, 1–5 · darker = higher · averages: ${unitWord(c.w)}`}
       controls={<>
-        <Pick label="Group by" value={g.id} onChange={setBy} options={GROUP_OPTS} testId="taste-matrix-by" />
+        <Pick label="Group by" value={g.id} onChange={setBy} options={label(GROUP_OPTS)} testId="taste-matrix-by" />
         <SegPick label="Show" value={diff ? "diff" : "avg"} onChange={setShow} options={[["avg", "Average"], ["diff", "Against all cups"]] as const} />
       </>}
       table={{ head: [g.label, "Coffees", ...c.scales.map(scaleColumn)], rows: [
@@ -544,7 +545,7 @@ function ProfileByGroup({ c }: { c: Ctx }) {
 
 function ScaleByGroup({ c }: { c: Ctx }) {
   const by = c.breakBy, setBy = c.setBreakBy, scaleId = c.breakScale, setScale = c.setBreakScale;
-  const g = groupDef(by), def = c.scales.find((s) => s.id === scaleId) ?? c.scales[0];
+  const { label } = useBasketLabels(), g = label([groupDef(by)])[0], def = c.scales.find((s) => s.id === scaleId) ?? c.scales[0];
   if (!def) return null;
   const rows = T.groupsOf(c.cups, (b) => g.get(b) as string | string[] | null, g.order)
     .map((x) => ({ ...x, s: T.summarize(x.cups, (b) => T.answerOf(b, def.id), c.w) })).filter((x) => x.s.mean != null)
@@ -554,7 +555,7 @@ function ScaleByGroup({ c }: { c: Ctx }) {
   return (
     <ChartCard wide testId="taste-breakdown" title="One scale across groups" sub={`The average (dot) and the middle half of ${c.w === "coffee" ? "coffees" : "cups"} (bar) · averages: ${unitWord(c.w)}`}
       controls={<>
-        <Pick label="Group by" value={g.id} onChange={setBy} options={GROUP_OPTS} testId="taste-break-by" />
+        <Pick label="Group by" value={g.id} onChange={setBy} options={label(GROUP_OPTS)} testId="taste-break-by" />
         <Pick label="Scale" value={def.id} onChange={setScale} options={c.scales.map((s) => ({ id: s.id, label: scaleLabel(s) }))} testId="taste-break-scale" />
       </>}
       table={{ head: [g.label, "Average", "Middle half", "Cups", "Coffees"], rows: rows.map((x) => [x.label, f2(x.s.mean), x.s.q1 != null ? `${f1(x.s.q1)}–${f1(x.s.q3)}` : "—", x.s.n, x.s.coffees]) }}>
@@ -897,7 +898,7 @@ function GlobalCompass({ c }: { c: Ctx }) {
 
 function CompareTwo({ c }: { c: Ctx }) {
   const [by, setBy] = usePref<string>("insights.tasteCompareBy", "origin");
-  const g = groupDef(by);
+  const { label } = useBasketLabels(), g = label([groupDef(by)])[0];
   const groups = T.groupsOf(c.cups, (b) => g.get(b) as string | string[] | null, g.order);
   const [aPick, setA] = useState<string | null>(null), [bPick, setB] = useState<string | null>(null);
   const a = groups.find((x) => x.label === aPick) ?? groups[0], b = groups.find((x) => x.label === bPick) ?? groups.find((x) => x !== a) ?? groups[0];
@@ -907,7 +908,7 @@ function CompareTwo({ c }: { c: Ctx }) {
   return (
     <ChartCard wide testId="taste-compare" title="Compare two" sub={`Two groups side by side on every scale · averages: ${unitWord(c.w)}`}
       controls={<>
-        <Pick label="Group by" value={g.id} onChange={(v) => { setBy(v); setA(null); setB(null); }} options={GROUP_OPTS} testId="taste-compare-by" />
+        <Pick label="Group by" value={g.id} onChange={(v) => { setBy(v); setA(null); setB(null); }} options={label(GROUP_OPTS)} testId="taste-compare-by" />
         {groups.length >= 2 && a && b && <>
           <div className="taste-pair" data-testid="taste-pair">
             <Pick label="First" value={a.label} onChange={setA} options={opts} testId="taste-compare-a" />

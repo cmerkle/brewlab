@@ -1,5 +1,7 @@
 // Brew Log search and filters, on the shared facet engine (filters.ts). A brew is filtered together
 // with its Stash bag (`bag`), so roaster, origin, roast level and process come from the bag.
+import { prepSteps, type PuckPrep } from "./puckprep.js";
+import { basketWords, type BasketUsed } from "./basket.js";
 import { filterNames, type FiltersUsed } from "./coffeefilter.js";
 import { drinkOrEspresso } from "./drinks.js";
 import { bladeWords } from "./blade.js";
@@ -24,6 +26,9 @@ export interface FilterBrew {
   waterName?: string | null;
   /** Coffee filters used (src/shared/coffeefilter.ts). */
   filters?: FiltersUsed;
+  /** The brewer's basket (src/shared/basket.ts). */
+  basket?: BasketUsed;
+  puckPrep?: PuckPrep;
   rating: number | null;
   notes: string | null;
   doseG: number | null;
@@ -82,6 +87,8 @@ export const BREW_FACETS: readonly FacetDef<BrewItem>[] = [
   // In words: pre-ground coffee, and what came out of a blade grinder.
   { id: "grindSize", label: "Grind size", get: (b) => sizeLabel(b.grindSize) },
   { id: "water", label: "Water", get: (b) => b.waterName },
+  { id: "basket", label: "Basket", get: (b) => basketWords(b.basket) },
+  { id: "prep", label: "Puck prep", get: (b) => prepSteps(b.puckPrep) },
   { id: "filter", label: "Coffee filter", get: (b) => filterNames(b.filters) },
   { id: "drink", label: "Drink", get: (b) => drinkOrEspresso(b, b.itsMethod ?? b.method) },
   { id: "milk", label: "Milk", get: (b) => b.milkType },

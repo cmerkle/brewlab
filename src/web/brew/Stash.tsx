@@ -1,3 +1,4 @@
+import { localDateTime, storageTimestamp } from "../when";
 import { useBrewVocab } from "./Advice";
 import { methodOf } from "../grindui";
 import { preGroundWords, sizeFits, sizeRange } from "../../shared/grindsize";
@@ -14,9 +15,11 @@ import { askAssistant, useAssistantAvailable } from "./askAssistant";
 import { httpUrl } from "../../shared/url";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { readElevation } from "../../shared/elevation";
-import { api, opId, type Bag, type Brew, type Recipe } from "../api";
+import { EditUseDialog, UseCoffeeDialog } from "./UseCoffee";
+import { api, type Bag, type Brew, type CoffeeUse, type Recipe } from "../api";
+import { reopenFor } from "../reopen";
 import { useMe } from "../Auth";
-import { AutoTextarea, Glyph, Switch, useData, useBandedBags, useDemo, Field, ChoiceField, FullScreen, ErrorBox, NumInput, UnitInput, Stars, Menu, fmtDate, daysSince, useAction, usePref, SearchInput, useVocab, TagInput, ListTextInput, useUsedValues, asSuggestions, ElevationInput, getPref, confirmDiscard, CardHead, useMoney, foundPriceNote, DateInput } from "../ui";
+import { AutoTextarea, Glyph, Switch, useData, useBandedBags, useDemo, Field, WhenFields, ChoiceField, FullScreen, ErrorBox, NumInput, UnitInput, PriceInput, Stars, Menu, fmtDate, daysSince, useAction, usePref, SearchInput, useVocab, TagInput, ListTextInput, useUsedValues, asSuggestions, ElevationInput, getPref, confirmDiscard, CardHead, useMoney, foundPriceNote, DateInput } from "../ui";
 import { usualDose } from "../../shared/brewnext";
 import { BAG_SORTS, BAG_FACETS, BAG_DATES, sortBags, bagMatches, freshnessNote, freshnessAge, restState, splitTags, type BagSort, type SortDir, type RestOverrides, type RoastLevelDef, type FilterableBag, type FrozenPeriod } from "../../shared/stash";
 import { NO_FILTERS, matchesFilters, type Filters } from "../../shared/filters";
@@ -277,11 +280,7 @@ export function useBagActions(b: Bag, { canRecommend, onEdit, onDuplicate, page 
   const [sizing, setSizing] = useState(false);
   const [size, setSize] = useState<number | null>(null);
   // "Use coffee": grams taken without logging a brew.
-  const [using, setUsing] = useState(false);
-  const [usedG, setUsedG] = useState<number | null>(null);
-  const [usingBusy, setUsingBusy] = useState(false);
-  // One id per amount entered: a retry after a lost answer is applied once; a different amount is a new use.
-  const useOp = useRef<{ grams: number; id: string } | null>(null);
+  const [using, setUsing] = useState<{ typed?: any } | null>(() => { const r = reopenFor(["bag-use"]); return r?.id === b.id ? r.state : null; });
   const [storage, setStorage] = useState<"freeze" | "thaw" | "history" | null>(null);
   const [usage, setUsage] = useState(false);
   const age = freshnessAge(b.roastDate, b.frozenPeriods);
@@ -324,24 +323,10 @@ export function useBagActions(b: Bag, { canRecommend, onEdit, onDuplicate, page 
     }, "Bag size saved");
 
   const canUse = b.status !== "finished" && b.amountG != null;
-  const startUsing = () => { setUsedG(null); useOp.current = null; setUsing(true); requestAnimationFrame(() => document.getElementById(`bag-use-${b.id}`)?.focus()); };
+  const startUsing = () => setUsing({});
   const startSizing = () => { setSize(null); setSizing(true); };
-  const useCoffee = () => {
-    if (!usedG || usedG <= 0 || usingBusy) return;
-    if (useOp.current?.grams !== usedG) useOp.current = { grams: usedG, id: opId() };
-    const op = useOp.current.id;
-    setUsingBusy(true);
-    return act(async () => {
-      const after = await api.post<Bag>(`/api/inventory/${b.id}/use`, { grams: usedG, opId: op });
-      setUsing(false);
-      useOp.current = null;
-      await reload(["bags"]).catch(() => {});
-      const left = after.remainingG ?? 0;
-      toast(`Used ${usedG} g of ${b.name} · ${left > 0 ? `${left} g left` : "none left — mark it finished when it's empty"}`);
-    }).finally(() => setUsingBusy(false));
-  };
-
-  // Three sections: using it, the bag itself, then files and deleting.
+  // An empty bag is for finishing, frozen or not (portions brewed straight from the freezer): Thaw… comes after.
+  const empty = b.remainingG != null && b.remainingG <= 0;
   const menu = [
     ...[
       ...(canUse ? [{ label: "Use coffee…", onClick: startUsing }] : []),
@@ -351,8 +336,8 @@ export function useBagActions(b: Bag, { canRecommend, onEdit, onDuplicate, page 
     ].map((x) => ({ ...x, part: 1 })),
     ...[
       { label: "Edit", onClick: onEdit, testId: page ? "coffee-edit" : undefined },
-      { label: "Duplicate", onClick: onDuplicate },
-      ...((!page || (b.status === "unopened" && !(b.remainingG != null && b.remainingG <= 0))) && b.status !== "finished" ? [{ label: "Mark finished", onClick: () => setFinishing(true) }] : []),
+      { label: "Duplicate", onClick: onDuplicate, testId: "duplicate" },
+      ...((!page || (b.status === "unopened" && !empty)) && b.status !== "finished" ? [{ label: "Mark finished", onClick: () => setFinishing(true) }] : []),
       ...(b.status === "open" ? [{ label: "Mark unopened", onClick: markUnopened }] : []),
       ...(b.status !== "finished" && !age.frozen ? [{ label: "Freeze…", onClick: () => setStorage("freeze") }] : []),
       { label: "Usage history", onClick: () => setUsage(true), testId: "usage-history" },
@@ -364,23 +349,18 @@ export function useBagActions(b: Bag, { canRecommend, onEdit, onDuplicate, page 
       { label: "Delete", onClick: del, danger: true },
     ].map((x) => ({ ...x, part: 3 })),
   ];
+  const thaw = b.status !== "finished" && age.frozen && <button className={page || empty ? undefined : "primary"} onClick={() => setStorage("thaw")}>Thaw…</button>;
   const buttons = (
     <>
-      {b.status !== "finished" && age.frozen && <button className={page ? undefined : "primary"} onClick={() => setStorage("thaw")}>Thaw…</button>}
+      {!empty && thaw}
       {b.status === "unopened" && <button onClick={markOpened}>Mark opened</button>}
-      {page && (b.status === "open" || (b.status === "unopened" && b.remainingG != null && b.remainingG <= 0)) && <button className={b.remainingG != null && b.remainingG <= 0 ? "primary" : undefined} data-testid="coffee-finish" onClick={() => setFinishing(true)}>Mark finished</button>}
+      {page && (b.status === "open" || (b.status === "unopened" && empty)) && <button className={empty ? "primary" : undefined} data-testid="coffee-finish" onClick={() => setFinishing(true)}>Mark finished</button>}
       {b.status === "finished" && <button className={page ? undefined : "primary"} onClick={unfinish}>Back to stash</button>}
+      {empty && thaw}
     </>
   );
   const forms = (
     <>
-      {using && (
-        <form className="row inline-edit" data-testid="bag-use" onSubmit={(e) => { e.preventDefault(); void useCoffee(); }}>
-          <UnitInput unit="g" id={`bag-use-${b.id}`} aria-label="Grams used" placeholder="Used" value={usedG} onChange={setUsedG} min={0.1} max={limits?.amountG.max} decimals={1} />
-          <button type="button" onClick={() => setUsing(false)}>Cancel</button>
-          <button type="submit" className="primary" disabled={!usedG || usedG <= 0 || usingBusy}>{usingBusy ? "Using…" : "Use"}</button>
-        </form>
-      )}
       {sizing && (
         <div className="row inline-edit">
           <UnitInput unit="g" aria-label="Bag size in grams" placeholder="e.g. 340" value={size} onChange={setSize} min={limits?.amountG.min} max={limits?.amountG.max} decimals={0} />
@@ -397,11 +377,12 @@ export function useBagActions(b: Bag, { canRecommend, onEdit, onDuplicate, page 
       {brewing && <ScaleDialog plan={{ ...brewing, inventoryId: brewing.inventoryId ?? b.id }} startAtTimer={recommendedBrew === "timer"} startAtLog={recommendedBrew === "log"} onClose={() => { setRecommendedBrew(null); setBrewing(null); }} />}
       {finishing && <FinishDialog bag={b} onClose={() => setFinishing(false)} />}
       {storage && <StorageDialog bag={b} mode={storage} onClose={() => setStorage(null)} />}
+      {using && <UseCoffeeDialog only={b} keep={{ kind: "bag-use", id: b.id }} typed={using.typed} onClose={() => setUsing(null)} />}
       {usage && <UsageDialog bag={b} onClose={() => setUsage(false)} />}
       {sharingCj && <ShareCoffeeJson bag={b} onClose={() => setSharingCj(false)} />}
     </>
   );
-  return { menu, buttons, forms, dialogs, canUse, using, sizing, startUsing, startSizing, setStorage, showUsage: () => setUsage(true), startFinishing: () => setFinishing(true) };
+  return { menu, buttons, forms, dialogs, canUse, sizing, startUsing, startSizing, setStorage, showUsage: () => setUsage(true), startFinishing: () => setFinishing(true) };
 }
 
 export function Remaining({ b, act }: { b: Bag; act: ReturnType<typeof useBagActions> }) {
@@ -415,7 +396,7 @@ export function Remaining({ b, act }: { b: Bag; act: ReturnType<typeof useBagAct
       sub: b.amountG != null ? `of ${b.amountG} g` : undefined,
     }}>
       {b.remainingG == null && !act.sizing && <button type="button" className="link small" onClick={act.startSizing}>Add bag size</button>}
-      {!empty && act.canUse && !act.using && (
+      {!empty && act.canUse && (
         <button type="button" className="link small" onClick={act.startUsing} aria-label={`Use coffee from ${b.name}`}>Use some</button>
       )}
       {b.unloggedG !== 0 && b.remainingG != null && (
@@ -437,7 +418,7 @@ function BagCard({ b, photos, canRecommend, onBrew, onEdit, onDuplicate }: { b: 
   const empty = b.remainingG != null && b.remainingG <= 0 && b.status !== "finished";
   const coffee = [b.roaster, ...(isBlend(b) ? [blendWords(b)] : [b.origin, b.processMethod]), b.roastLevel].filter(Boolean).join(" · ");
   const actions = useBagActions(b, { canRecommend, onEdit, onDuplicate });
-  const restore = b.status === "finished" || age.frozen;
+  const restore = b.status === "finished" || (age.frozen && !empty);
 
   return (
     <article className={`card bag ${b.status}`} data-testid={`bag-${b.id}`}>
@@ -495,17 +476,6 @@ export function durationLabel(days: number, compact = false): string {
   if (minutes < 60) return minutes < 1 ? "Just now" : `${minutes} ${compact ? "min" : minutes === 1 ? "minute" : "minutes"}`;
   if (minutes < 1440) { const hours = Math.floor(minutes / 60); return `${hours} ${compact ? "h" : hours === 1 ? "hour" : "hours"}`; }
   return compact ? compactDays(Math.floor(days)) : dayLabel(Math.floor(days));
-}
-const localDateTime = (iso: string) => {
-  const d = new Date(iso);
-  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-};
-/** Retain the selected local offset so roast-day comparisons use the date the person entered. */
-function storageTimestamp(value: string): string {
-  const d = new Date(value);
-  if (!value || !Number.isFinite(d.getTime())) return "";
-  const offset = -d.getTimezoneOffset(), sign = offset < 0 ? "-" : "+";
-  return `${value}:00${sign}${String(Math.floor(Math.abs(offset) / 60)).padStart(2, "0")}:${String(Math.abs(offset) % 60).padStart(2, "0")}`;
 }
 function localNow(): string {
   const d = new Date(), offset = -d.getTimezoneOffset(), sign = offset < 0 ? "-" : "+";
@@ -565,7 +535,7 @@ function StorageDialog({ bag, mode, onClose }: { bag: Bag; mode: "freeze" | "tha
       {mode !== "history" ? <>
         <p className="muted small">{mode === "freeze" ? "Freezing pauses the estimated freshness clock until you thaw the beans. This assumes sealed freezer storage." : "Thawing resumes the estimated freshness clock from where it paused."}</p>
         {!bag.roastDate && <p className="hint">The roast date is unknown, so Brewlab can't estimate freshness until you add it to the bag.</p>}
-        <div className="group"><Field label={mode === "freeze" ? "Frozen on" : "Thawed on"} htmlFor="storage-when"><input id="storage-when" type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} /></Field></div>
+        <div className="group"><WhenFields label={mode === "freeze" ? "Frozen on" : "Thawed on"} id="storage-when" value={when} onChange={setWhen} /></div>
       </> : <>
         <dl className="card rows"><div><dt>Since roast</dt><dd>{bag.roastDate ? dayLabel(daysSince(bag.roastDate)!) : "Unknown"}</dd></div><div><dt>Effective age</dt><dd>{age.effective == null ? "Unknown" : durationLabel(age.effective)}</dd></div><div><dt>Total frozen</dt><dd>{periods.length ? durationLabel(age.frozenDays) : "None"}</dd></div><div><dt>Since opened</dt><dd>{bag.openedDate ? dayLabel(daysSince(bag.openedDate)!) : "—"}</dd></div></dl>
         {!periods.length && editing == null && <p className="muted">No frozen storage periods yet.</p>}
@@ -583,7 +553,7 @@ function StorageDialog({ bag, mode, onClose }: { bag: Bag; mode: "freeze" | "tha
   </FullScreen>;
 
   function editor() {
-    return <div className="stack tight"><Field label="Frozen on" htmlFor="history-from"><input id="history-from" type="datetime-local" value={draft.from} onChange={(e) => setDraft((d) => ({ ...d, from: e.target.value }))} /></Field><Field label="Thawed on (leave empty if still frozen)" htmlFor="history-to"><input id="history-to" type="datetime-local" value={draft.to} onChange={(e) => setDraft((d) => ({ ...d, to: e.target.value }))} /></Field><div className="row wrap"><button className="primary" disabled={busy} onClick={saveDraft}>Save period</button><button disabled={busy} onClick={() => { setEditing(null); setError(null); }}>Cancel</button></div></div>;
+    return <div className="stack tight"><WhenFields label="Frozen on" id="history-from" value={draft.from} onChange={(from) => setDraft((d) => ({ ...d, from }))} /><WhenFields label="Thawed on (leave empty if still frozen)" id="history-to" clear value={draft.to} onChange={(to) => setDraft((d) => ({ ...d, to }))} /><div className="row wrap"><button className="primary" disabled={busy} onClick={saveDraft}>Save period</button><button disabled={busy} onClick={() => { setEditing(null); setError(null); }}>Cancel</button></div></div>;
   }
 }
 
@@ -593,11 +563,9 @@ interface UsageEntry { id: number; kind: "use" | "correction"; grams: number; at
  * the coffee page's number. Your own uses can be changed, your own entries removed; what's left follows.
  */
 function UsageDialog({ bag, onClose }: { bag: Bag; onClose: () => void }) {
-  const { reload, toast, limits } = useData();
+  const { reload, toast } = useData();
   const [usage, setUsage] = useState<{ entries: UsageEntry[]; unloggedG: number; undatedG: number } | null>(null);
-  const [editing, setEditing] = useState<number | null>(null);
-  const [grams, setGrams] = useState<number | null>(null);
-  const [when, setWhen] = useState("");
+  const [editing, setEditing] = useState<UsageEntry | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const load = async () => setUsage(await api.get(`/api/inventory/${bag.id}/usage`));
@@ -607,16 +575,10 @@ function UsageDialog({ bag, onClose }: { bag: Bag; onClose: () => void }) {
     setBusy(true);
     try {
       await run();
-      setEditing(null);
       toast(done);
       await Promise.all([load(), reload(["bags"])]);
     } catch (e: any) { setError(e.message); }
     finally { setBusy(false); }
-  };
-  const save = (u: UsageEntry) => {
-    const usedAt = when === localDateTime(u.at) ? u.at : storageTimestamp(when);
-    if (!usedAt) return setError("Enter a valid date and time.");
-    void change(() => api.put(`/api/coffee-uses/${u.id}`, { grams, usedAt }), "Use saved");
   };
   const remove = (u: UsageEntry) => {
     const use = u.kind === "use";
@@ -631,25 +593,18 @@ function UsageDialog({ bag, onClose }: { bag: Bag; onClose: () => void }) {
       {usage && (usage.entries.length > 0 || usage.undatedG !== 0) && <dl className="facts"><div><dt>Without a brew</dt><dd data-testid="usage-total">{usage.unloggedG} g</dd></div>{bag.remainingG != null && <div><dt>Left in the bag</dt><dd>{bag.remainingG} g</dd></div>}</dl>}
       {usage && !usage.entries.length && usage.undatedG === 0 && <p className="muted">Nothing yet. Use coffee… in the bag's ⋯ menu records some.</p>}
       {usage?.entries.map((u) => <section className="storage-period" key={`${u.kind}-${u.id}`} data-testid={`${u.kind}-${u.id}`}>
-        {editing === u.id && u.kind === "use" ? (
-          <form className="stack tight" onSubmit={(e) => { e.preventDefault(); save(u); }}>
-            <Field label="Coffee used" htmlFor="use-grams"><UnitInput unit="g" id="use-grams" value={grams} onChange={setGrams} min={0.1} max={limits?.amountG.max} decimals={1} /></Field>
-            <Field label="Used on" htmlFor="use-when"><input id="use-when" type="datetime-local" value={when} max={localDateTime(new Date().toISOString())} onChange={(e) => setWhen(e.target.value)} /></Field>
-            <div className="row wrap"><button type="submit" className="primary" disabled={busy || !grams || !when}>Save</button><button type="button" disabled={busy} onClick={() => { setEditing(null); setError(null); }}>Cancel</button></div>
-          </form>
-        ) : <>
           <div className="row wrap"><strong>{words(u)}</strong><span className="muted small">{u.mine ? "" : `${u.by ?? "Someone else"} · `}{fmtDate(u.at)} · {new Date(u.at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}</span></div>
           {u.mine && <div className="row wrap">
-            {u.kind === "use" && <button className="small-btn" disabled={busy || editing !== null} aria-label={`Edit ${said(u)}`} onClick={() => { setGrams(u.grams); setWhen(localDateTime(u.at)); setError(null); setEditing(u.id); }}>Edit</button>}
-            <button className="small-btn" disabled={busy || editing !== null} aria-label={`${u.kind === "use" ? "Delete" : "Undo"} ${said(u)}`} onClick={() => remove(u)}>{u.kind === "use" ? "Delete" : "Undo"}</button>
+            {u.kind === "use" && <button className="small-btn" disabled={busy} aria-label={`Edit ${said(u)}`} onClick={() => { setError(null); setEditing(u); }}>Edit</button>}
+            <button className="small-btn" disabled={busy} aria-label={`${u.kind === "use" ? "Delete" : "Undo"} ${said(u)}`} onClick={() => remove(u)}>{u.kind === "use" ? "Delete" : "Undo"}</button>
           </div>}
-        </>}
       </section>)}
       {usage && usage.undatedG !== 0 && <section className="storage-period" data-testid="usage-undated">
         <div className="row wrap"><strong>{Math.abs(usage.undatedG)} g {usage.undatedG > 0 ? "" : "more "}with no date</strong></div>
         <p className="muted small">Corrections or uses from before Brewlab kept their dates.</p>
       </section>}
       <ErrorBox error={error} />
+      {editing && <EditUseDialog use={{ id: editing.id, inventoryId: bag.id, coffee: bag.name, grams: editing.grams, usedAt: editing.at } as CoffeeUse} name={bag.name} onClose={() => setEditing(null)} onSaved={() => void load().catch((e) => setError(e.message))} />}
     </div>
   </FullScreen>;
 }
@@ -781,14 +736,14 @@ export function BlendFields({ prefix, parts, onChange, onSingle, varieties, prod
   </>;
 }
 
-export type AssistantBagDraft = { preGround?: boolean | null; grindSize?: string | null; name: string | null; roaster: string | null; origin: string | null; processMethod: string | null; decaffeination?: Decaffeination | null; variety?: string | null; producer?: string | null; elevationLow?: number | null; elevationHigh?: number | null; elevation?: string | null; species?: string | null; components?: Component[] | null; roastLevel: string | null; roastDate: string | null; purchaseDate: string | null; tastingNotes: string[]; amountG: number | null; price: number | null; url: string | null; notes: string | null; restWindow?: { rest: number; peakEnd: number } | null };
+export type AssistantBagDraft = { photo?: string | null; photoPages?: string[]; photoId?: string | null; preGround?: boolean | null; grindSize?: string | null; name: string | null; roaster: string | null; origin: string | null; processMethod: string | null; decaffeination?: Decaffeination | null; variety?: string | null; producer?: string | null; elevationLow?: number | null; elevationHigh?: number | null; elevation?: string | null; species?: string | null; components?: Component[] | null; roastLevel: string | null; roastDate: string | null; purchaseDate: string | null; tastingNotes: string[]; amountG: number | null; price: number | null; url: string | null; notes: string | null; restWindow?: { rest: number; peakEnd: number } | null };
 export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carried, resume, onEdit, warnings, aiEdit, changes, onDiscard }: {
   bag: Bag | null; copyOf?: Bag; onClose: () => void; draft?: AssistantBagDraft; onSaved?: (id?: number) => void;
   /** Where an unsaved `draft` came from (instead of the AI note), e.g. a CoffeeJSON file. */ sourceNote?: string;
   /** The CoffeeJSON element an opened coffee came from: saved with the bag, so sharing it sends what came in. */ carried?: unknown;
 } & DraftProps) {
   const signin = useMe().me.signin;
-  const src = bag ?? copyOf ?? (draft ? { ...draft, photo: null, restWindow: draft.restWindow ?? null } : null);
+  const src = bag ?? copyOf ?? (draft ? { ...draft, photo: draft.photo ?? null, restWindow: draft.restWindow ?? null } : null);
   const { limits, reload, toast } = useData();
   const money = useMoney();
   // Varieties already in the Stash (archive included), suggested as you type one.
@@ -909,6 +864,7 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
       r = await api.post<ImportRes>(`/api/import/photo${read ? "" : "?read=0"}`, fd);
       applyDraft(r);
     } catch (e: any) {
+      if (!read) throw e; // the photo field says it
       setImp({ found: false, message: e.message });
     } finally {
       setBusy("");
@@ -984,15 +940,10 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
   );
 
   return (
-    <FullScreen title={bag ? "Edit bag" : copyOf ? "Add another bag" : "Add a bag"} onClose={close}
+    <FullScreen title={bag ? "Edit bag" : copyOf ? "Duplicate bag" : "Add a bag"} onClose={close}
       footer={<div className="row"><button onClick={close}>Cancel</button><button className="primary grow" onClick={save}>Save bag</button></div>}>
       <div className="stack form grouped" data-testid="bag-form">
         {(draft || aiEdit) && <AiDraftNote onDiscard={onDiscard} text={aiEdit ? AI_EDIT_NOTE : sourceNote ?? "AI-generated draft. Check the details before saving."} warnings={warnings} changes={aiEdit ? changes : undefined} />}
-        {copyOf && (
-          <p className="note small" data-testid="bag-copy-note">
-            A copy of <strong>{copyOf.name}</strong>{copyOf.roaster ? ` (${copyOf.roaster})` : ""} as a new, unopened bag — opened and finished dates and the rating start empty. Change anything that's different, like the roast date, then save.
-          </p>
-        )}
         {!bag && !copyOf && demo && !carried && (
           <p className="note small" data-testid="demo-no-import">On your own install you can fill this form from a photo of the bag or the roaster's product link. The online demo leaves those out — type the details instead.</p>
         )}
@@ -1045,7 +996,7 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
         )}
         {f.photo ? (
           <div className="photo-card"><RemovablePhoto className="bag-photo" src={f.photo} alt="Bag photo" onRemove={() => set("photo", null)} /></div>
-        ) : bag ? <ImagePicker id="bf-attach" label="Photo" disabled={!!busy} onImage={(file) => fromPhoto(file, false)} /> : null}
+        ) : !demo && (bag || copyOf || carried || draft || f.url || !importOpen) ? <ImagePicker id="bf-attach" label="Photo" link={f.url ?? ""} disabled={!!busy} onImage={(file) => fromPhoto(file, false)} /> : null}
         <div className="group">
           {text("name", "Name")}{text("roaster", "Roaster")}
           <Field label="Roast level" htmlFor="bf-roastLevel">
@@ -1087,7 +1038,7 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
         <div className="group">
           <div className="cols cols-2">
           <Field label="Bag size" htmlFor="bf-amount"><UnitInput unit="g" id="bf-amount" value={f.amountG} onChange={(n) => set("amountG", n)} min={limits?.amountG.min} max={limits?.amountG.max} decimals={0} /></Field>
-          <Field label="Price" htmlFor="bf-price"><UnitInput unit={money.code} id="bf-price" value={f.price} onChange={(n) => set("price", n)} min={limits?.price.min} max={limits?.price.max} decimals={money.decimals} /></Field>
+          <Field label="Price" htmlFor="bf-price"><PriceInput currency={money.code} id="bf-price" value={f.price} onChange={(n) => set("price", n)} min={limits?.price.min} max={limits?.price.max} /></Field>
           </div>
         {bag && f.amountG != null && (
           <Field label="Coffee left" htmlFor="bf-left"

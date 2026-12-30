@@ -1,3 +1,8 @@
+import { useDelete } from "./useDelete";
+import type { ReactNode } from "react";
+import { useBasketNoun } from "./BasketSelect";
+import { PrepLines } from "./PuckPrep";
+import { basketWords as basketName } from "../../shared/basket";
 import { AIDEN_PROFILES, BASKETS, basketOf, basketWords } from "../../shared/aiden";
 import { useDrankUnit } from "./Drank";
 import { bladeWords } from "../../shared/blade";
@@ -58,13 +63,11 @@ function BrewView({ b }: { b: Brew }) {
   }, [bag, b.brewedAt, brews, vocab, settings.restWindows, settings.freshness]);
 
   const ask = () => askAssistant({ kind: "brew", id: b.id, label: b.brewedBy ? `the brew ${b.brewedBy} made you on ${fmtDate(b.brewedAt)}` : `your brew of ${fmtDate(b.brewedAt)}` });
+  const del = useDelete();
   const menu = [
-    ...(own ? [{ label: "Edit brew…", onClick: () => dialogs.edit(b), testId: "edit-brew" }] : []),
+    ...(own ? [{ label: "Edit brew…", onClick: () => dialogs.edit(b), testId: "edit-brew" }, { label: "Duplicate", onClick: () => dialogs.duplicate(b), testId: "duplicate" }] : []),
     own
-      ? { label: "Delete…", danger: true, onClick: async () => {
-        if (!confirm((b.drinkers?.length ?? 0) > 1 ? `Delete this brew? It's also gone from ${b.drinkers!.slice(1).map((d) => d.name).join(" and ")}'s log.` : "Delete this brew?")) return;
-        if (await act(async () => { await api.del(`/api/brews/${b.id}`); await reload(["brews", "bags", "water"]); }, "Brew deleted")) leave();
-      } }
+      ? { label: "Delete", danger: true, testId: "delete", onClick: async () => { if (await del.brew(b)) leave(); } }
       : { label: "Remove from my log…", danger: true, onClick: async () => {
         if (!confirm(`Take this brew out of your log? It stays in ${b.brewedBy ?? "their"}'s.`)) return;
         if (await act(async () => { await api.del(`/api/brews/${b.id}`); await reload(["brews", "bags"]); }, "Removed from your log")) leave();
@@ -184,12 +187,13 @@ function BrewGear({ b }: { b: Brew }) {
   const brewer = gear.find((g) => g.id === b.brewerId), usual = brewer?.defaultMethod;
   // On an Aiden the method is which basket it went in, so that's what it says.
   const at = basketAt(b.waterG, basketOf(b.waterG, b.method), settings.aidenWater);
-  const basket = brewer?.profiles === AIDEN_PROFILES && b.method !== "coldbrew" ? `${BASKETS[at]} basket` : null;
+  const basket = brewer?.profiles === AIDEN_PROFILES && b.method !== "coldbrew" ? (b.basket ? basketName(b.basket) : `${BASKETS[at]} basket`) : null, noun = useBasketNoun(b.brewerId);
   const stacked = useStack(b);
-  const rows: [string, string | null, string | null][] = [
+  const rows: [string, ReactNode, string | null][] = [
     ["Brewer", b.brewerName, basket ?? (b.method && b.method !== usual ? METHOD_LABELS[b.method] : null)],
     ["Recipe", b.recipeName, null],
     ["Aiden profile", b.aidenProgram && basket ? `1:${b.aidenProgram.ratio} · ${basketWords(b.aidenProgram, at)}` : null, null],
+    [noun, basket ? null : basketName(b.basket), null],
     ["Filter", stacked ? null : filtersWords(b.filters), null],
     ["Drink", drinkWords(b) || null, null],
     // Shared: beside each name under Who drank it.
@@ -197,12 +201,14 @@ function BrewGear({ b }: { b: Brew }) {
     ...(b.grindSetting == null && !bladeWords(b) ? [["Grinder", grinder, null] as [string, string | null, string | null]] : []),
   ];
   const shown = rows.filter(([, v]) => v);
-  if (!shown.length && !stacked) return null;
+  if (!shown.length && !stacked && !b.puckPrep) return null;
   return (
     <section className="card brew-section" aria-label="Brewed with">
       <dl className="rows">
         {shown.map(([k, v, note]) => <div key={k}><dt>{k}</dt><dd>{v}{note && <span className="muted"> · {note}</span>}</dd></div>)}
         {stacked && <div className="rows-stack"><dt>{stacked.length > 1 || stacked[0].n > 1 ? "Filters" : "Filter"}</dt><dd><FilterStackView filters={stacked} /></dd></div>}
+        {/* Last, so it sits right above the steps. */}
+        {b.puckPrep && <div><dt>Puck prep</dt><dd><PrepLines prep={b.puckPrep} /></dd></div>}
       </dl>
     </section>
   );

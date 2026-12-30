@@ -301,6 +301,12 @@ test("use coffee: grams taken without a brew count down what's left and open an 
     let uses = (await call("GET", "/api/coffee-uses")).body.filter((u) => u.inventoryId === bag.id);
     assert.deepEqual(uses.map((u) => u.grams).sort((a, b) => a - b), [10, 12.5, 20]);
     assert.ok(uses.every((u) => u.userId === 1 && u.coffee === "Use Test" && !Number.isNaN(Date.parse(u.usedAt))));
+    // A use dated in another time zone opens the bag on the day written there, not the server's.
+    const far = (await call("POST", "/api/inventory", { name: "Far use test", amountG: 250, roastDate: "2025-01-01" })).body;
+    for (const [zone, time] of [["+14:00", "00:30"], ["-11:00", "23:30"]]) {
+      await call("PUT", `/api/inventory/${far.id}`, { openedDate: null });
+      assert.equal((await call("POST", `/api/inventory/${far.id}/use`, { grams: 1, usedAt: `2025-02-03T${time}:00${zone}` })).body.openedDate, "2025-02-03", zone);
+    }
     // "Edit what's left" is a correction, not a use: nothing new is recorded.
     await call("POST", `/api/inventory/${bag.id}/unfinish`, {});
     await call("POST", `/api/inventory/${bag.id}/remaining`, { remainingG: 100 });

@@ -22,6 +22,9 @@ export function reopenFor(kinds: string[]): Reopen | null {
   return r;
 }
 
+/** Where a dialog used from several places is kept, and what its host needs to open it again. */
+export type Keep = { kind: string; id: number | null; state?: Record<string, any> };
+
 /** Forget any kept dialog (sign-out). */
 export function clearReopen() {
   try { sessionStorage.removeItem(KEY); } catch { /* storage blocked */ }

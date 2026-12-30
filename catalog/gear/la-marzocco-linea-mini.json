@@ -1,6 +1,6 @@
 {
   "id": "la-marzocco-linea-mini",
-  "version": 2,
+  "version": 3,
   "name": "La Marzocco Linea Mini",
   "brand": "La Marzocco",
   "type": "brewer",
@@ -12,5 +12,28 @@
     {
       "fit": "espresso-58"
     }
-  ]
+  ],
+  "baskets": [
+    {
+      "id": "7-g-basket",
+      "name": "7 g basket",
+      "grams": 7
+    },
+    {
+      "id": "14-g-basket",
+      "name": "14 g basket",
+      "grams": 14
+    },
+    {
+      "id": "17-g-basket",
+      "name": "17 g basket",
+      "grams": 17
+    },
+    {
+      "id": "21-g-basket",
+      "name": "21 g basket",
+      "grams": 21
+    }
+  ],
+  "basketsSource": "https://home.lamarzoccousa.com/product/linea-mini/"
 }

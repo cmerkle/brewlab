@@ -115,7 +115,7 @@ try {
   ok(/Medium/.test(await page.getByTestId("brew-facts").innerText()) && /15 s/.test(await page.getByTestId("brew-facts").innerText()), "the brew page shows them");
   await shot("blade-brew-page");
   await go("brew/log");
-  await page.getByRole("button", { name: "Log a brew" }).first().click(); await page.locator("#bl-grinder").waitFor();
+  await page.getByRole("button", { name: "Add to your log" }).click(); await page.getByTestId("add-new").click(); await page.locator("#bl-grinder").waitFor();
   await page.selectOption("#bl-grinder", burr.id); await page.fill("#bl-grind", "7");
   await page.selectOption("#bl-grinder", blade.id);
   ok(await page.locator("#bl-grind").count() === 0 && await page.locator("#bl-grind-time").inputValue() === "", "Log a brew: size and time for it, and the other grinder's number doesn't carry over");

@@ -1,6 +1,8 @@
 // Dialing in (the coffee page's card): the best cup and its settings, what changed from one cup to the next, and the
 // cups on the compass (the dial-in scales). Pure functions over a coffee's brews; the card is src/web/brew/DialIn.tsx.
 
+import { prepWords, samePrep, type PuckPrep } from "./puckprep.js";
+import { basketNameKey, basketWords as nameOf, sameBasket, type BasketUsed } from "./basket.js";
 import { filtersKey, filtersWords, sameFilters, type FiltersUsed } from "./coffeefilter.js";
 import { bladeWords } from "./blade.js";
 import type { Step } from "./brew.js";
@@ -28,6 +30,10 @@ export interface DialBrew {
   waterName?: string | null;
   /** Coffee filters (null = not recorded, which counts as the same as any). */
   filters?: FiltersUsed;
+  /** The brewer's basket, the same way. */
+  basket?: BasketUsed;
+  /** Puck prep, the same way. */
+  puckPrep?: PuckPrep;
   sliders?: Record<string, number>;
   recipeId?: number | null;
   brewerId?: string | null;
@@ -61,7 +67,7 @@ export function settingsKey(b: DialBrew): string {
 }
 
 /** Made the same way, as far as both say: a filter that isn't recorded doesn't set two cups apart. */
-const sameWay = (a: DialBrew, b: DialBrew) => settingsKey(a) === settingsKey(b) && sameFilters(a.filters, b.filters);
+const sameWay = (a: DialBrew, b: DialBrew) => settingsKey(a) === settingsKey(b) && sameFilters(a.filters, b.filters) && sameBasket(a.basket, b.basket) && samePrep(a.puckPrep, b.puckPrep);
 
 /**
  * The best cup so far: the highest rating (the latest of equals), with how many rated cups were made the same way and
@@ -75,12 +81,12 @@ export function bestCup<T extends DialBrew>(brews: T[]): { brew: T; same: number
   return { brew, same: twins.length, avg: twins.reduce((a, b) => a + b.rating!, 0) / twins.length };
 }
 
-export interface Change { field: "grinder" | "grind" | "temp" | "ratio" | "dose" | "recipe" | "brewer" | "water" | "filter" | "program"; text: string }
+export interface Change { field: "grinder" | "grind" | "temp" | "ratio" | "dose" | "recipe" | "brewer" | "water" | "filter" | "basket" | "prep" | "program"; text: string }
 /**
  * What changed from one cup to the next, in words ("Grind 24 → 25 clicks"). `grind` formats a setting on the cup's
  * grinder and `temp` a temperature (the person's units). A different grinder is one change (its setting isn't comparable).
  */
-export function changesBetween(prev: DialBrew, cur: DialBrew, fmt: { grind: (b: DialBrew, n: number) => string; temp: (c: number) => string }): Change[] {
+export function changesBetween(prev: DialBrew, cur: DialBrew, fmt: { grind: (b: DialBrew, n: number) => string; temp: (c: number) => string; /** What the brewer calls its basket. */ basket?: string }): Change[] {
   const out: Change[] = [];
   const sameGrinder = !prev.preGround && !cur.preGround && (prev.grinderId ?? prev.grinderName) === (cur.grinderId ?? cur.grinderName);
   // Pre-ground coffee, or another size of it, in place of a grinder.
@@ -102,6 +108,8 @@ export function changesBetween(prev: DialBrew, cur: DialBrew, fmt: { grind: (b: 
   if ((prev.recipeName ?? "") !== (cur.recipeName ?? "")) out.push({ field: "recipe", text: `Recipe → ${cur.recipeName ?? "none"}` });
   if ((prev.brewerName ?? "") !== (cur.brewerName ?? "")) out.push({ field: "brewer", text: `Brewer → ${cur.brewerName ?? "none"}` });
   if ((prev.waterName ?? "") !== (cur.waterName ?? "")) out.push({ field: "water", text: `Water recipe → ${cur.waterName ?? "none"}` });
+  if (!samePrep(prev.puckPrep, cur.puckPrep)) out.push({ field: "prep", text: `Puck prep ${prepWords(prev.puckPrep)} → ${prepWords(cur.puckPrep)}` });
+  if (!sameBasket(prev.basket, cur.basket)) out.push({ field: "basket", text: `${fmt.basket ?? "Basket"} ${nameOf(prev.basket)} → ${nameOf(cur.basket)}` });
   if (!sameFilters(prev.filters, cur.filters)) out.push({ field: "filter", text: `Filter ${prev.filters!.length ? filtersWords(prev.filters) : "none"} → ${cur.filters!.length ? filtersWords(cur.filters) : "none"}` });
   return out;
 }
@@ -226,8 +234,8 @@ export function bestGroup(groups: { x: number; n: number; avg: number }[]): { x:
 }
 
 /** Which cups count: each field is a value to match, or null for any. */
-export interface DialFilter { brewer: string | null; grinder: string | null; recipe: string | null; water: string | null; /** `~key`: that filter or one not recorded (Same setup); `key`: exactly it. */ filter: string | null }
-export const ANY: DialFilter = { brewer: null, grinder: null, recipe: null, water: null, filter: null };
+export interface DialFilter { brewer: string | null; grinder: string | null; recipe: string | null; water: string | null; /** `~key`: that filter or one not recorded (Same setup); `key`: exactly it. */ filter: string | null; /** …and the same for the basket. */ basket: string | null }
+export const ANY: DialFilter = { brewer: null, grinder: null, recipe: null, water: null, filter: null, basket: null };
 /** A cup's value for each filter (ids when linked, else the name it was logged with; "" = none). */
 export const FILTER_KEYS: Record<keyof DialFilter, (b: DialBrew) => string> = {
   brewer: (b) => b.brewerId ?? b.brewerName ?? "",
@@ -235,17 +243,18 @@ export const FILTER_KEYS: Record<keyof DialFilter, (b: DialBrew) => string> = {
   recipe: (b) => (b.recipeId != null ? `r${b.recipeId}` : b.recipeName ?? ""),
   water: (b) => (b.waterId != null ? `w${b.waterId}` : b.waterName ?? ""),
   filter: (b) => filtersKey(b.filters) ?? "",
+  basket: (b) => (basketNameKey(b.basket) ? `${b.brewerId ?? b.brewerName ?? ""}|${basketNameKey(b.basket)}` : ""),
 };
-/** Cups like this one: the same gear (brewer, grinder and filter, an unrecorded filter counting as the same); recipe and water are left open, so they can be compared (owner's choice). */
-export const comparableTo = (b: DialBrew): DialFilter => ({ brewer: FILTER_KEYS.brewer(b), grinder: FILTER_KEYS.grinder(b), recipe: null, water: null, filter: filtersKey(b.filters) && `~${filtersKey(b.filters)}` });
+/** Cups like this one: the same gear (brewer, grinder, basket and filter, an unrecorded basket or filter counting as the same); recipe and water are left open, so they can be compared (owner's choice). */
+export const comparableTo = (b: DialBrew): DialFilter => ({ brewer: FILTER_KEYS.brewer(b), grinder: FILTER_KEYS.grinder(b), recipe: null, water: null, filter: filtersKey(b.filters) && `~${filtersKey(b.filters)}`, basket: FILTER_KEYS.basket(b) ? `~${FILTER_KEYS.basket(b)}` : null });
 export function applyFilter<T extends DialBrew>(brews: T[], f: DialFilter): T[] {
-  return brews.filter((b) => (Object.keys(f) as (keyof DialFilter)[]).every((k) => f[k] == null || FILTER_KEYS[k](b) === f[k] || (k === "filter" && f[k]!.startsWith("~") && ["", f[k]!.slice(1)].includes(FILTER_KEYS[k](b)))));
+  return brews.filter((b) => (Object.keys(f) as (keyof DialFilter)[]).every((k) => f[k] == null || FILTER_KEYS[k](b) === f[k] || ((k === "filter" || k === "basket") && f[k]!.startsWith("~") && ["", f[k]!.slice(1)].includes(FILTER_KEYS[k](b)))));
 }
 /** The choices for one filter among these cups: value, label, how many cups. */
 export function filterOptions(brews: DialBrew[], k: keyof DialFilter): { value: string; label: string; n: number }[] {
-  const label: Record<keyof DialFilter, (b: DialBrew) => string | null | undefined> = { brewer: (b) => b.brewerName, grinder: groundWith, recipe: (b) => b.recipeName, water: (b) => b.waterName, filter: (b) => filtersWords(b.filters) };
+  const label: Record<keyof DialFilter, (b: DialBrew) => string | null | undefined> = { brewer: (b) => b.brewerName, grinder: groundWith, recipe: (b) => b.recipeName, water: (b) => b.waterName, filter: (b) => filtersWords(b.filters), basket: (b) => nameOf(b.basket) };
   const m = new Map<string, { value: string; label: string; n: number }>();
-  for (const b of brews) { const v = FILTER_KEYS[k](b); const o = m.get(v) ?? { value: v, label: label[k](b) || (k === "water" ? "No water recipe" : k === "filter" ? "Filter not recorded" : `No ${k}`), n: 0 }; o.n++; m.set(v, o); }
+  for (const b of brews) { const v = FILTER_KEYS[k](b); const o = m.get(v) ?? { value: v, label: label[k](b) || (k === "water" ? "No water recipe" : k === "filter" ? "Filter not recorded" : k === "basket" ? "Basket not recorded" : `No ${k}`), n: 0 }; o.n++; m.set(v, o); }
   return [...m.values()].sort((a, b) => b.n - a.n || a.label.localeCompare(b.label));
 }
 
