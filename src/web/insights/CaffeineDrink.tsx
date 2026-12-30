@@ -7,18 +7,18 @@ import { useDelete } from "../brew/useDelete";
 import { localDateTime, storageTimestamp } from "../when";
 
 /** Added from the Brew Log's +, changed from its entry there or a day's list in Insights. A name used before brings its mg (`past`: your own entries, newest first; read here when not given). */
-export function CaffeineDrinkDialog({ drink = null, past: given, onClose, onSaved }: { drink?: CaffeineDrink | null; past?: CaffeineDrink[]; onClose: () => void; onSaved?: () => void }) {
-  const { toast } = useData(), del = useDelete();
+export function CaffeineDrinkDialog({ drink = null, copy = null, past: given, onClose, onSaved }: { drink?: CaffeineDrink | null; /** Another one to start from (Duplicate), dated now. */ copy?: CaffeineDrink | null; past?: CaffeineDrink[]; onClose: () => void; onSaved?: () => void }) {
+  const { toast } = useData(), del = useDelete(), from = drink ?? copy;
   const [read, setRead] = useState<CaffeineDrink[]>([]), past = given ?? read;
   useEffect(() => { if (!given) api.get<CaffeineDrink[]>("/api/caffeine-drinks").then(setRead, () => {}); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const now = useMemo(() => localDateTime(new Date().toISOString()), []);
-  const [name, setName] = useState(drink?.name ?? ""), [mg, setMg] = useState<number | null>(drink?.mg ?? null), [when, setWhen] = useState(drink ? localDateTime(drink.drankAt) : now);
-  const [typed, setTyped] = useState(drink != null), [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false);
+  const [name, setName] = useState(from?.name ?? ""), [mg, setMg] = useState<number | null>(from?.mg ?? null), [when, setWhen] = useState(drink ? localDateTime(drink.drankAt) : now);
+  const [typed, setTyped] = useState(from != null), [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false);
   const run = async (what: () => Promise<unknown>, done: string) => {
     setError(null); setBusy(true);
     try { await what(); toast(done); onSaved?.(); onClose(); } catch (e: any) { setError(e.message); } finally { setBusy(false); }
   };
-  const close = () => { if (!busy && confirmDiscard(name !== (drink?.name ?? "") || mg !== (drink?.mg ?? null) || when !== (drink ? localDateTime(drink.drankAt) : now))) onClose(); };
+  const close = () => { if (!busy && confirmDiscard(name !== (from?.name ?? "") || mg !== (from?.mg ?? null) || when !== (drink ? localDateTime(drink.drankAt) : now))) onClose(); };
   const save = () => {
     const drankAt = drink && when === localDateTime(drink.drankAt) ? drink.drankAt : storageTimestamp(when);
     if (!name.trim()) return setError("Say what you had.");

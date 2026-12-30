@@ -40,7 +40,7 @@ export const extraMatches = (x: LogExtra, query: string) => {
 };
 
 /** One of them as a short entry: a tap changes it. */
-export function ExtraEntry({ x, when, readOnly, onEdit, onGone }: { x: LogExtra; when: { day: number; month: string; time: string }; readOnly: boolean; onEdit: () => void; onGone: () => void }) {
+export function ExtraEntry({ x, when, readOnly, onEdit, onDuplicate, onGone }: { x: LogExtra; when: { day: number; month: string; time: string }; readOnly: boolean; onEdit: () => void; onDuplicate: () => void; onGone: () => void }) {
   const del = useDelete();
   const remove = async () => { if (await (x.drink ? del.drink(x.drink) : del.use(x.use))) onGone(); };
   const body = <><span className="brew-title">{x.name}</span><span className="small muted">{extraWords(x)}</span></>;
@@ -50,7 +50,7 @@ export function ExtraEntry({ x, when, readOnly, onEdit, onGone }: { x: LogExtra;
       <div className="entry-main">
         <div className="entry-top">
           {readOnly ? <div className="brew-open">{body}</div> : <button type="button" className="brew-open" onClick={onEdit} aria-label={`Edit ${x.name}, ${extraWords(x)}, ${fmtDate(x.brewedAt)} ${when.time}`}>{body}</button>}
-          {!readOnly && <Menu label={`More actions for ${x.name}, ${fmtDate(x.brewedAt)} ${when.time}`} items={[{ label: "Edit", onClick: onEdit }, { label: "Delete", danger: true, onClick: () => void remove(), testId: "delete" }]} />}
+          {!readOnly && <Menu label={`More actions for ${x.name}, ${fmtDate(x.brewedAt)} ${when.time}`} items={[{ label: "Edit", onClick: onEdit }, { label: "Duplicate", onClick: onDuplicate, testId: "duplicate" }, { label: "Delete", danger: true, onClick: () => void remove(), testId: "delete" }]} />}
         </div>
       </div>
     </li>

@@ -77,7 +77,7 @@ export function BrewLog({ bagId = null }: { bagId?: number | null }) {
   const [q, setQ] = useState("");
   const dialogs = useBrewDialogs(viewingOther ? { whose: others.find((u) => String(u.id) === who)?.name ?? null, selfId: Number(who) } : undefined);
   useAction("log-brew", () => dialogs.create());
-  const [adding, setAdding] = useState<"use" | "caffeine" | null>(null), [changing, setChanging] = useState<LogExtra | null>(null);
+  const [adding, setAdding] = useState<"use" | "caffeine" | null>(null), [changing, setChanging] = useState<LogExtra | null>(null), [again, setAgain] = useState<LogExtra | null>(null);
   const extras = useLogExtras(who, me.user?.id, bags);
   useAction("use-coffee", () => setAdding("use"));
   useAction("add-caffeine", () => setAdding("caffeine"));
@@ -169,7 +169,7 @@ export function BrewLog({ bagId = null }: { bagId?: number | null }) {
           <h2 className="log-month-head eyebrow" id={`month-${m.key}`}><span>{m.label}</span>{m.total > 0 && <span className="muted small">{m.total} {m.total === 1 ? "brew" : "brews"}</span>}</h2>
           <ul className="log">
             {m.brews.map(({ brew: b, extra: x }) => (x ? (
-              <ExtraEntry key={x.key} x={x} when={dateBits(x.brewedAt)} readOnly={viewingOther} onEdit={() => setChanging(x)} onGone={() => void extras.reload()} />
+              <ExtraEntry key={x.key} x={x} when={dateBits(x.brewedAt)} readOnly={viewingOther} onEdit={() => setChanging(x)} onDuplicate={() => setAgain(x)} onGone={() => void extras.reload()} />
             ) : b && (
               <BrewEntry key={b.id} b={b} bag={bags.find((x) => x.id === b.inventoryId) ?? null} meId={me.user?.id} actions={dialogs} readOnly={viewingOther} />
             )))}
@@ -182,6 +182,8 @@ export function BrewLog({ bagId = null }: { bagId?: number | null }) {
       {dialogs.dialogs}
       {adding === "use" && <UseCoffeeDialog onClose={() => setAdding(null)} onSaved={() => void extras.reload()} />}
       {adding === "caffeine" && <CaffeineDrinkDialog onClose={() => setAdding(null)} onSaved={() => void extras.reload()} />}
+      {again?.drink && <CaffeineDrinkDialog copy={again.drink} onClose={() => setAgain(null)} onSaved={() => void extras.reload()} />}
+      {again?.use && <UseCoffeeDialog copy={again.use} onClose={() => setAgain(null)} onSaved={() => void extras.reload()} />}
       {changing?.drink && <CaffeineDrinkDialog drink={changing.drink} onClose={() => setChanging(null)} onSaved={() => void extras.reload()} />}
       {changing?.use && <EditUseDialog use={changing.use} name={changing.name} onClose={() => setChanging(null)} onSaved={() => void extras.reload()} />}
     </div>

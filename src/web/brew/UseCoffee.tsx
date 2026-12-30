@@ -9,10 +9,10 @@ import { Field, FullScreen, UnitInput, ErrorBox, WhenFields, confirmDiscard, use
 export function useTakeCoffee() {
   const { reload, toast } = useData();
   const op = useRef<{ key: string; id: string } | null>(null);
-  return async (bag: Pick<Bag, "id" | "name">, grams: number) => {
-    const key = `${bag.id}:${grams}`;
+  return async (bag: Pick<Bag, "id" | "name">, grams: number, /** When not now. */ usedAt?: string) => {
+    const key = `${bag.id}:${grams}:${usedAt ?? ""}`;
     if (op.current?.key !== key) op.current = { key, id: opId() };
-    const after = await api.post<Bag>(`/api/inventory/${bag.id}/use`, { grams, opId: op.current.id });
+    const after = await api.post<Bag>(`/api/inventory/${bag.id}/use`, { grams, opId: op.current.id, ...(usedAt ? { usedAt } : {}) });
     op.current = null;
     await reload(["bags"]).catch(() => {});
     const left = after.remainingG ?? 0;
@@ -20,22 +20,25 @@ export function useTakeCoffee() {
   };
 }
 
-/** From the Brew Log's +: which coffee, then how much. */
-export function UseCoffeeDialog({ onClose, onSaved }: { onClose: () => void; onSaved?: () => void }) {
+/** From the Brew Log's +: which coffee, how much and when. `copy` = another use to start from (Duplicate), dated now. */
+export function UseCoffeeDialog({ copy, onClose, onSaved }: { copy?: CoffeeUse; onClose: () => void; onSaved?: () => void }) {
   const { bags, limits } = useData();
   const take = useTakeCoffee();
   // Open bags first; one without a size has nothing to take from.
   const usable = bags.filter((b) => b.status !== "finished" && b.amountG != null).sort((a, b) => Number(b.status === "open") - Number(a.status === "open") || a.name.localeCompare(b.name));
   const open = usable.filter((b) => b.status === "open"), only = open.length === 1 ? open[0].id : usable.length === 1 ? usable[0].id : null;
-  const [bagId, setBagId] = useState<number | null>(only), [grams, setGrams] = useState<number | null>(null);
+  const start = copy ? usable.find((b) => b.id === copy.inventoryId)?.id ?? null : only, [now] = useState(() => localDateTime(new Date().toISOString()));
+  const [bagId, setBagId] = useState<number | null>(start), [grams, setGrams] = useState<number | null>(copy?.grams ?? null), [when, setWhen] = useState(now);
   const [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false);
   const bag = usable.find((b) => b.id === bagId);
-  const close = () => { if (!busy && confirmDiscard(bagId !== only || grams != null)) onClose(); };
+  const close = () => { if (!busy && confirmDiscard(bagId !== start || grams !== (copy?.grams ?? null) || when !== now)) onClose(); };
   const save = async () => {
+    const usedAt = when === now ? undefined : storageTimestamp(when);
     if (!bag) return setError("Choose a coffee.");
     if (!grams) return setError("Enter how much you used.");
+    if (usedAt === "") return setError("Enter a valid date and time.");
     setError(null); setBusy(true);
-    try { await take(bag, grams); onSaved?.(); onClose(); } catch (e: any) { setError(e.message); } finally { setBusy(false); }
+    try { await take(bag, grams, usedAt); onSaved?.(); onClose(); } catch (e: any) { setError(e.message); } finally { setBusy(false); }
   };
   return <FullScreen title="Use coffee" onClose={close}
     footer={<div className="row"><button disabled={busy} onClick={close}>Cancel</button>{usable.length > 0 && <button className="primary grow" disabled={busy} onClick={() => void save()}>{busy ? "Saving…" : "Save"}</button>}</div>}>
@@ -46,6 +49,7 @@ export function UseCoffeeDialog({ onClose, onSaved }: { onClose: () => void; onS
           {usable.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
         </select></Field>
         <Field label="Amount" htmlFor="uc-grams" hint={bag?.remainingG != null ? `${bag.remainingG} g left` : undefined}><UnitInput unit="g" id="uc-grams" value={grams} onChange={setGrams} min={0.1} max={limits?.amountG.max} decimals={1} /></Field>
+        <WhenFields label="Date" id="uc-when" value={when} max={now} onChange={setWhen} />
       </div>}
       {usable.length > 0 && <p className="hint">For coffee used without logging a brew.</p>}
       <ErrorBox error={error} />

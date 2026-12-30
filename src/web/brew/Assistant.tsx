@@ -52,13 +52,14 @@ type Drafts = {
 type Kind = keyof Drafts;
 const KINDS: Kind[] = ["brews", "recipes", "gear", "bags", "waters", "filters"];
 /** `opId` is given when the reply arrives: one per proposed action, reused only for a retry of that action. */
-type Action = { type: "use_coffee" | "set_remaining" | "finish_bag" | "open_bag" | "unopen_bag" | "unfinish_bag" | "freeze_bag" | "thaw_bag" | "add_caffeine"; bagId: number | null; grams: number | null; /** For caffeine. */ name?: string | null; mg?: number | null; date?: string | null; time?: string | null; opId?: string };
-/** When caffeine was had: the day and time given, else now; noon on another day without a time; never in the future. */
+type Action = { type: "use_coffee" | "set_remaining" | "finish_bag" | "open_bag" | "unopen_bag" | "unfinish_bag" | "freeze_bag" | "thaw_bag" | "add_caffeine"; bagId: number | null; grams: number | null; /** For caffeine. */ name?: string | null; mg?: number | null; /** For caffeine and Use coffee, when not now. */ date?: string | null; time?: string | null; opId?: string };
+/** When caffeine was had or coffee used: the day and time given, else now; noon on another day without a time; never in the future. */
 const hadAt = (a: Action) => {
   const now = new Date(), at = a.date || a.time ? storageTimestamp(`${a.date ?? localDateTime(now.toISOString()).slice(0, 10)}T${a.time ?? (!a.date || a.date === localDateTime(now.toISOString()).slice(0, 10) ? localDateTime(now.toISOString()).slice(11, 16) : "12:00")}`) : null;
   return at && Date.parse(at) < +now ? at : now.toISOString();
 };
-const caffeineWords = (a: Action) => `${a.name} · ${Math.round(a.mg ?? 0).toLocaleString()} mg${a.date || a.time ? ` (${[a.date && fmtDate(a.date), a.time && new Date(hadAt(a)).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })].filter(Boolean).join(", ")})` : ""}`;
+const whenWords = (a: Action) => (a.date || a.time ? ` (${[a.date && fmtDate(a.date), a.time && new Date(hadAt(a)).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })].filter(Boolean).join(", ")})` : "");
+const caffeineWords = (a: Action) => `${a.name} · ${Math.round(a.mg ?? 0).toLocaleString()} mg${whenWords(a)}`;
 const forModel = ({ opId: _, ...a }: Action) => a;
 type Done = { label: string; value: unknown };
 type Source = { title: string; url: string };
@@ -330,7 +331,7 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
   const runBagAction = async (a: Action, op: string) => {
     if (a.type === "add_caffeine") return api.post("/api/caffeine-drinks", { name: a.name, mg: a.mg, drankAt: hadAt(a), opId: op });
     const id = a.bagId;
-    if (a.type === "use_coffee") return api.post(`/api/inventory/${id}/use`, { grams: a.grams, opId: op });
+    if (a.type === "use_coffee") return api.post(`/api/inventory/${id}/use`, { grams: a.grams, opId: op, ...(a.date || a.time ? { usedAt: hadAt(a) } : {}) });
     // The rest from the bag as it is now, not as it was when the reply came (a kept conversation keeps its buttons for a
     // day): a button that no longer fits says so instead of re-dating or undoing something.
     const bag = await api.get<Bag>(`/api/inventory/${id}`);
@@ -361,12 +362,12 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
   const actionLabel = (a: Action) => {
     const name = bagName(a.bagId) ?? "the bag";
     const size = bags.find((b) => b.id === a.bagId)?.amountG;
-    return { use_coffee: `Use ${a.grams} g of ${name}`, set_remaining: a.grams === size ? `Set ${name} back to full (${a.grams} g left)` : `Set ${name} to ${a.grams} g left`, finish_bag: `Mark ${name} finished`, open_bag: `Mark ${name} opened`, unopen_bag: `Mark ${name} unopened`,
+    return { use_coffee: `Use ${a.grams} g of ${name}${whenWords(a)}`, set_remaining: a.grams === size ? `Set ${name} back to full (${a.grams} g left)` : `Set ${name} to ${a.grams} g left`, finish_bag: `Mark ${name} finished`, open_bag: `Mark ${name} opened`, unopen_bag: `Mark ${name} unopened`,
       unfinish_bag: `Put ${name} back in your Stash`, freeze_bag: `Freeze ${name}`, thaw_bag: `Thaw ${name}`, add_caffeine: `Add caffeine: ${caffeineWords(a)}` }[a.type];
   };
   const actionDone = (a: Action) => {
     const name = bagName(a.bagId) ?? "The bag";
-    return { use_coffee: `Used ${a.grams} g of ${bagName(a.bagId) ?? "the bag"}`, set_remaining: `${name} has ${a.grams} g left`, finish_bag: `${name} marked finished`, open_bag: `${name} marked opened`, unopen_bag: `${name} marked unopened`,
+    return { use_coffee: `Used ${a.grams} g of ${bagName(a.bagId) ?? "the bag"}${whenWords(a)}`, set_remaining: `${name} has ${a.grams} g left`, finish_bag: `${name} marked finished`, open_bag: `${name} marked opened`, unopen_bag: `${name} marked unopened`,
       unfinish_bag: `${name} is back in your Stash`, freeze_bag: `${name} frozen`, thaw_bag: `${name} thawed`, add_caffeine: `Caffeine added: ${caffeineWords(a)}` }[a.type];
   };
   /**

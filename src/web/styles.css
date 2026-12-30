@@ -263,6 +263,7 @@ html.tabbar .nav svg { width: 24px; height: 24px; }
 /* Desktop: the nav takes the room the brand leaves; MainNav moves tabs into More when it's short. */
 html:not(.tabbar) .nav { position: relative; flex: 1 1 auto; min-width: 0; justify-content: flex-end; }
 .nav-ruler { position: absolute; top: 0; left: 0; height: 0; overflow: hidden; visibility: hidden; display: flex; gap: inherit; pointer-events: none; }
+body:has(.menu-pop) .toasts { visibility: hidden; } /* a message never covers an open menu */
 html.tabbar .toasts, body:has(.fs-foot) .toasts { bottom: calc(76px + env(safe-area-inset-bottom)); }
 body:has(.setup-nav) .toasts { bottom: calc(112px + env(safe-area-inset-bottom)); } /* above Next and Skip */
 .tabs { display: flex; gap: 6px; overflow-x: auto; padding: 8px max(16px, env(safe-area-inset-right)) 8px max(16px, env(safe-area-inset-left)); background: var(--bg); scrollbar-width: none; }

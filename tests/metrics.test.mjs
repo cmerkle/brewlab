@@ -40,13 +40,38 @@ test("caffeine metrics count the full brew once and split estimates by drinker",
   const add = db.prepare("INSERT INTO brew_drinkers (brewId, userId) VALUES (?, 2)");
   add.run(insert.run("pourover", 20, 320, 1).lastInsertRowid);
   add.run(insert.run("espresso", 18, 36, 0).lastInsertRowid);
+  db.prepare("INSERT INTO caffeine_drinks (userId, name, mg, drankAt) VALUES (2, 'Secret latte', 75, ?), (2, 'Tea', 40, ?)").run(new Date(2026, 11, 19, 9).toISOString(), new Date(2027, 0, 9).toISOString());
   const text = render(collect(db, now)), m = parse(text);
+  assert.equal(m.get('brewlab_caffeine_not_brewed_by_day_milligrams{person_id="2",day="2026-12-19"}'), 75);
+  assert.deepEqual(["household", "1", "2"].map((p) => m.get(`brewlab_caffeine_not_brewed_window_milligrams{person_id="${p}",window="7d"}`)), [75, 0, 75], "one still to come isn't counted");
+  assert.equal(m.get('brewlab_caffeine_not_brewed_window_milligrams{person_id="2",window="today"}'), 0);
+  assert.doesNotMatch(text, /Secret latte/);
   assert.equal(m.get('brewlab_caffeine_estimated_by_day_milligrams{person_id="household",day="2026-12-20"}'), 388.8);
   assert.equal(m.get('brewlab_caffeine_estimated_window_milligrams{person_id="1",window="today"}'), 108);
   assert.equal(m.get('brewlab_caffeine_estimated_window_milligrams{person_id="2",window="today"}'), 280.8);
-  assert.equal(m.get('brewlab_caffeine_daily_average_window_milligrams{person_id="2",window="7d"}'), 280.8, "from the first cup logged");
+  assert.equal(m.get('brewlab_caffeine_daily_average_window_milligrams{person_id="2",window="7d"}'), 177.9, "from the first cup logged");
   assert.equal(m.get('brewlab_caffeine_daily_limit_milligrams{person_id="2"}'), 275);
   assert.doesNotMatch(text, /Test Drinker/);
+  db.close();
+});
+
+test("puck prep tools, spending by kind, accessories and gear care", () => {
+  const db = openDb(path.join(tmp, "spending.sqlite")), now = new Date(2026, 11, 20, 12), at = new Date(2026, 11, 1).toISOString();
+  const gear = db.prepare("INSERT INTO gear_items (id, type, name, kind, price, acquiredDate, retiredDate, createdAt, updatedAt) VALUES (?,?,?,?,?,?,?,?,?)");
+  gear.run("t1", "other", "Example tamper", "Tamper", 40, "2026-11-02", null, at, at); gear.run("t2", "other", "Old scale", "Scale", 10, "2025-01-02", "2026-01-01", at, at); gear.run("g1", "grinder", "Example grinder", null, 200, null, null, at, at);
+  db.prepare("INSERT INTO inventory_items (name, price, purchaseDate, createdAt, updatedAt) VALUES ('Lot', 18, '2026-11-05', ?, ?)").run(at, at);
+  db.prepare("INSERT INTO coffee_filters (id, name, price, acquiredDate, packs, createdAt, updatedAt) VALUES (1, 'Papers', 5, '2026-11-06', '[{\"date\":\"2026-12-02\",\"price\":6}]', ?, ?)").run(at, at);
+  const brew = db.prepare("INSERT INTO brews (userId, brewedAt, doseG, grinderId, rating, puckPrep) VALUES (1, ?, 18, 'g1', ?, ?)");
+  const prep = (...names) => JSON.stringify(names.map((name) => ({ step: "Tamp", id: null, name })));
+  brew.run(new Date(2026, 11, 2).toISOString(), 4, prep("Example tamper", "example tamper")); brew.run(new Date(2026, 11, 3).toISOString(), 5, prep("Example tamper", null)); brew.run(new Date(2026, 11, 4).toISOString(), 2, null);
+  const m = parse(render(collect(db, now)));
+  assert.equal(m.get('brewlab_brews_by_prep_tool_total{tool="example tamper"}') ?? m.get('brewlab_brews_by_prep_tool_total{tool="Example tamper"}'), 2, "a tool used twice in a brew counts once");
+  assert.equal([...m].filter(([k]) => k.startsWith("brewlab_brew_rating_average_by_prep_tool")).map(([, v]) => v).join(), "4.5");
+  assert.deepEqual(["coffee", "gear", "filters"].map((k) => m.get(`brewlab_spending_total{kind="${k}"}`)), [18, 250, 11]);
+  assert.deepEqual(["coffee", "gear", "filters"].map((k) => m.get(`brewlab_spending_by_month_total{month="2026-11",kind="${k}"}`)), [18, 40, 5]);
+  assert.equal(m.get('brewlab_spending_by_month_total{month="2026-12",kind="filters"}'), 6);
+  assert.equal(m.get('brewlab_accessories{kind="Tamper"}'), 1); assert.equal(m.get('brewlab_accessories{kind="Scale"}'), undefined, "no longer used");
+  assert.equal(m.get("brewlab_gear_care_due"), 0);
   db.close();
 });
 

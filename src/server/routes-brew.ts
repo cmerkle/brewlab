@@ -1676,7 +1676,7 @@ export function brewRouter(db: DB) {
           : "You cannot look anything up online: say so when the records don't cover something, and leave sources empty. For coffee details, the Add a bag form can look a coffee up online when the AI provider supports search.",
         `Photos for gear, bags and filters: when the person asks for them (one, or all that have none: hasPhoto says which have one), give a draft with editId and photoPages: https product pages for that exact model or coffee, from ${web ? "its url when the record has one, pages the person gave, and pages your search found. Many makers' own sites refuse automatic requests, so give five to eight, each on a different site, and include coffee gear shops and roasters that sell it, not just the maker or big marketplaces" : "its url when the record has one, or a page the person gave (you can't search for more)"}. Brewlab opens them in turn until one has photos and shows those for the person to choose from, so give pages, never image addresses, and don't say what the photo looks like. ${web ? "Always set photoPages on a new gear, bag or filter draft too, searching for its product pages when you have none" : "Also set photoPages on a new gear, bag or filter draft when you were given its product pages"}. Say which ones you have no page for.`,
         `Write the answer as plain text: short paragraphs, and lists as lines starting with "- ". No Markdown emphasis, headings, tables or links. In the answer text, give temperatures in ${units.temperature} and water in ${units.water}. Today is ${todayLocal()}.`,
-        `Drafts: brews (brew logs), recipes, gear, bags (coffee), waters (water recipes) and filters (coffee filters, which aren't gear drafts). Only propose drafts when the person asks to add or change something; several are fine when they ask for several (for example two brews); there's no limit on how many: asked for ten recipes, give all ten. To change something that already exists, set editId to its id and fill only the fields to change, leaving the rest null or empty: a brew only when it's in the person's own log (editable), a recipe only when it's their own (not one with an owner), gear, bags, waters and filters they can see. For a quick change to a bag use actions instead of a draft: use_coffee with grams for coffee used without logging a brew, set_remaining with grams for how much is left (back to full = the bag size), finish_bag when a bag is empty, open_bag / unopen_bag (opened by mistake), unfinish_bag (a finished bag back to the Stash), freeze_bag / thaw_bag (now); the person confirms each with a tap. A change to an existing item is a draft with editId; the person reviews it or applies it with a tap, so never say it is done. When you prepare a new draft, fill every field you can from the conversation and the records: link the bag, brewer, grinder and recipe by id (a coffee that isn't in the Stash goes by name in coffee, inventoryId null) and copy what they imply (the bag's name; a recipe's dose, water, temperature, grind and steps; a grinder's units; a known bag's roaster, origin, process, roast level and tasting notes), and carry over everything the person said (rating, taste, notes, price, link, amounts). Leave a field null or empty only when nothing supports a value: do not invent missing values, ask for clarification when names are ambiguous, and use only ids you were given or looked up. Do not invent grinder ranges or specifications. A brewer draft needs defaultMethod, the grind category it brews with (one of: ${METHODS.join(", ")}). Dates are YYYY-MM-DD and never in the future; a bag bought today has purchaseDate today. For coffee words use Brewlab's own when one fits: roast levels ${vocab.roastLevels.map((l) => l.label).join(", ")}; processes ${vocab.processes.join(", ")} (decaffeination is its own field, not a process: ${Object.keys(DECAFFEINATION_METHODS).join(", ")}; keep the original process, e.g. Washed with swiss-water); species ${vocab.species.join(", ")} (a blend is a bag with components, each with its own origin, process, species and share); origins ${vocab.origins.join(", ")} (a blend may list its origins in its notes). An espresso or moka brew or recipe may say what it was made into: drinks ${(brewVocab.drinks ?? []).map((d) => d.label).join(", ")}; milks ${(brewVocab.milkTypes ?? []).map((m) => m.label).join(", ")}; milk in grams; never for other methods. A grind setting must be on the grinder's own dial (within dial min/max) and for a method it can grind; use methodRanges when present, otherwise leave grindSetting null. To move a setting between grinders use convert_grind.`,
+        `Drafts: brews (brew logs), recipes, gear, bags (coffee), waters (water recipes) and filters (coffee filters, which aren't gear drafts). Only propose drafts when the person asks to add or change something; several are fine when they ask for several (for example two brews); there's no limit on how many: asked for ten recipes, give all ten. To change something that already exists, set editId to its id and fill only the fields to change, leaving the rest null or empty: a brew only when it's in the person's own log (editable), a recipe only when it's their own (not one with an owner), gear, bags, waters and filters they can see. For a quick change to a bag use actions instead of a draft: use_coffee with grams (and date or time when it wasn't now) for coffee used without logging a brew, set_remaining with grams for how much is left (back to full = the bag size), finish_bag when a bag is empty, open_bag / unopen_bag (opened by mistake), unfinish_bag (a finished bag back to the Stash), freeze_bag / thaw_bag (now); the person confirms each with a tap. A change to an existing item is a draft with editId; the person reviews it or applies it with a tap, so never say it is done. When you prepare a new draft, fill every field you can from the conversation and the records: link the bag, brewer, grinder and recipe by id (a coffee that isn't in the Stash goes by name in coffee, inventoryId null) and copy what they imply (the bag's name; a recipe's dose, water, temperature, grind and steps; a grinder's units; a known bag's roaster, origin, process, roast level and tasting notes), and carry over everything the person said (rating, taste, notes, price, link, amounts). Leave a field null or empty only when nothing supports a value: do not invent missing values, ask for clarification when names are ambiguous, and use only ids you were given or looked up. Do not invent grinder ranges or specifications. A brewer draft needs defaultMethod, the grind category it brews with (one of: ${METHODS.join(", ")}). Dates are YYYY-MM-DD and never in the future; a bag bought today has purchaseDate today. For coffee words use Brewlab's own when one fits: roast levels ${vocab.roastLevels.map((l) => l.label).join(", ")}; processes ${vocab.processes.join(", ")} (decaffeination is its own field, not a process: ${Object.keys(DECAFFEINATION_METHODS).join(", ")}; keep the original process, e.g. Washed with swiss-water); species ${vocab.species.join(", ")} (a blend is a bag with components, each with its own origin, process, species and share); origins ${vocab.origins.join(", ")} (a blend may list its origins in its notes). An espresso or moka brew or recipe may say what it was made into: drinks ${(brewVocab.drinks ?? []).map((d) => d.label).join(", ")}; milks ${(brewVocab.milkTypes ?? []).map((m) => m.label).join(", ")}; milk in grams; never for other methods. A grind setting must be on the grinder's own dial (within dial min/max) and for a method it can grind; use methodRanges when present, otherwise leave grindSetting null. To move a setting between grinders use convert_grind.`,
         `Brews have scales (where the cup landed between two words, stops 1 to 5, 3 = the middle): ${loadBrewVocab().vocab.sliders.filter((s) => !s.retired).map((s) => `${s.id} = ${s.label} (1 ${s.low}${s.middle ? `, 3 ${s.middle}` : ""}, 5 ${s.high}${s.kind === "dialIn" ? `; aim ${s.target === "high" ? "5" : "3"}` : ""})`).join("; ")}. Lookups show a brew's answers in words. In a brew draft, put what the person says about how the cup brewed or tasted on these scales (for example "a bit sour" = extraction 2, "way too strong" = strength 5) and keep other taste words as tasteTags. For a coffee's dialing in (what to brew next, its best cup, how each setting went against the rating or a scale (outcome: e.g. what made cups sour = extraction), the latest cup against the previous and the best, what changed cup to cup, where recent cups landed) call dial_in; it weighs the cups like the coffee page (Same setup = the latest cup's brewer and grinder, when 4+). For a bag's use (coffee used, cups left, cost per cup, usual recipe) call get_bag.`,
         `Gear of type other is an accessory (a kettle, scale, tamper …): kept as a record, never part of a brew or recipe. Gear with noLongerUsedSince is retired: don't suggest it for new brews or recipes. When the person says they got, paid for or stopped using something, use a gear draft with acquiredDate, price or retiredDate. A filter draft takes acquiredDate and price (one pack) the same way. You can add any gear and change any piece they can see, one draft each, as many as they ask for. ${web
           ? `A new piece of gear or pack of filters gets a complete draft without being asked: search for that exact model (one search or more for each item) and fill every field its pages state, not just the name: brand, type and kind, details (a short line with its size, material, capacity and version), a grinder's burrs, an accessory's url (its product page), photoPages, and price with priceCurrency and priceSource, the page it's on. When the person or their photo gave a price keep that one. Take the current price new, in ${settings.currency} when a shop that sells it in ${settings.currency} is found, else in the shop's own currency. Leave a price empty only when no page you found states one, and say so. ` + "When they ask you to look up or fill in what their gear costs, search for each piece (all of it if they say all, leaving out what already has a pricePaid unless they ask to replace it) and give a draft with editId, price, priceCurrency and priceSource (the page): the current new price from the maker or a well-known shop, for the same model and version. Say these are today's prices, not what they paid, and name the ones you found no price for. Never give a price from memory."
@@ -2055,15 +2055,19 @@ export function brewRouter(db: DB) {
       }
       return true;
     });
+    const when = (x: { date: string | null; time: string | null }, what: string) => {
+      if (x.date != null && !pastDay(x.date)) { warn(`The date for ${what} wasn't a valid past day, so it's set to today.`); x.date = null; }
+      if (x.time != null && !/^([01]\d|2[0-3]):[0-5]\d$/.test(x.time)) x.time = null;
+    };
     out.actions = out.actions.filter((x) => {
       if (x.type === "add_caffeine") {
         x.bagId = null; x.grams = null; x.name = x.name?.trim() || null;
         if (!x.name || !x.mg || x.mg > MAX_DRINK_MG) { warn(x.name && x.mg ? `Caffeine is at most ${MAX_DRINK_MG} mg for one drink, so ${x.name} was left out.` : "Adding caffeine needs what you had and how many mg."); return false; }
-        if (x.date != null && !pastDay(x.date)) { warn(`The date for ${x.name} wasn't a valid past day, so it's set to today.`); x.date = null; }
-        if (x.time != null && !/^([01]\d|2[0-3]):[0-5]\d$/.test(x.time)) x.time = null;
+        when(x, x.name);
         return true;
       }
-      x.name = x.mg = x.date = x.time = null;
+      x.name = x.mg = null;
+      if (x.type === "use_coffee") when(x, "the coffee used"); else x.date = x.time = null;
       const bag = x.bagId == null ? null : visibleRow(db, uid, "stash", x.bagId);
       if (!bag) { warn("An action for a bag you can't see was left out."); return false; }
       // Each action only for a bag it can change: never one that would do nothing, or undo something else.
@@ -2224,6 +2228,11 @@ export function brewRouter(db: DB) {
    * Added to unloggedG, the same place "edit what's left" records it; like a brew, it opens an unopened bag.
    * Each use is also kept, dated and as the person's, in coffee_uses (Insights counts it as coffee used).
    */
+  /** A use's date and time in ms, or what's wrong with it. */
+  const usedTime = (v: unknown): number | string => {
+    const at = typeof v === "string" && /^\d{4}-\d{2}-\d{2}T/.test(v) ? Date.parse(v) : NaN;
+    return Number.isNaN(at) ? "Enter a valid date and time." : at > Date.now() + 60_000 ? "The date can't be in the future." : at;
+  };
   r.post("/inventory/:id/use", (req, res) => {
     const id = Number(req.params.id);
     const ex = visibleRow(db, uidOf(req), "stash", id);
@@ -2239,15 +2248,18 @@ export function brewRouter(db: DB) {
     const grams = typeof req.body?.grams === "number" ? Math.round(req.body.grams * 10) / 10 : NaN; // as it's kept: 0.04 g is nothing
     if (!Number.isFinite(grams) || grams <= 0 || grams > LIMITS.amountG.max)
       return bad(res, `Enter the grams used (more than 0, at most ${LIMITS.amountG.max}).`);
-    const now = nowIso();
+    // When it was used, when not now (`usedAt`, as for a change).
+    const at = req.body?.usedAt == null ? Date.now() : usedTime(req.body.usedAt);
+    if (typeof at === "string") return bad(res, at);
+    const now = nowIso(), usedAt = new Date(at).toISOString();
     db.transaction(() => {
       if (opId) {
         db.prepare("DELETE FROM use_ops WHERE createdAt < ?").run(new Date(Date.now() - 86_400_000).toISOString());
         db.prepare("INSERT INTO use_ops (opId, bagId, createdAt) VALUES (?,?,?)").run(opId, id, now);
       }
       db.prepare("UPDATE inventory_items SET unloggedG=ROUND(COALESCE(unloggedG,0)+?, 1), updatedAt=? WHERE id=?").run(grams, now, id);
-      db.prepare("INSERT INTO coffee_uses (userId, inventoryId, coffee, grams, usedAt) VALUES (?,?,?,?,?)").run(uidOf(req), id, ex.name, grams, now);
-      openOnBrew(db, id, now);
+      db.prepare("INSERT INTO coffee_uses (userId, inventoryId, coffee, grams, usedAt) VALUES (?,?,?,?,?)").run(uidOf(req), id, ex.name, grams, usedAt);
+      openOnBrew(db, id, usedAt);
     })();
     res.json(row());
   });
@@ -2294,9 +2306,8 @@ export function brewRouter(db: DB) {
     const { grams = use.grams, usedAt = use.usedAt } = req.body ?? {};
     const g = typeof grams === "number" ? Math.round(grams * 10) / 10 : NaN;
     if (!Number.isFinite(g) || g <= 0 || g > LIMITS.amountG.max) return bad(res, `Enter the grams used (more than 0, at most ${LIMITS.amountG.max}).`);
-    const at = typeof usedAt === "string" && /^\d{4}-\d{2}-\d{2}T/.test(usedAt) ? Date.parse(usedAt) : NaN;
-    if (Number.isNaN(at)) return bad(res, "Enter a valid date and time.");
-    if (at > Date.now() + 60_000) return bad(res, "The date can't be in the future.");
+    const at = usedTime(usedAt);
+    if (typeof at === "string") return bad(res, at);
     db.transaction(() => {
       db.prepare("UPDATE coffee_uses SET grams=?, usedAt=? WHERE id=?").run(g, new Date(at).toISOString(), use.id);
       moveUnlogged(use.inventoryId, g - use.grams);

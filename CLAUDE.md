@@ -437,7 +437,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   read-only before `blocked()` (only the files `PHOTOS` lists), `screenshot-data.mjs` uploads them through `/api/brew-photos`.
   `tests/drinks.test.mjs`, `tests/e2e/milk-drinks.mjs`.
 - **Brew Log's other entries** (`LogExtras.tsx`; owner's choice 2026-12-29): added caffeine and Use coffee show between the brews as short rows (`useLogExtras`, also in
-  someone else's log, read-only), a tap edits (`CaffeineDrinkDialog`, `EditUseDialog`), ⋯ deletes. Never counted as brews; search finds them, any filter leaves them out, one bag's log
+  someone else's log, read-only), a tap edits (`CaffeineDrinkDialog`, `EditUseDialog`), ⋯ duplicates (`copy`, dated now) and deletes. A use may carry `usedAt` when taken (else now). Never counted as brews; search finds them, any filter leaves them out, one bag's log
   has its uses. `tests/e2e/log-extras.mjs`.
 - **Brew Log is a journal** (`byMonth`, `BrewEntry` in BrewLog.tsx): month groups, a date block, the coffee as title (the recipe on a
   coffee's page), notes in full. **Scales** (the UI's "How it brewed" / "Flavour"; stored as `brews.sliders` / `brew_drinkers.sliders`, JSON `{id: 1–5}`, 3 = the middle,

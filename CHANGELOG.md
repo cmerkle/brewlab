@@ -29,7 +29,9 @@
 - On iPhone, the lines between rows of a form or a menu no longer go missing at some scroll positions.
 - A date with a time is two fields, so everything in a form lines up.
 - The assistant can add caffeine from a drink you didn't brew: tell it what you had and confirm.
-- Added caffeine and *Use coffee* show in the Brew Log between your brews, as short rows you can tap to change. They don't count as brews.
+- *Use coffee* takes a date and time, from the Brew Log's + and from the assistant.
+- Prometheus and the Grafana dashboard have puck prep tools, spending on coffee, gear and filters, accessories, gear care due and the caffeine you didn't brew. The dashboard also shows baskets, puck prep steps and what your gear cost.
+- Added caffeine and *Use coffee* show in the Brew Log between your brews, as short rows you can tap to change, duplicate or delete. They don't count as brews.
 - Insights → Setup shows how many brews each puck prep tool was used for.
 - A recipe's ⋯ menu is at the top right of its card, open or closed, and has *Edit*.
 - *Delete* is in every item's ⋯ menu, also for gear, filters, waters and brews in the log. It asks first.

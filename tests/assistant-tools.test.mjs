@@ -295,7 +295,7 @@ test("drafts can change existing items, several at once, and actions are checked
     bags: [{ ...empty, editId: open.id, price: 18 }, { ...empty, editId: 999999, name: "Ghost" }],
     waters: [{ editId: null, name: "Soft", baseId: "nope", volume: 1, volumeUnit: "L", additives: [{ concentrateId: null, additiveId: "epsom-salt", name: "Epsom salt", amount: 0.1, unit: "g" }, { concentrateId: null, additiveId: "made-up", name: "Mystery drops", amount: 2, unit: "drops" }, { concentrateId: null, additiveId: "epsom-salt", name: "Epsom salt", amount: 3, unit: "drops" },
       { concentrateId: stock.id, additiveId: null, name: "Test stock", amount: 5, unit: "g" }, { concentrateId: plain.id, additiveId: null, name: "Plain", amount: 5, unit: "g" }], notes: null }],
-    actions: [{ type: "use_coffee", bagId: open.id, grams: 20 }, { type: "use_coffee", bagId: noSize.id, grams: 20 }, { type: "finish_bag", bagId: old.id, grams: null },
+    actions: [{ type: "use_coffee", bagId: open.id, grams: 20, date: "2024-03-02" }, { type: "use_coffee", bagId: noSize.id, grams: 20 }, { type: "finish_bag", bagId: old.id, grams: null },
       { type: "add_caffeine", bagId: open.id, grams: 3, name: " Example latte ", mg: 75, date: "2024-03-02", time: "08:15" }, { type: "add_caffeine", name: "Later", mg: 50, date: "2999-01-01", time: "8am" },
       { type: "add_caffeine", name: "No amount", mg: null }, { type: "add_caffeine", name: "A vat", mg: 99999 }],
   });
@@ -315,7 +315,7 @@ test("drafts can change existing items, several at once, and actions are checked
   assert.equal(r.waters[0].additives[3].concentrateId, stock.id, "your own concentrate stays linked"); assert.equal(r.waters[0].additives[3].additiveId, null);
   assert.equal(r.waters[0].additives[4].concentrateId, null, "a water that isn't a concentrate isn't one");
   assert.match(r.waters[0].warnings.join(" "), /Plain isn't one of your concentrates/);
-  assert.deepEqual(r.actions, [{ type: "use_coffee", bagId: open.id, grams: 20, ...none }, { type: "add_caffeine", bagId: null, grams: null, name: "Example latte", mg: 75, date: "2024-03-02", time: "08:15" },
+  assert.deepEqual(r.actions, [{ type: "use_coffee", bagId: open.id, grams: 20, ...none, date: "2024-03-02" }, { type: "add_caffeine", bagId: null, grams: null, name: "Example latte", mg: 75, date: "2024-03-02", time: "08:15" },
     { type: "add_caffeine", bagId: null, grams: null, ...none, name: "Later", mg: 50 }], "no size, already finished, or no usable amount of caffeine: left out");
   assert.match(r.warnings.join(" "), /Later wasn't a valid past day/); assert.match(r.warnings.join(" "), /how many mg/); assert.match(r.warnings.join(" "), /A vat was left out/);
   assert.match(r.warnings.join(" "), /No size lot has no bag size/);
