@@ -25,6 +25,8 @@ export function UseCoffeeDialog({ only, copy, keep, typed, onClose, onSaved }: {
   // A copy of a use whose bag is finished or gone starts without one: say why.
   const gone = copy && start == null && !bag ? bags.find((b) => b.id === copy.inventoryId) : undefined;
   const why = copy && start == null && !bag ? `${gone?.name ?? copy.coffee ?? "Its coffee"} is ${gone ? "finished" : "no longer in your Stash"}.` : undefined;
+  // Above the card, so its rows stay even (owner, 2026-12-30); always there, so nothing jumps when a coffee is picked.
+  const note = why ?? (left == null ? "Choose a coffee to see what's left." : left <= 0 ? "None left in the bag" : `${left} g left in the bag`);
   const close = () => { if (!busy && confirmDiscard(bagId !== start || grams !== (copy?.grams ?? null) || when !== now)) onClose(); };
   const save = async () => {
     const usedAt = when === now ? undefined : storageTimestamp(when);
@@ -43,15 +45,15 @@ export function UseCoffeeDialog({ only, copy, keep, typed, onClose, onSaved }: {
   return <FullScreen title="Use coffee" onClose={close}
     footer={<div className="row"><button disabled={busy} onClick={close}>Cancel</button>{usable.length > 0 && <button className="primary grow" disabled={busy} onClick={() => void save()}>{busy ? "Saving…" : "Save"}</button>}</div>}>
     <form className="stack grouped" data-testid="use-coffee" onSubmit={(e) => { e.preventDefault(); if (!busy) void save(); }}>
-      {!usable.length ? <p className="muted">No coffee in your Stash with a bag size to take it from.</p> : <div className="group">
+      {!usable.length ? <p className="muted">No coffee in your Stash with a bag size to take it from.</p> : <><p className="muted" role="status" data-testid="uc-left">{note}</p><div className="group">
         {only ? <div className="field static-row"><span className="label">Coffee</span><span className="muted">{only.name}</span></div>
-          : <Field label="Coffee" htmlFor="uc-bag" hint={why}><select id="uc-bag" value={bagId ?? ""} onChange={(e) => setBagId(e.target.value ? Number(e.target.value) : null)}>
+          : <Field label="Coffee" htmlFor="uc-bag"><select id="uc-bag" value={bagId ?? ""} onChange={(e) => setBagId(e.target.value ? Number(e.target.value) : null)}>
             <option value="">Choose…</option>
             {usable.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
           </select></Field>}
-        <Field label="Amount" htmlFor="uc-grams" hint={left == null ? undefined : left <= 0 ? "None left in the bag" : (grams ?? 0) > left ? `More than the ${left} g left` : `${left} g left`}><UnitInput unit="g" id="uc-grams" value={grams} onChange={setGrams} min={0.1} max={limits?.amountG.max} decimals={1} /></Field>
+        <Field label="Amount" htmlFor="uc-grams"><UnitInput unit="g" id="uc-grams" value={grams} onChange={setGrams} min={0.1} max={limits?.amountG.max} decimals={1} /></Field>
         <WhenFields label="Date" id="uc-when" value={when} max={now} onChange={setWhen} />
-      </div>}
+      </div></>}
       {usable.length > 0 && <p className="hint" role="status">{bag?.roastDate && when && when.slice(0, 10) < bag.roastDate ? "That's before this coffee was roasted." : "For coffee used without logging a brew."}</p>}
       <ErrorBox error={error} />
       <button type="submit" hidden />

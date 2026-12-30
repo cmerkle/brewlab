@@ -29,7 +29,7 @@
 - On iPhone, the lines between rows of a form or a menu no longer go missing at some scroll positions.
 - A date with a time is two fields, so everything in a form lines up.
 - The assistant can add caffeine from a drink you didn't brew: tell it what you had and confirm.
-- *Use coffee* takes a date and time, and is the same form from the Brew Log, a bag's ⋯ menu and its usage history. It says when that's more than is left. What you typed there or in *Add caffeine…* survives folding the phone.
+- *Use coffee* takes a date and time, and is the same form from the Brew Log, a bag's ⋯ menu and its usage history. It shows what's left in the bag. What you typed there or in *Add caffeine…* survives folding the phone.
 - A frozen bag that's used up offers *Mark finished* first, on its Stash card and its page.
 - The assistant can set the water recipe on a brew or recipe.
 - Sharing a recipe as CoffeeJSON says when its water recipe, secondary grind or roast level can't go along.

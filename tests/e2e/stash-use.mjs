@@ -24,7 +24,7 @@ try {
   const profile = page.getByTestId(`coffee-${bag.id}`);
   await profile.getByRole("button", { name: `Use coffee from ${bag.name}` }).click();
   assert.match(await page.getByTestId("use-coffee").innerText(), /Use coffee test bag/);
-  await page.locator("#uc-grams").fill("400"); await page.getByText("More than the 320 g left").waitFor();
+  await page.getByText("320 g left in the bag").waitFor();
   await page.locator("#uc-grams").fill("5"); await page.reload(); await page.locator("#uc-grams").waitFor(); assert.equal(await page.locator("#uc-grams").inputValue(), "5", "kept through a reload (a phone folding)");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await page.getByText(`Used 5 g of ${bag.name} · 315 g left`).waitFor();
