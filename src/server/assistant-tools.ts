@@ -1,4 +1,4 @@
-import { asksPrep, prepWords, startPrep, type PuckPrep } from "../shared/puckprep.js";
+import { asksPrep, prepToolNames, prepWords, startPrep, type PuckPrep } from "../shared/puckprep.js";
 import { basketFull, basketOn, inMode, basketWords as espressoBasket, readBasketWords, startBasket, usedBasket, withBasket, type BasketUsed } from "../shared/basket.js";
 import { bladeWords, isBlade, lastBladeUse, runTime } from "../shared/blade.js";
 // The assistant's read-only lookups: the model asks for what it needs instead of getting every record
@@ -375,7 +375,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
       name: "brew_stats",
       description: "Insights over a period: brews made, coffee drunk (the person’s share), Use coffee taps, average rating for cups drunk, average ratio for brews made, bags finished and what was spent on bags (spent) and on gear (gearSpent) and coffee filters, every pack (filtersSpent), by the day acquired ( gear without a price or date is left out). Coffee groups give counts of brews made, grams drunk or taken with Use coffee, and ratings of cups drunk. Gear, recipe and filter groups use brews made and their full doses. Best-rated groups use cups drunk.",
       input: z.object({ period: z.enum(Object.keys(PERIODS) as [Period, ...Period[]]).default("30d"), from: day.optional().describe("overrides period"), to: day.optional().describe("inclusive; alone: the period ending that day"),
-        groupBy: z.enum(["coffee", "roaster", "origin", "processMethod", "roastLevel", "brewer", "grinder", "recipe", "method", "basket", "filter"]).default("coffee").describe("basket = the brewer's basket or cap; filter = coffee filter: a brew with two counts under each, and brews that don't say theirs are left out") }),
+        groupBy: z.enum(["coffee", "roaster", "origin", "processMethod", "roastLevel", "brewer", "grinder", "recipe", "method", "basket", "filter", "prepTool"]).default("coffee").describe("basket = the brewer's basket or cap; prepTool = puck prep tool: a brew counts under each tool used; filter = coffee filter: a brew with two counts under each, and brews that don't say theirs are left out") }),
       run: (a) => {
         const brews = allBrews(), all = bags(), byId = new Map(all.map((b: any) => [b.id, b]));
         const uses = db.prepare("SELECT inventoryId, grams, usedAt FROM coffee_uses WHERE userId=?").all(uid) as InsightUse[];
@@ -390,11 +390,12 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
         const made = brewsMade(brews, uid), drank = cupsDrank(brews, uid);
         const drankSet = new Set(drank);
         const by = a.groupBy;
-        const gearGroup = by === "brewer" || by === "grinder" || by === "recipe" || by === "method" || by === "basket" || by === "filter";
+        const gearGroup = by === "brewer" || by === "grinder" || by === "recipe" || by === "method" || by === "basket" || by === "filter" || by === "prepTool";
+        const several = by === "filter" || by === "prepTool", severalOf = (b: any) => by === "prepTool" ? prepToolNames(b.puckPrep) : filterNames(b.filters);
         const keyOf = (b: any) => by === "method" ? b.method : by === "basket" ? espressoBasket(b.basket) : by === "coffee" ? b.coffee : b[`${by}Name`];
         const rows = inRange(gearGroup ? made : brews, r).map((b) => ({
           bag: brewBag(b, byId as any),
-          key: keyOf(b) as string | null, filters: filterNames(b.filters),
+          key: keyOf(b) as string | null, filters: severalOf(b),
           count: b.userId === uid ? 1 : 0,
           grams: gearGroup ? b.doseG ?? 0 : drankSet.has(b) ? gramsOf(b) : 0,
           rating: drankSet.has(b) ? b.rating as number | null : null,
@@ -404,11 +405,11 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
           return { bag, key: bag?.name ?? null, filters: null as string[] | null, count: 0, grams: u.grams, rating: null };
         });
         const sources = [...rows, ...taps];
-        // Two filters in one brew count under each, like the Brew Log's filter.
+        // Two filters (or prep tools) in one brew count under each, like the Brew Log's filter.
         const perFilter = <T extends { filters: string[] | null }>(l: T[]) => l.flatMap((x) => (x.filters ?? []).map((value) => ({ ...x, value, src: x })));
-        const items: any[] = by === "filter" ? perFilter(sources) : gearGroup || by === "coffee" ? sources.map((x) => ({ ...x, value: x.key, src: x })) : byValue(sources, by);
-        const rated = inRange(drank, r).filter((b) => b.rating != null).map((b) => ({ bag: brewBag(b, byId as any), key: keyOf(b) as string | null, filters: filterNames(b.filters), rating: b.rating as number }));
-        const ratedItems: any[] = by === "filter" ? perFilter(rated) : gearGroup || by === "coffee" ? rated.map((x) => ({ ...x, value: x.key })) : byValue(rated, by);
+        const items: any[] = several ? perFilter(sources) : gearGroup || by === "coffee" ? sources.map((x) => ({ ...x, value: x.key, src: x })) : byValue(sources, by);
+        const rated = inRange(drank, r).filter((b) => b.rating != null).map((b) => ({ bag: brewBag(b, byId as any), key: keyOf(b) as string | null, filters: severalOf(b), rating: b.rating as number }));
+        const ratedItems: any[] = several ? perFilter(rated) : gearGroup || by === "coffee" ? rated.map((x) => ({ ...x, value: x.key })) : byValue(rated, by);
         const day = (d: Date) => localDayOf(d.toISOString());
         return { label: "brew stats", result: { from: day(r.from), toExclusive: day(r.to), totals: { ...kpis(made, all as any, r, uses, drank), gearSpent: spentIn(gearSpend, { ...r, from: gearFrom }), filtersSpent: spentIn(filterSpend, { ...r, from: gearFrom }) },
           groupedBy: by, groups: rankBy(items, (x) => x.value, (x) => x.rating, 15, (x) => x.grams, (x) => x.count, (x) => x.src)

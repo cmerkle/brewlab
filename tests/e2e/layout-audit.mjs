@@ -64,6 +64,7 @@ const PAGES = [
   { name: "Guide", hash: "brew/guide" },
   { name: "Guide comparison", hash: "brew/guide", act: async (p) => p.getByRole("button", { name: "Compare grinders" }).click() },
   { name: "Stash", hash: "brew/stash" },
+  { name: "Recipes ⋯ menu", hash: "brew/recipes", act: async (p) => { await p.getByTestId("recipe-1001").locator('[aria-haspopup="menu"]').click(); await p.getByTestId("recipe-edit").waitFor(); } },
   { name: "Stash ⋯ menu", hash: "brew/stash", act: async (p) => p.locator('[data-testid="bag-1"] .menu .icon-btn').click() },
   { name: "Stash use coffee", hash: "brew/stash", act: async (p) => { await p.locator('[data-testid="bag-1"] .menu .icon-btn').click(); await p.getByRole("menuitem", { name: "Use coffee…" }).click(); await p.locator('[data-testid="bag-use"]').waitFor(); } },
   { name: "Brew Log", hash: "brew/log" },

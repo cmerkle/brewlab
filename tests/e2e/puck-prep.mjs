@@ -114,6 +114,16 @@ try {
   const typed = await amounts();
   await page.locator("#re-brewer").selectOption(m.id); await page.waitForTimeout(200);
   assert.deepEqual(await amounts(), typed);
+  // Insights → Setup counts the brews each tool was used for: WDT and tamp with one tool is one brew.
+  const shotWith = (puckPrep) => send("POST", "/brews", { brewerId: m.id, method: "espresso", doseG: 18, waterG: 36, puckPrep });
+  const tool = await send("POST", "/gear", { name: "Counted Needles", type: "other", kind: "WDT tool" });
+  await shotWith([{ step: "WDT", id: tool.id }, { step: "Distribute", id: tool.id }, { step: "Tamp", id: a.id }]); await shotWith([{ step: "WDT", id: tool.id }]); await shotWith([{ step: "Tamp" }]);
+  await page.goto(`${process.env.BASE ?? "http://localhost:3103"}/#/brew/insights/setup`); await page.reload();
+  const chart = page.getByTestId("chart-puck-prep-tools"); await chart.waitFor(); await chart.scrollIntoViewIfNeeded();
+  assert.match(await chart.innerText(), /Counted Needles\s+2 brews/); assert.match(await chart.innerText(), /with puck prep · each tool counts separately/);
+  assert.match(await chart.innerText(), /without one recorded/);
+  await shot("insights", chart);
+  await chart.getByRole("button", { name: /Counted Needles/ }).click(); await page.getByRole("heading", { name: "Counted Needles" }).waitFor(); await page.getByTestId("insights-drill").getByText(/2 brews/).waitFor();
   assert.deepEqual(errors, []);
   console.log("OK puck-prep");
 } catch (e) { if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/prep-fail.png` }); throw e; } finally { await browser.close(); }

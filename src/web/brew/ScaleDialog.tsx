@@ -997,7 +997,6 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
           {!nudge && !typedGrind && (doseMove !== 0 || Boolean(roastAdj?.move)) && <ContactAssumedNote grinder={grinder} />}
           {!blade && typedGrind && suggested != null && <div className="hint">{suggested != null && <button type="button" className="link" onClick={() => setTypedGrind(null)}>Restore automatic recommendation ({fmtGrind(suggested, grinder)})</button>}</div>}
           </div>}
-          <PrepFields idPrefix="sd" method={method} value={prepNow} onChange={setPrepPick} />
           <div className="group">
             {aiden && water ? <>
               {aidenMoved && <p className="note" role="status" data-testid="aiden-water-note">Your Aiden can't be set to {fmtG(plan.doseG)} g of coffee with {fmtG(plan.waterG)} g of water, so this brew starts from the closest it can.</p>}
@@ -1025,6 +1024,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
             </div>
           )}
           <DrinkFields idPrefix="sd" method={method} value={drink} onChange={setDrink} />
+          <PrepFields idPrefix="sd" method={method} value={prepNow} onChange={setPrepPick} />
           {!aiden && !automatic && scaledTextWarning && <div className="note" role="status">Pour targets were scaled. Review quantities in the written step instructions; their text does not change automatically. <button type="button" className="link" onClick={() => setScaledTextWarning(false)}>Dismiss</button></div>}
           {!aiden && !automatic && incompleteWaterTarget(steps, water) && <div className="note" role="status">The last water target is below the total water. Check whether the remaining water is described in the instructions.</div>}
           {!aiden && !automatic && <section className="card">
@@ -1165,7 +1165,6 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
             {!blade && grindField("lg-grind")}
             {!blade && (grinder?.grindRanges?.secondaryLabel || grindSecondary) && <Field label={`${grinder?.grindRanges?.secondaryLabel || "Secondary grind setting"} (optional)`} htmlFor="lg-grind-secondary"><input id="lg-grind-secondary" maxLength={100} value={grindSecondary} onChange={(e) => setGrindSecondary(e.target.value)} /></Field>}
           </div>}
-          <PrepFields idPrefix="lg" method={method} value={prepNow} onChange={setPrepPick} />
           <div className="group">
             <div className="cols cols-2">
             <Field label="Coffee (g)" htmlFor="lg-dose">
@@ -1184,6 +1183,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
             {target != null && logTime != null && <p className="muted small hint" data-testid="lg-target">{fmtTime(logTime)}: {targetWords(logTime, target, margin)}</p>}
           </div>
           <DrinkFields idPrefix="lg" method={method} value={drink} onChange={setDrink} />
+          <PrepFields idPrefix="lg" method={method} value={prepNow} onChange={setPrepPick} />
           {shownTl && logTl && (
             <StepRecordFields idPrefix="lg" steps={steps} timeline={shownTl} entered={!!logTl.entered}
               onStart={(i, sec) => setLogTl(setStepStart(logTl, i, sec))}

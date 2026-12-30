@@ -194,7 +194,6 @@ function BrewGear({ b }: { b: Brew }) {
     ["Recipe", b.recipeName, null],
     ["Aiden profile", b.aidenProgram && basket ? `1:${b.aidenProgram.ratio} · ${basketWords(b.aidenProgram, at)}` : null, null],
     [noun, basket ? null : basketName(b.basket), null],
-    ["Puck prep", b.puckPrep && <PrepLines prep={b.puckPrep} />, null],
     ["Filter", stacked ? null : filtersWords(b.filters), null],
     ["Drink", drinkWords(b) || null, null],
     // Shared: beside each name under Who drank it.
@@ -202,12 +201,14 @@ function BrewGear({ b }: { b: Brew }) {
     ...(b.grindSetting == null && !bladeWords(b) ? [["Grinder", grinder, null] as [string, string | null, string | null]] : []),
   ];
   const shown = rows.filter(([, v]) => v);
-  if (!shown.length && !stacked) return null;
+  if (!shown.length && !stacked && !b.puckPrep) return null;
   return (
     <section className="card brew-section" aria-label="Brewed with">
       <dl className="rows">
         {shown.map(([k, v, note]) => <div key={k}><dt>{k}</dt><dd>{v}{note && <span className="muted"> · {note}</span>}</dd></div>)}
         {stacked && <div className="rows-stack"><dt>{stacked.length > 1 || stacked[0].n > 1 ? "Filters" : "Filter"}</dt><dd><FilterStackView filters={stacked} /></dd></div>}
+        {/* Last, so it sits right above the steps. */}
+        {b.puckPrep && <div><dt>Puck prep</dt><dd><PrepLines prep={b.puckPrep} /></dd></div>}
       </dl>
     </section>
   );

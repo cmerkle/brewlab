@@ -779,7 +779,6 @@ export function BrewForm({ brew, copyOf, onClose, draft, onSaved, resume, onEdit
           </Field>}
         {!blade && (grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || f.grindSecondary) && <Field label={`${grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || "Secondary grind setting"} (optional)`} htmlFor="bl-grind-secondary" hint="This separate adjustment is not included in conversions."><input id="bl-grind-secondary" maxLength={100} value={f.grindSecondary} onChange={(e) => set("grindSecondary", e.target.value)} /></Field>}
         </div>}
-        <PrepFields idPrefix="bl" method={logMethod ?? filterMethod} value={prepNow} onChange={(v) => set("puckPrep", v)} />
         <div className="group">
           {onAiden ? <AidenAmountFields recipe={{ waterG: itsWater, doseG: held.dose, ratio: itsRatio, basket: itsBasket }} cold={aidenIsCold} weighed past idPrefix="bl" brewerId={f.brewerId} used={basketNow} onChange={setAidenAmounts} />
             : <RatioFields held={held} idPrefix="bl" method={filterMethod} waterLabel={waterLabel} />}
@@ -791,6 +790,7 @@ export function BrewForm({ brew, copyOf, onClose, draft, onSaved, resume, onEdit
           : aidenHot && <div className="group"><div className="field"><span className="label">Aiden profile</span>
             <button type="button" className="link" data-testid="bl-aiden-add" onClick={() => setProgram({ ...(pickedRecipe?.brewerId === f.brewerId && recipeAiden(pickedRecipe!, settings.aidenWater) || { ...AIDEN_START, title: aidenTitle(f.recipeName || "Brew") }), ratio: itsRatio })}>Add what it ran</button></div></div>}
         <DrinkFields idPrefix="bl" method={logMethod} shown={drinkShown} value={drinkValue(f)} onChange={(d) => setF((x) => ({ ...x, ...d }))} />
+        <PrepFields idPrefix="bl" method={logMethod ?? filterMethod} value={prepNow} onChange={(v) => set("puckPrep", v)} />
         {shownTl && record && (
           <StepRecordFields idPrefix="bl" steps={record.steps} timeline={shownTl} entered={!!record.tl.entered} waterLocked={held.lock === "water"}
             onStart={(i, sec) => setRec({ ...record, tl: setStepStart(record.tl, i, sec), edited: true })}

@@ -76,6 +76,11 @@ test("saved, followed when a tool is renamed or deleted, kept for older clients,
   assert.equal((await find("recipes", r.id)).puckPrep, null);
 });
 
+test("the tools used: each once a brew, steps by hand left out", () => {
+  assert.deepEqual(P.prepToolNames([s("WDT", "Needles"), s("Tap"), s("Distribute", "needles"), s("Tamp", "Big")]).map((x) => x.toLowerCase()), ["needles", "big"]);
+  assert.deepEqual(P.prepToolNames(null), []);
+});
+
 test("another prep is a change; one not recorded isn't; the note reads back; items relink", () => {
   const x = (puckPrep) => ({ puckPrep });
   assert.equal(P.samePrep([s("Tamp")], null), true);

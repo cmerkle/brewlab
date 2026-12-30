@@ -31,6 +31,8 @@ export function tidyPrep(raw: unknown, v: PrepVocab | null | undefined): PuckPre
 export const prepWords = (raw: unknown): string | null => readPrep(raw)?.map((x) => (x.name ? `${x.step} (${x.name})` : x.step)).join(", ") ?? null;
 /** The steps alone, each once, for filters. */
 export const prepSteps = (raw: unknown): string[] | null => { const l = readPrep(raw); return l && [...new Set(l.map((x) => x.step))]; };
+/** The tools used, each once per brew however many steps it did. */
+export const prepToolNames = (raw: unknown): string[] => [...new Map((readPrep(raw) ?? []).flatMap((x) => (x.name ? [[fold(x.name), x.name] as const] : []))).values()];
 /** In order, by name: ids are this install's own. */
 export const prepKey = (raw: unknown): string | null => { const l = readPrep(raw); return l && l.map((x) => `${fold(x.step)}|${fold(x.name ?? "")}`).join(";"); };
 /** Whether two brews were prepared the same, as far as both say. */

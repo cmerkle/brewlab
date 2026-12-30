@@ -2,6 +2,7 @@
 // Coffee, Setup, Taste, Brewing. Everything below the filter row follows the same period and whose brews (both kept
 // across tabs); Taste and Brewing share their own filters and weighting (Taste.tsx).
 import { basketWords } from "../../shared/basket";
+import { prepToolNames } from "../../shared/puckprep";
 import { filterField, filterNames } from "../../shared/coffeefilter";
 import { groundWith } from "../../shared/grindsize";
 import { useEffect, useMemo, useState } from "react";
@@ -324,19 +325,21 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
   // isn't guessed to be a pour-over (owner's choice 2026-12-21).
   const drinkBrew = (b: Brew) => Boolean(b.drink || b.milkG != null || b.milkType) || Boolean(brewVocab && asksDrink(methodOf(b, gear), brewVocab));
   const kindOf = (b: Brew) => (brewVocab ? drinkKind(b, methodOf(b, gear), brewVocab) : b.drink ?? null);
-  const setupCards: { title: string; key?: (b: Brew) => string | null; many?: (b: Brew) => string[]; only?: (b: Brew) => boolean }[] = [
+  const setupCards: { title: string; key?: (b: Brew) => string | null; many?: (b: Brew) => string[]; only?: (b: Brew) => boolean; /** Under the title: which brews it counts, and how one with several counts. */ of?: string; several?: string }[] = [
     { title: "Brewers", key: (b) => b.brewerName },
     { title: "Grinders", key: groundWith },
     { title: "Recipes", key: (b) => b.recipeName },
     { title: "Grind categories", key: (b) => (b.method ? METHOD_LABELS[b.method as Method] ?? b.method : null) },
     { title: "Waters", key: (b) => b.waterName ?? null },
     { title: basketLabels.many, key: (b) => basketWords(b.basket), only: (b) => b.basket != null },
+    // Every tool a brew was prepared with counts it.
+    { title: "Puck prep tools", many: (b) => prepToolNames(b.puckPrep), only: (b) => b.puckPrep != null, of: " with puck prep", several: "each tool counts separately" },
     // Two filters in one brew count under each, like the Coffee filter filter. Methods brewed without one are left out.
-    { title: "Filters", many: (b) => filterNames(b.filters) ?? [], only: (b) => b.filters != null || filterField(methodOf(b, gear), null, brewVocab) !== "hidden" },
+    { title: "Filters", many: (b) => filterNames(b.filters) ?? [], only: (b) => b.filters != null || filterField(methodOf(b, gear), null, brewVocab) !== "hidden", of: " with a filter choice", several: "stacked filters count separately" },
     { title: "Drinks", key: kindOf, only: (b) => drinkBrew(b) || kindOf(b) != null },
     { title: "Milks", key: (b) => b.milkType ?? null, only: (b) => drinkBrew(b) && Boolean(brewVocab && hasMilk(b, brewVocab)) },
   ];
-  // Waters and filters only when some brew recorded one; an odd card out spans the row.
+  // Waters, prep tools and filters only when some brew recorded one; an odd card out spans the row.
   const setupShown = (tab === "setup" ? setupCards : [])
     .map((g) => {
       const pool = g.only ? d.madeInP.filter(g.only) : d.madeInP, grams = (b: Brew) => b.doseG ?? 0;
@@ -344,13 +347,13 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
       const ranked = rankBy(items, (x) => x.value, (x) => x.brew.rating, 8, measure === "grams" ? (x) => grams(x.brew) : undefined, undefined, (x) => x.brew);
       const inRows = (rows: typeof ranked.rows) => rows.map((x) => ({ ...x, items: x.items.map((i) => i.brew) }));
       const r = { ...ranked, rows: inRows(ranked.rows), all: inRows(ranked.all) };
-      // A brew with two filters: shares are of the brews (or their coffee), so they can add up to more than 100%.
+      // A brew with two filters or tools: shares are of the brews (or their coffee), so they can add up to more than 100%.
       const once = pool.filter((b) => g.many?.(b).length), split = once.some((b) => g.many!(b).length > 1);
       const total = !split ? r.total : measure === "grams" ? once.reduce((a, b) => a + grams(b), 0) : once.length;
       const shares = (rows: typeof r.rows) => split && total > 0 ? rows.map((x) => ({ ...x, share: (measure === "grams" ? x.value : x.count) / total })) : rows;
       return { g, split, total, r: { ...r, rows: shares(r.rows) }, full: { ...r, rows: shares(r.all) } };
     })
-    .filter(({ g, r }) => g.title === "Drinks" || g.title === basketLabels.many ? r.rows.length > 1 : !["Waters", "Filters", "Milks"].includes(g.title) || r.rows.length > 0);
+    .filter(({ g, r }) => g.title === "Drinks" || g.title === basketLabels.many ? r.rows.length > 1 : !["Waters", "Puck prep tools", "Filters", "Milks"].includes(g.title) || r.rows.length > 0);
   // What you rate highest: a bag field, the coffee itself (the bag's name, else what was typed), a variety (a bag with
   // several counts toward each), the recipe, brewer, grinder or water; optionally for one recipe (which coffee / water
   // suits it best). Each value against the average of the same brews; values with one or two cups are drawn paler.
@@ -510,14 +513,14 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
           const byGrams = measure === "grams";
           const what = g.title.replace(/s$/, "");
           const rowsOf = (x: typeof r) => (byGrams ? gramRows(x) : rankRows(x, ["brew", "brews"])).map((row, j) =>
-            ({ ...row, open: g.many && !row.other ? filterMark(row.label, x.rows[j].items) : brewMark(g.title, row.label, x.rows[j].items) }));
+            ({ ...row, open: g.title === "Filters" && !row.other ? filterMark(row.label, x.rows[j].items) : g.many && !row.other ? () => setDrill({ title: row.label, testId: "insights-drill", period: periodLabel, cups: x.rows[j].items, noun: "brew" }) : brewMark(g.title, row.label, x.rows[j].items) }));
           const show = showAllOf(g.title, full.rows.length, r.rows.length - 1, full.rows.length > r.rows.length);
           const shown = show?.open ? full : r;
           return (
             <ChartCard key={g.title} wide={setupShown.length % 2 === 1 && i === setupShown.length - 1} testId={`chart-${g.title.toLowerCase().replace(/\s+/g, "-")}`} title={g.title}
-              sub={(byGrams ? `${grams(wholeGrams(total))} of coffee` : `${total} brew${total === 1 ? "" : "s"}`) + (g.title === "Filters" ? " with a filter choice" : "") + (split ? " · stacked filters count separately" : "")}
+              sub={(byGrams ? `${grams(wholeGrams(total))} of coffee` : `${total} brew${total === 1 ? "" : "s"}`) + (g.of ?? "") + (split ? ` · ${g.several}` : "")}
               showAll={show} table={byGrams ? gramTable(shown, what) : rankTable(shown, what, "Brews")}>
-              {/* Filters are always bars: two used together were both in all of those brews, not half each (owner, 2026-12-27). */}
+              {/* Filters and prep tools are always bars: two used together were both in all of those brews, not half each (owner, 2026-12-27). */}
               <RankChart whole={total} kind={g.many ? "bars" : setupChart} rows={rowsOf(r)} all={show?.open ? rowsOf(full) : undefined} total={byGrams ? grams(wholeGrams(total)) : String(total)} ariaLabel={`${g.title}: share of ${byGrams ? "coffee brewed" : "brews"}`}
                 empty={total ? `No ${what[0].toLowerCase()}${what.slice(1)} recorded in this period.` : "No brews in this period."} note={r.missing ? `${r.missing} brew${r.missing === 1 ? "" : "s"} without one recorded.` : undefined} />
             </ChartCard>

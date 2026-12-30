@@ -19,7 +19,10 @@ try {
     ...(water ? [["brew/water", `water-${water.id}`, "water", water]] : []), ["brew/log", `brew-${brew.id}`, "brews", brew], [`brew/log/brew-${second.id}`, null, "brews", second], ["brew/recipes", `recipe-${recipe.id}`, "recipes", recipe], ["brew/stash", `bag-${bag.id}`, "inventory", bag]]) {
     await page.goto(`${base}/#/${hash}`);
     const at = id ? page.getByTestId(id) : page.locator("main"), has = async () => (await get(list)).some((x) => x.id === item.id);
-    if (list === "recipes") await at.getByTestId("recipe-toggle").click();
+    if (list === "recipes") { // the closed card has the menu, Edit first
+      await at.locator('[aria-haspopup="menu"]').click(); assert.equal(await page.getByRole("menuitem").first().innerText(), "Edit"); await page.getByTestId("recipe-edit").click();
+      await page.locator("#re-name").waitFor(); await page.getByRole("button", { name: "Back" }).last().click(); await page.locator("#re-name").waitFor({ state: "detached" });
+    }
     const choose = async () => { await at.locator('[aria-haspopup="menu"]').last().click(); const last = page.getByRole("menuitem").last(); assert.equal(await last.innerText(), "Delete", `${hash}: Delete comes last`); if (process.env.SHOTS && item === kettle) { await page.waitForTimeout(250); await page.screenshot({ path: `${process.env.SHOTS}/menu-delete.png` }); } await last.click(); };
     accept = false; asked = ""; await choose(); assert.match(asked, /^Delete /, hash); assert.ok(await has(), `${hash}: Cancel keeps it`);
     accept = true; await choose(); for (let i = 0; i < 60 && await has(); i++) await page.waitForTimeout(50);

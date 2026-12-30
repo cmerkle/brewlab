@@ -317,7 +317,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   water) drawn as `DriverList` against the same brews' average (fewer than 3 cups paler); its recipe filter hides while rating recipes.
   **Tabs** (`#/brew/insights/<tab>`, `INSIGHT_TABS`/`InsightsTabs` in Insights.tsx, rendered by App under the title bar like Settings'; owner-approved
   2026-12-15): Overview (headline numbers, activity, running totals, rating/ratio charts), Coffee (Your coffee + What you rate highest), Setup (What you brew with:
-  brewers, grinders, recipes, grind categories, waters, drinks, milks; owner's choice 2026-12-21, renamed from Gear: `#/brew/insights/gear` still
+  brewers, grinders, recipes, grind categories, waters, puck prep tools (`prepToolNames`: a brew counts under each tool, so always bars; owner's request 2026-12-29), drinks, milks; owner's choice 2026-12-21, renamed from Gear: `#/brew/insights/gear` still
   opens it and is replaced by `…/setup`), Taste, Brewing. Switching tabs replaces the history entry (Back leaves Insights); the period and whose brews carry across tabs.
   Person views use their decorated log and their Use coffee taps. Gear and brew activity use full doses from brews they made.
   `decorateBrews(..., whole: true)` keeps one full dose per household brew and combines ratings and scale answers from its drinkers
@@ -392,6 +392,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   dragRows.tsx, shared with the filter stack). A step can come twice; another order is another prep. `prepMethods` = espresso; other methods save none. A step's picker (`prepTools`) has its own kinds
   first, then the other puck prep tools and types of your own. Gear is an accessory (`type: "other"`); renaming follows, deleting keeps the name (`followTool`). A brew starts with `startPrep` (recipe's,
   else last on that brewer); the timer shows it before Start. Puck screens stay coffee filters. Another prep is another setup for trials and a change in Dialing in; one not recorded counts as the same.
+  It sits right above the steps everywhere (owner's choice 2026-12-29).
   CoffeeJSON has no field: a `Puck prep: ….` notes paragraph, read back only when Brewlab wrote it. `tests/puckprep.test.mjs`, `tests/e2e/puck-prep.mjs`.
 - **What a new recipe starts with** (`starts` in catalog/brew-vocab.json): coffee, ratio and its one step by method (espresso 18 g at 1:2, or its basket's size), until the amounts or steps are touched (`starter`, kept through a reload);
   Log a brew takes the ratio. Methods left out start at 20 g to 320 g / the default ratio.
@@ -957,8 +958,8 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   mcr.microsoft.com/playwright:v1.55.1-jammy node …`. Linux WebKit can't synthesize Touch events
   and emulated-viewport resizes go stale — harness limits, not app bugs.
 - UI test hooks: recipe rows are collapsed (`recipe-toggle`), row Brew button is
-  `data-testid="recipe-brew"`; an opened recipe shows Brew and Edit, the rest (Copy, Share = `recipe-share`, Ask the
-  assistant, Delete) is in its ⋯ menu. Collapsed rows show neutral measurement chips for dose → water, ratio, the
+  `data-testid="recipe-brew"`; its ⋯ menu is at the top right, open or closed (owner's choice 2026-12-29), with Edit (`recipe-edit`) first, then Copy, Share = `recipe-share`,
+  Ask the assistant and Delete; an opened recipe also has Brew and Edit buttons at the bottom. Collapsed rows show neutral measurement chips for dose → water, ratio, the
   selected grinder's setting, temperature and target time, plus a line from your own brew history or the linked bag.
   A Brew Log card's top button (`brew-details-open`) opens Details. Re-brew and Rate (when unrated) stay on the card,
   and its ⋯ menu holds Edit (`edit-brew`) for your own brews. The g/oz unit and per-recipe grinder are localStorage prefs.
