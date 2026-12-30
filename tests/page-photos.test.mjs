@@ -86,6 +86,9 @@ test("a page's price only when it states one, with its currency", async () => {
   assert.deepEqual(priceInHtml(ld({ "@type": "AggregateOffer", offers: [{ priceSpecification: { price: 30, priceCurrency: "CAD" } }] })), { amount: 30, currency: "CAD" });
   assert.equal(priceInHtml(ld([{ price: 49, priceCurrency: "EUR" }, { price: 59, priceCurrency: "EUR" }])), null, "sizes at different prices");
   assert.equal(priceInHtml(ld({ lowPrice: 20, highPrice: 40, priceCurrency: "EUR" })), null, "a range");
+  const sum = { "@type": "AggregateOffer", priceCurrency: "EUR", offers: [{ price: 20, priceCurrency: "EUR" }] };
+  assert.equal(priceInHtml(ld({ ...sum, lowPrice: 20, highPrice: 40 })), null, "a range that lists one of its offers");
+  assert.deepEqual(priceInHtml(ld({ ...sum, lowPrice: 20, highPrice: 20 })), { amount: 20, currency: "EUR" });
   assert.equal(priceInHtml(ld({ price: 49 })), null, "no currency"); assert.equal(priceInHtml("<p>$49</p>"), null);
   const { body } = await find(`${site}/priced`); assert.equal(body.price, 49.9); assert.match(body.notes[0], /^Price found at .*change it if you paid something else/);
   const plain = (await find(`${site}/plain`)).body; assert.equal(plain.price, null); assert.deepEqual(plain.notes, []);

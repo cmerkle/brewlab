@@ -93,6 +93,12 @@ try {
   const added = page.locator(".assistant-offer").filter({ hasText: "Example Scale" });
   await added.getByText("$129.00").waitFor(); await added.getByTestId("page-photos").waitFor(); await added.scrollIntoViewIfNeeded(); await shot("looked-up");
   ok(await added.getByText("Price found at third.example").isVisible() && asked.at(-1) === "https://third.example/scale", "the photo and the price come from another shop");
+  // The first page has the photo, the next one the price: both are read, and nothing more is searched for.
+  await page.route("**/api/import/page-photos", (route) => (route.request().postDataJSON().url.includes("priced") ? route.fulfill({ json: { site: "shop.example", photos: ["top"], price: 59, notes: [] } }) : route.fallback()));
+  const sofar = searches.length; reply.gear = [{ ...none, editId: null, name: "Example Kettle", brand: "Example", type: "other", kind: "Kettle", photoPages: ["https://shop.example/kettle", "https://other.example/priced"] }];
+  await page.locator("#assistant-message").fill("Add my kettle"); await page.getByRole("button", { name: "Send" }).click();
+  const kettle = page.locator(".assistant-offer").filter({ hasText: "Example Kettle" }); await kettle.getByText("$59.00").waitFor();
+  ok(await kettle.locator(".page-photo").count() === 3 && searches.length === sofar, "the photo from the first page, the price from the next");
   const times = searches.length; await page.waitForTimeout(500); await page.reload(); await page.getByRole("button", { name: /assistant/i }).first().click(); await added.getByText("$129.00").waitFor(); await page.waitForTimeout(500);
   ok(searches.length === times, "it's searched for once");
   await added.getByRole("button", { name: /Review/ }).click(); await page.getByRole("button", { name: "Save", exact: true }).click(); await page.waitForFunction(() => document.querySelectorAll(".assistant-saved").length > 0);

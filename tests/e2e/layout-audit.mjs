@@ -66,7 +66,7 @@ const PAGES = [
   { name: "Stash", hash: "brew/stash" },
   { name: "Recipes ⋯ menu", hash: "brew/recipes", act: async (p) => { await p.getByTestId("recipe-1001").locator('[aria-haspopup="menu"]').click(); await p.getByTestId("recipe-edit").waitFor(); } },
   { name: "Stash ⋯ menu", hash: "brew/stash", act: async (p) => p.locator('[data-testid="bag-1"] .menu .icon-btn').click() },
-  { name: "Stash use coffee", hash: "brew/stash", act: async (p) => { await p.locator('[data-testid="bag-1"] .menu .icon-btn').click(); await p.getByRole("menuitem", { name: "Use coffee…" }).click(); await p.locator('[data-testid="bag-use"]').waitFor(); } },
+  { name: "Stash use coffee", hash: "brew/stash", act: async (p) => { await p.locator('[data-testid="bag-1"] .menu .icon-btn').click(); await p.getByRole("menuitem", { name: "Use coffee…" }).click(); await p.getByTestId("use-coffee").waitFor(); }, dialog: true },
   { name: "Brew Log", hash: "brew/log" },
   // The Photos view (with a brew photo made here), then its large view. The view is a per-device pref: set back to List after.
   ...[false, true].map((large) => ({ name: large ? "Brew Log photo viewer" : "Brew Log photos", hash: "brew/log", dialog: large, act: async (p) => {
@@ -85,7 +85,7 @@ const PAGES = [
   } })),
   { name: "Coffee page unopened", hash: "brew/stash/bag-2", act: async (p) => p.getByTestId("coffee-2").waitFor() },
   { name: "Coffee page ⋯ menu", hash: "brew/stash/bag-1", act: async (p) => p.locator('[data-testid="coffee-1"] .coffee-hero .menu .icon-btn').click() },
-  { name: "Coffee page use coffee", hash: "brew/stash/bag-1", act: async (p) => { await p.locator('[data-testid="coffee-1"] .coffee-hero .menu .icon-btn').click(); await p.getByRole("menuitem", { name: "Use coffee…" }).click(); await p.locator('[data-testid="bag-use"]').waitFor(); } },
+  { name: "Coffee page use coffee", hash: "brew/stash/bag-1", act: async (p) => { await p.locator('[data-testid="coffee-1"] .coffee-hero .menu .icon-btn').click(); await p.getByRole("menuitem", { name: "Use coffee…" }).click(); await p.getByTestId("use-coffee").waitFor(); }, dialog: true },
   { name: "Coffee page log brew", hash: "brew/stash/bag-1", act: async (p) => { await p.getByTestId("coffee-log").click(); await p.getByTestId("bl-sliders").waitFor(); } },
   { name: "Brew page", hash: "brew/log", act: async (p) => { await p.locator('[data-testid="brew-details-open"]').first().click(); await p.getByTestId("brew-rate").waitFor(); } },
   { name: "Brew details", hash: "brew/log", act: async (p) => { await p.locator('[data-testid="brew-details-open"]').first().click(); await p.getByTestId("brew-rate").click(); await p.getByTestId("brew-details").waitFor(); } },
@@ -353,7 +353,7 @@ const PAGES = [
     const file = { format: "brewlab-items", version: 1, app: "audit", gear: [], waters: [], bags: [{ id: 1, name: "Audit Example Lot With A Long Name", roaster: "Example Roasters" }], recipes: [{ id: 2, name: "Audit Example Recipe", brewerName: "Example Dripper", doseG: 15, waterG: 250, steps: [] }] };
     await p.getByTestId("items-file").setInputFiles({ name: "items.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(file)) });
     await p.getByTestId("items-import-sheet").waitFor(); } },
-  { name: "dialog: Duplicate bag", hash: "brew/stash", dialog: true, act: async (p) => { await p.locator('[data-testid="bag-1"] .menu .icon-btn').click(); await p.getByRole("menuitem", { name: "Duplicate" }).click(); await p.getByRole("heading", { name: "Add another bag" }).waitFor(); } },
+  { name: "dialog: Duplicate bag", hash: "brew/stash", dialog: true, act: async (p) => { await p.locator('[data-testid="bag-1"] .menu .icon-btn').click(); await p.getByRole("menuitem", { name: "Duplicate" }).click(); await p.getByRole("heading", { name: "Duplicate bag" }).waitFor(); } },
   { name: "dialog: Freeze bag", hash: "brew/stash", dialog: true, act: async (p) => { await p.locator('[data-testid="bag-1"]').getByRole("button", { name: /^More actions for/ }).click(); await p.getByRole("menuitem", { name: "Freeze…" }).click(); await p.getByTestId("storage-dialog").waitFor(); } },
   { name: "dialog: Storage history", hash: "brew/stash", dialog: true, act: async (p) => { await p.locator('[data-testid="bag-1"] .menu .icon-btn').click(); await p.getByRole("menuitem", { name: "Storage history" }).click(); await p.getByTestId("storage-dialog").waitFor(); } },
   { name: "dialog: Storage history (new period)", hash: "brew/stash", dialog: true, act: async (p) => { await p.locator('[data-testid="bag-1"] .menu .icon-btn').click(); await p.getByRole("menuitem", { name: "Storage history" }).click(); await p.getByTestId("storage-dialog").getByRole("button", { name: "+ Add a freeze period" }).click(); await p.locator("#history-to").waitFor(); } },
@@ -391,7 +391,7 @@ const PAGES = [
   { name: "dialog: Usage history", hash: "brew/stash", dialog: true, act: async (p) => { await p.evaluate(() => fetch("/api/inventory/1/use", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ grams: 5, opId: "layout-audit-usage-history" }) }));
     await p.reload(); await p.getByTestId("bag-1").getByRole("button", { name: /^More actions for/ }).click(); await p.getByTestId("usage-history").click(); await p.getByTestId("usage-dialog").waitFor(); } },
   { name: "dialog: Usage history (edit)", hash: "brew/stash", dialog: true, act: async (p) => { await p.evaluate(() => fetch("/api/inventory/1/use", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ grams: 5, opId: "layout-audit-usage-history" }) }));
-    await p.reload(); await p.getByTestId("bag-1").getByRole("button", { name: /^More actions for/ }).click(); await p.getByTestId("usage-history").click(); await p.getByTestId("usage-dialog").waitFor(); await p.getByTestId("usage-dialog").getByRole("button", { name: /^Edit the use/ }).first().click(); await p.locator("#use-when").waitFor(); } },
+    await p.reload(); await p.getByTestId("bag-1").getByRole("button", { name: /^More actions for/ }).click(); await p.getByTestId("usage-history").click(); await p.getByTestId("usage-dialog").waitFor(); await p.getByTestId("usage-dialog").getByRole("button", { name: /^Edit the use/ }).first().click(); await p.locator("#eu-when").waitFor(); } },
   { name: "dialog: Caffeine estimates", hash: "more/settings/brewing-caffeine", dialog: true, act: async (p) => { await p.locator(".caffeine-info").first().click(); await p.getByRole("dialog").waitFor(); } },
   { name: "dialog: Brew setup, a step", hash: "brew/recipes", dialog: true, act: async (p) => { await p.locator('[data-testid="recipe-1001"] [data-testid="recipe-brew"]').click(); await p.getByTestId("step-edit-0").click(); await p.getByRole("dialog").nth(1).waitFor(); } },
   { name: "dialog: Recipe library", hash: "brew/recipes", dialog: true, act: async (p) => { await p.getByRole("button", { name: "New recipe" }).click(); await p.getByTestId("add-library").click(); await p.getByRole("dialog").waitFor(); } },

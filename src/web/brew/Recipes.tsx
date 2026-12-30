@@ -609,7 +609,7 @@ export function RecipeEditor({ recipe, copyOf, onClose, draft, onBrew, initial, 
           </Field>
   );
   return (
-    <FullScreen title={draft ? "Recommended recipe" : recipe ? "Edit recipe" : "New recipe"} onClose={close}
+    <FullScreen title={draft ? "Recommended recipe" : recipe ? "Edit recipe" : copyOf ? "Duplicate recipe" : "New recipe"} onClose={close}
       footer={draft || (initial && onBrew) ? <div className="row"><button disabled={saving} onClick={() => save()} aria-label={saving ? undefined : "Save recipe"}>{saving ? "Saving…" : <>Save<span className="wide-word"> recipe</span></>}</button><button disabled={saving} onClick={() => brewNow("log")} data-testid="recipe-log-brew" aria-label="Log brew">Log<span className="wide-word"> brew</span></button><button className="primary grow" disabled={saving} onClick={() => (saveFirst ? save("brew") : brewNow())}>{saveFirst ? "Save and brew" : "Brew now"}</button></div>
         : canSend ? <div className="row"><button disabled={saving} onClick={() => save()} aria-label="Save recipe">Save<span className="wide-word"> recipe</span></button><button className="primary grow" disabled={saving} data-testid="save-send" onClick={() => save("send")}>{saving ? "Saving…" : "Save and send to Aiden"}</button></div>
         : <div className="row"><button onClick={close}>Cancel</button><button className="primary grow" disabled={saving} onClick={() => save()}>{saving ? "Saving…" : "Save recipe"}</button></div>}>

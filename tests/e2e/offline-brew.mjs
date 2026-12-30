@@ -49,8 +49,12 @@ const logBrew = async (page, notes) => {
   let lost = 0;
   await page.route("**/api/brews", async (r) => { if (r.request().method() !== "POST" || lost) return r.continue(); lost++; await r.fetch(); await r.abort(); });
   await logBrew(page, "Reply lost");
+  // The form shows the note too: wait until the form has gone and the app has sent it again.
+  await page.getByRole("button", { name: "Save brew" }).waitFor({ state: "detached" });
   await page.getByText("Reply lost").waitFor();
   await page.getByTestId("queue-bar").waitFor({ state: "detached" });
+  for (let i = 0; i < 40 && (!lost || await count() < n + 1); i++) await page.waitForTimeout(100);
+  await page.waitForTimeout(500);
   assert.deepEqual([lost, await count()], [1, n + 1]);
   await ctx.close();
 }

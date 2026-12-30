@@ -161,6 +161,9 @@ test("each basket has its own filters, and the brewer takes what its baskets do"
   assert.deepEqual(B.withBasket(m, m.baskets[1]).filterFits, [{ fit: "basket-8-12" }]);
   const mine = [{ id: 1, name: "Wedge", fits: ["wedge-2"] }, { id: 2, name: "Flat paper", fits: ["basket-8-12"] }], [cone, flat] = m.baskets.map(B.usedBasket), wedge = [{ id: 1, name: "Wedge", n: 1, place: null }];
   assert.deepEqual([F.otherBasketOnly(wedge, mine, m, "batch", flat), F.otherBasketOnly(wedge, mine, m, "batch", cone)], [true, false]);
+  const bare = { ...m, baskets: [m.baskets[0], { ...m.baskets[1], fits: [] }] };
+  assert.equal(F.otherBasketOnly(wedge, mine, bare, "batch", flat), true, "a basket listed without filters doesn't get the other one's");
+  assert.equal(F.otherBasketOnly(wedge, mine, { ...m, baskets: m.baskets.map(({ fits, ...b }) => b) }, "batch", flat), false, "one that never said takes what the brewer does");
   const start = (basket) => F.startFilters({ plan: wedge, brews: [], mine, brewer: m, basket, planBasket: cone, method: "batch", planMethod: "batch", vocab: loadBrewVocab().vocab }).filters?.[0].name;
   assert.deepEqual([start(cone), start(flat)], ["Wedge", "Flat paper"], "the filter follows the basket");
   // A basket that never said its filters takes any the brewer does.

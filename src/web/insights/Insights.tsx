@@ -1,7 +1,7 @@
 // More → Insights: your coffee habits and preferences at a glance, in five tabs (#/brew/insights/<tab>): Overview,
 // Coffee, Setup, Taste, Brewing. Everything below the filter row follows the same period and whose brews (both kept
 // across tabs); Taste and Brewing share their own filters and weighting (Taste.tsx).
-import { basketWords } from "../../shared/basket";
+import { basketLabels, basketWords } from "../../shared/basket";
 import { prepToolNames } from "../../shared/puckprep";
 import { filterField, filterNames } from "../../shared/coffeefilter";
 import { groundWith } from "../../shared/grindsize";
@@ -190,7 +190,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
   const [coffeeChart, setCoffeeChart] = usePref<"bars" | "donut">("insights.coffeeChart", "bars");
   // The Setup tab's (stored under its old name, so the choice is kept).
   const [setupChart, setSetupChart] = usePref<"bars" | "donut">("insights.gearChart", "bars");
-  const brewVocab = useBrewVocab(), basketLabels = useBasketLabels();
+  const brewVocab = useBrewVocab(), allBaskets = useBasketLabels();
   const p: Period = period in PERIODS ? period : "30d";
   const [clock, setClock] = useState(() => new Date());
   useEffect(() => {
@@ -325,13 +325,15 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
   // isn't guessed to be a pour-over (owner's choice 2026-12-21).
   const drinkBrew = (b: Brew) => Boolean(b.drink || b.milkG != null || b.milkType) || Boolean(brewVocab && asksDrink(methodOf(b, gear), brewVocab));
   const kindOf = (b: Brew) => (brewVocab ? drinkKind(b, methodOf(b, gear), brewVocab) : b.drink ?? null);
+  // "Baskets", "Caps" or both: what the brewers behind these brews call theirs.
+  const inBasket = new Set(d.madeInP.filter((b) => b.basket).map((b) => b.brewerId)), basketTitle = basketLabels(gear.filter((g) => inBasket.has(g.id)), brewVocab).many;
   const setupCards: { title: string; key?: (b: Brew) => string | null; many?: (b: Brew) => string[]; only?: (b: Brew) => boolean; /** Under the title: which brews it counts, and how one with several counts. */ of?: string; several?: string }[] = [
     { title: "Brewers", key: (b) => b.brewerName },
     { title: "Grinders", key: groundWith },
     { title: "Recipes", key: (b) => b.recipeName },
     { title: "Grind categories", key: (b) => (b.method ? METHOD_LABELS[b.method as Method] ?? b.method : null) },
     { title: "Waters", key: (b) => b.waterName ?? null },
-    { title: basketLabels.many, key: (b) => basketWords(b.basket), only: (b) => b.basket != null },
+    { title: basketTitle, key: (b) => basketWords(b.basket), only: (b) => b.basket != null },
     { title: "Drinks", key: kindOf, only: (b) => drinkBrew(b) || kindOf(b) != null },
     // Two filters in one brew count under each, like the Coffee filter filter. Methods brewed without one are left out.
     { title: "Filters", many: (b) => filterNames(b.filters) ?? [], only: (b) => b.filters != null || filterField(methodOf(b, gear), null, brewVocab) !== "hidden", of: " with a filter choice", several: "stacked filters count separately" },
@@ -353,7 +355,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
       const shares = (rows: typeof r.rows) => split && total > 0 ? rows.map((x) => ({ ...x, share: (measure === "grams" ? x.value : x.count) / total })) : rows;
       return { g, split, total, r: { ...r, rows: shares(r.rows) }, full: { ...r, rows: shares(r.all) } };
     })
-    .filter(({ g, r }) => g.title === "Drinks" || g.title === basketLabels.many ? r.rows.length > 1 : !["Waters", "Puck prep tools", "Filters", "Milks"].includes(g.title) || r.rows.length > 0);
+    .filter(({ g, r }) => g.title === "Drinks" || g.title === basketTitle ? r.rows.length > 1 : !["Waters", "Puck prep tools", "Filters", "Milks"].includes(g.title) || r.rows.length > 0);
   // Filters and puck prep tools sit side by side: when Filters would start on the right, the card before them goes after.
   const filtersAt = setupShown.findIndex((x) => x.g.title === "Filters");
   if (filtersAt % 2 === 1 && setupShown[filtersAt + 1]?.g.title === "Puck prep tools") setupShown.splice(filtersAt + 1, 0, ...setupShown.splice(filtersAt - 1, 1));
@@ -374,11 +376,11 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
     (x) => x.rating, 1, Infinity);
   const bestShow = showAllOf("best", bestAll.length, BEST_ROWS, bestAll.length > BEST_ROWS);
   const best = bestShow?.open ? bestAll : bestAll.slice(0, BEST_ROWS);
-  const bestBys = BEST_BY.map((f) => (f.field === "basket" ? { ...f, label: basketLabels.many } : f)), bestLabel = bestBys.find((f) => f.field === bestBy)!.label;
+  const bestBys = BEST_BY.map((f) => (f.field === "basket" ? { ...f, label: allBaskets.many } : f)), bestLabel = bestBys.find((f) => f.field === bestBy)!.label;
   const bestTitle = who === "me" ? "What you rate highest" : person ? `What ${person.name} rates highest` : "What the household rates highest";
 
   // Nothing brewed or used yet: one place to start instead of a page of empty cards. The Coffee tab still has your bags.
-  if (!others.length && loaded && usesFor?.who === who && !brews.length && !uses.length && !(tab === "coffee" && bags.length)
+  if (!others.length && loaded && usesFor?.who === who && othersFor?.who === who && !brews.length && !uses.length && !(tab === "overview" && notBrewed.length) && !(tab === "coffee" && bags.length)
     && !(tab === "overview" && (gearPriced || filtersPriced)) && !(tab === "setup" && cost.total > 0)) return (
     <div className="stack insights" data-testid="insights">
       <section className="card stack" data-testid="insights-empty">

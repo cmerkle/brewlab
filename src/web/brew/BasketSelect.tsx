@@ -2,7 +2,7 @@
 // gear editor. Shown for a brewer that has baskets (src/shared/basket.ts).
 import { useRef } from "react";
 import { BASKETS, type AidenBasket } from "../../shared/aiden";
-import { aNoun, basketFull, basketLabels, basketNoun, basketOn, basketWords, MAX_BASKETS, nouns, startBasket, usedBasket, type BasketStart, type BasketUsed } from "../../shared/basket";
+import { aNoun, basketFull, basketLabels, basketNoun, basketOn, basketWords, MAX_BASKETS, nouns, startBasket, usedBasket, type Basket, type BasketStart, type BasketUsed } from "../../shared/basket";
 import type { FilterFit } from "../../shared/coffeefilter";
 import { ItemHead } from "../parts";
 import { ChoiceField, Field, focusField, Info, UnitInput, useData } from "../ui";
@@ -54,8 +54,8 @@ export interface BasketForm { id: string | null; name: string; grams: number | n
 const shapes = (l: string[] | null | undefined): FilterFit[] => (l ?? []).map((fit) => ({ fit }));
 /** A brewer's filters in the gear editor. Without baskets a plain list; with them a group each, holding its own filters (owner, 2026-12-29: any
  *  brewer, as many baskets as you like). `own`: what the brewer takes, for baskets that never said theirs. `aiden`: each says how it's run. */
-export function useBasketFields({ id, noun, called, words, onCalled, values, onChange, own, aiden }: { id: string; noun: string; /** The word as typed so far, the ones offered. */ called: string; words: string[]; onCalled: (v: string) => void; values: BasketForm[]; onChange: (v: BasketForm[], own?: FilterFit[]) => void; own: FilterFit[]; aiden: boolean }) {
-  const add = useRef<HTMLButtonElement>(null), one = noun.toLowerCase(), many = nouns(noun);
+export function useBasketFields({ id, noun, called, words, onCalled, values, onChange, own, aiden, brewerId }: { id: string; /** The one being changed, to count the recipes that use a basket. */ brewerId: string | null; noun: string; /** The word as typed so far, the ones offered. */ called: string; words: string[]; onCalled: (v: string) => void; values: BasketForm[]; onChange: (v: BasketForm[], own?: FilterFit[]) => void; own: FilterFit[]; aiden: boolean }) {
+  const { recipes } = useData(), add = useRef<HTMLButtonElement>(null), one = noun.toLowerCase(), many = nouns(noun);
   const set = (i: number, patch: Partial<BasketForm>) => onChange(values.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   const fitsOfOne = (b: BasketForm) => b.fits ?? own.map((x) => x.fit);
   const more = () => {
@@ -65,6 +65,8 @@ export function useBasketFields({ id, noun, called, words, onCalled, values, onC
     requestAnimationFrame(() => focusField(document.getElementById(`${id}-${values.length}`)));
   };
   const remove = (i: number) => {
+    const b = values[i], n = b.id ? recipes.filter((r) => r.brewerId === brewerId && r.basket && basketOn([{ ...b, id: b.id! } as Basket], r.basket)).length : 0;
+    if (n && !confirm(`Remove ${b.name}? ${n === 1 ? "A recipe uses" : `${n} recipes use`} it: choose another ${one} there.`)) return;
     const rest = values.filter((_, j) => j !== i);
     // The last one gives its filters back to the brewer.
     onChange(rest, rest.length ? undefined : shapes(fitsOfOne(values[i])));

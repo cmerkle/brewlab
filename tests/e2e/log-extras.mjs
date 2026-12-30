@@ -50,7 +50,7 @@ try {
   await filter(); await page.getByLabel("Date to", { exact: true }).fill("2024-12-31"); await page.getByTestId("filter-show").click(); await drink.waitFor(); assert.equal(await page.locator(".log > li").count(), 1); await clear();
   await filter(/^Hoffmann V60, /); await page.getByTestId("filter-show").click(); await page.waitForFunction(() => !document.querySelector(".entry-extra")); assert.equal(await page.locator(".log > li").count(), 1); await clear();
   // Search finds it; one coffee's log has its uses only.
-  await page.getByLabel("Search brews").fill("latte 160"); await drink.waitFor(); assert.equal(await use.count(), 0); await page.getByLabel("Search brews").fill("");
+  await page.getByLabel("Search your log").fill("latte 160"); await drink.waitFor(); assert.equal(await use.count(), 0); await page.getByLabel("Search your log").fill("");
   await page.goto(`${base}/#/brew/log/bag-${bag.id}`); await use.waitFor(); assert.equal(await drink.count(), 0);
   // Deleted from the menu; the coffee goes back.
   await page.goto(`${base}/#/brew/log`); await use.locator('[aria-haspopup="menu"]').click(); await page.getByRole("menuitem", { name: "Delete" }).click(); await use.waitFor({ state: "detached" }); assert.equal(await left(), bag.remainingG);

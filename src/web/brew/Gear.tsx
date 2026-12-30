@@ -283,7 +283,7 @@ export function GearEditor({ item, copyOf, startType = "grinder", template, onCl
     );
   };
   const noun = basketNoun(f, brewVocab), aiden = f.profiles === AIDEN_PROFILES;
-  const usual = usualNoun(f, brewVocab), baskets = useBasketFields({ id: "ge-baskets", noun, called: f.basketName ?? usual, words: [...new Set([...(brewVocab?.basketWords ?? []), usual])], onCalled: (v) => set("basketName", v), values: f.baskets, own: f.filterFits, aiden, onChange: (v, own) => setF((x) => ({ ...x, baskets: v, ...(own ? { filterFits: own } : {}) })) });
+  const usual = usualNoun(f, brewVocab), baskets = useBasketFields({ id: "ge-baskets", brewerId: item?.id ?? null, noun, called: f.basketName ?? usual, words: [...new Set([...(brewVocab?.basketWords ?? []), usual])], onCalled: (v) => set("basketName", v), values: f.baskets, own: f.filterFits, aiden, onChange: (v, own) => setF((x) => ({ ...x, baskets: v, ...(own ? { filterFits: own } : {}) })) });
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
   // A blade grinder has no dial, burrs or ranges: none of that is asked for, or saved.
   const blade = f.type === "grinder" && f.category === BLADE_GRINDER, dial = f.type === "grinder" && !blade;
@@ -379,7 +379,7 @@ export function GearEditor({ item, copyOf, startType = "grinder", template, onCl
   };
 
   return (
-    <FullScreen title={item ? `Edit ${item.name}` : template ? `Add ${template.name}` : draft && askType ? "Add gear" : `Add a ${f.type}`} onClose={close}
+    <FullScreen title={item ? `Edit ${item.name}` : template ? `Add ${template.name}` : draft && askType ? "Add gear" : `${copyOf ? "Duplicate" : "Add a"} ${f.type}`} onClose={close}
       footer={<div className="row">{item && <button className="danger" onClick={remove}>Delete</button>}<button onClick={close}>Cancel</button><button className="primary grow" disabled={saving || uploading} onClick={save}>{uploading ? "Adding photo…" : "Save"}</button></div>}>
       <div className="stack form grouped">
         {/* A library entry opened from an assistant draft (it has the draft's props) says so too; its specs and ranges are

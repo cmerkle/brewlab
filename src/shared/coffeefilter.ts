@@ -1,7 +1,7 @@
 // Coffee filters: papers, cloths, metal discs and puck screens. (filters.ts and brewfilter.ts are the search filters.)
 // Shapes are data (catalog/filter-fits.json): a filter lists the ones it fits, a brewer the ones it takes. A mismatch is
 // never an error (people fold and trim papers): it only decides what's listed first.
-import { sameBasket, withBasket, type Basket, type BasketUsed } from "./basket.js";
+import { basketOn, sameBasket, withBasket, type Basket, type BasketUsed } from "./basket.js";
 import type { Method } from "./grind.js";
 import { inUse } from "./gear.js";
 
@@ -116,9 +116,9 @@ export function filterField(method: string | null | undefined, brewer: { filterF
 }
 
 type TakesFilters = { filterFits?: FilterFit[] | null; baskets?: Basket[] | null };
-/** Any of these goes in the brewer, but not in this basket (`used`) or for this grind category: another basket's. */
+/** Any of these goes in the brewer, but not in this basket (`used`; one listed without any takes none) or for this grind category: another basket's. */
 export const otherBasketOnly = (l: FiltersUsed | undefined, mine: readonly { id: number; fits: string[] }[], brewer: TakesFilters | null, method: Method | null, used?: BasketUsed): boolean =>
-  Boolean(brewer && (method || used) && l?.some((f) => { const own = mine.find((m) => m.id === f.id); return own && filterFitsBrewer(own.fits, brewer) === true && filterFitsBrewer(own.fits, withBasket(brewer, used)!, method) === false; }));
+  Boolean(brewer && (method || used) && l?.some((f) => { const own = mine.find((m) => m.id === f.id); return own && filterFitsBrewer(own.fits, brewer) === true && (basketOn(brewer.baskets, used)?.fits?.length === 0 || filterFitsBrewer(own.fits, withBasket(brewer, used)!, method) === false); }));
 
 export interface FilterStart { filters: FiltersUsed; why: "recipe" | "last" | "only" | null }
 /**

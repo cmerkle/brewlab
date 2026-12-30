@@ -281,7 +281,8 @@ export function openOnBrew(db: DB, bagId: number | null | undefined, brewedAt: s
   if (bagId == null) return;
   const bag = db.prepare("SELECT openedDate, finishedDate, roastDate FROM inventory_items WHERE id=?").get(bagId) as { openedDate: string | null; finishedDate: string | null; roastDate: string | null } | undefined;
   if (!bag || bag.openedDate || bag.finishedDate) return;
-  let day = localDayOf(brewedAt);
+  // The day where the person is, when the time says its offset (a phone in another time zone than the server).
+  let day = /[+-]\d{2}:\d{2}$/.test(brewedAt) ? brewedAt.slice(0, 10) : localDayOf(brewedAt);
   if (bag.roastDate && bag.roastDate > day) day = bag.roastDate;
   db.prepare("UPDATE inventory_items SET openedDate=?, status='open', updatedAt=? WHERE id=?").run(day, nowIso(), bagId);
 }
@@ -2260,7 +2261,7 @@ export function brewRouter(db: DB) {
       }
       db.prepare("UPDATE inventory_items SET unloggedG=ROUND(COALESCE(unloggedG,0)+?, 1), updatedAt=? WHERE id=?").run(grams, now, id);
       db.prepare("INSERT INTO coffee_uses (userId, inventoryId, coffee, grams, usedAt) VALUES (?,?,?,?,?)").run(uidOf(req), id, ex.name, grams, usedAt);
-      openOnBrew(db, id, usedAt);
+      openOnBrew(db, id, req.body?.usedAt ?? usedAt);
     })();
     res.json(row());
   });

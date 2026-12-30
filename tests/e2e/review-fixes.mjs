@@ -96,6 +96,7 @@ const recipe = (await api("GET", "recipes")).find((r) => r.method === "pourover"
   await page.goto(`${BASE}/#/brew/guide`); await page.reload();
   await page.getByTestId("converter-start").getByRole("link", { name: "Add a grinder" }).click();
   await page.waitForFunction(() => location.hash === "#/brew/gear/grinders");
+  await page.unrouteAll({ behavior: "ignoreErrors" });
   await ctx.close();
   console.log("✓ The converter without a grinder offers to add one");
 }

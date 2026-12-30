@@ -4,7 +4,10 @@ import { api, type Bag, type CaffeineDrink, type CoffeeUse } from "../api";
 import { fmtDate, Menu, useData } from "../ui";
 import { BREW_FACETS, type BrewItem } from "../../shared/brewfilter";
 import { fold, type DateDef, type FacetDef } from "../../shared/filters";
+import { CaffeineDrinkDialog } from "../insights/CaffeineDrink";
+import { reopenFor } from "../reopen";
 import { useDelete } from "./useDelete";
+import { EditUseDialog, UseCoffeeDialog } from "./UseCoffee";
 
 export type LogExtra = { key: string; brewedAt: string; name: string } & ({ drink: CaffeineDrink; use?: undefined } | { use: CoffeeUse; drink?: undefined });
 export type LogItem = { brewedAt: string; brew?: BrewItem; extra?: LogExtra };
@@ -43,19 +46,30 @@ export function useLogExtras(who: string, mine: number | undefined, bags: Bag[])
 }
 
 export const extraWords = (x: LogExtra) => (x.drink ? `Caffeine · ${Math.round(x.drink.mg).toLocaleString()} mg` : `Used without a brew · ${x.use.grams} g`);
+/** Their total, to the tenth of a gram each is kept at. */
+export const usedTotal = (list: readonly LogExtra[]) => (Math.round(list.reduce((a, x) => a + (x.use?.grams ?? 0), 0) * 10) / 10).toLocaleString();
 export const extraMatches = (x: LogExtra, query: string) => {
   const hay = fold(`${x.name} ${extraWords(x)} ${fmtDate(x.brewedAt)}`);
   return fold(query).split(/\s+/).every((w) => hay.includes(w));
 };
 
+/** The form open for one: a new one, a copy, or a change. */
+export type ExtraForm = { kind: "use"; copy?: CoffeeUse } | { kind: "caffeine"; copy?: CaffeineDrink; drink?: CaffeineDrink } | { kind: "edit-use"; use: CoffeeUse; name: string };
+const KEPT = "log-entry";
+export const reopenedExtra = () => (reopenFor([KEPT])?.state ?? null) as (ExtraForm & { typed?: any }) | null;
+export function ExtraDialog({ form, onClose, onSaved }: { form: ExtraForm & { typed?: any }; onClose: () => void; onSaved: () => void }) {
+  const { typed, ...state } = form, all = { keep: { kind: KEPT, id: null, state }, typed, onClose, onSaved };
+  return form.kind === "use" ? <UseCoffeeDialog copy={form.copy} {...all} /> : form.kind === "caffeine" ? <CaffeineDrinkDialog drink={form.drink} copy={form.copy} {...all} /> : <EditUseDialog use={form.use} name={form.name} {...all} />;
+}
+
 /** One of them as a short entry: a tap changes it. */
-export function ExtraEntry({ x, when, readOnly, onEdit, onDuplicate, onGone }: { x: LogExtra; when: { day: number; month: string; time: string }; readOnly: boolean; onEdit: () => void; onDuplicate: () => void; onGone: () => void }) {
+export function ExtraEntry({ x, when, readOnly, onEdit, onDuplicate, onGone }: { x: LogExtra; when: { day: number; month: string; weekday: string; time: string }; readOnly: boolean; onEdit: () => void; onDuplicate: () => void; onGone: () => void }) {
   const del = useDelete();
   const remove = async () => { if (await (x.drink ? del.drink(x.drink) : del.use(x.use))) onGone(); };
-  const body = <><span className="brew-title">{x.name}</span><span className="small muted">{extraWords(x)}</span></>;
+  const body = <>{readOnly && <span className="sr-only">{`${fmtDate(x.brewedAt)} ${when.time}: `}</span>}<span className="brew-title">{x.name}</span><span className="small muted">{extraWords(x)}</span></>;
   return (
     <li className="card entry entry-extra" data-testid={x.key}>
-      <div className="entry-date" aria-hidden="true"><span className="entry-day">{when.day}</span><span>{when.month}</span><span className="entry-time muted">{when.time}</span></div>
+      <div className="entry-date" aria-hidden="true"><span className="entry-day">{when.day}</span><span>{when.month}</span><span className="muted">{when.weekday}</span><span className="entry-time muted">{when.time}</span></div>
       <div className="entry-main">
         <div className="entry-top">
           {readOnly ? <div className="brew-open">{body}</div> : <button type="button" className="brew-open" onClick={onEdit} aria-label={`Edit ${x.name}, ${extraWords(x)}, ${fmtDate(x.brewedAt)} ${when.time}`}>{body}</button>}

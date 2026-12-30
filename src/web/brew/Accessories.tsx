@@ -97,7 +97,7 @@ export function AccessoryEditor({ item, copyOf, onClose, onCreated, onConvert, d
     if (item && await del.gear(item)) onClose();
   };
   return (
-    <FullScreen title={item ? `Edit ${item.name}` : "Add an accessory"} onClose={close}
+    <FullScreen title={item ? `Edit ${item.name}` : copyOf ? "Duplicate accessory" : "Add an accessory"} onClose={close}
       footer={<div className="row">{item && <button className="danger" onClick={remove}>Delete</button>}<button onClick={close}>Cancel</button><button className="primary grow" disabled={saving || uploading} onClick={save}>{uploading ? "Adding photo…" : "Save"}</button></div>}>
       <div className="stack form grouped" data-testid="accessory-form">
         {(draft || aiEdit) && <AiDraftNote text={aiEdit ? AI_EDIT_NOTE : "AI-generated draft. Check it before saving."} warnings={warnings} changes={changes} onDiscard={onDiscard} />}

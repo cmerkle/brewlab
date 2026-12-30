@@ -1073,9 +1073,9 @@ try {
   check(await logCount() === gN && showText === `Show ${gN} brew${gN === 1 ? "" : "s"}` && gN < logBefore,
     `filter by ${facetName} ${gName}: ${gN} of ${logBefore} brews shown, as the sheet said`);
   check(/Filters \(1 on\)/.test(await p.getByRole("button", { name: /^Filters/ }).getAttribute("aria-label")), "the filter button shows how many are on");
-  await p.getByLabel("Search brews").fill("zzzz-nothing");
+  await p.getByLabel("Search your log").fill("zzzz-nothing");
   check(await p.getByTestId("no-matches").isVisible(), "search and filters combine; nothing matching says so");
-  await p.getByLabel("Search brews").fill("");
+  await p.getByLabel("Search your log").fill("");
   await p.getByRole("button", { name: `Remove filter ${facetName}: ${gName}` }).click();
   check(await logCount() === logBefore && !(await p.getByTestId("active-filters").count()), "removing the chip shows every brew again");
   await fetch(`${BASE}/api/brews/${extra.id}`, { method: "DELETE" });
@@ -1121,8 +1121,8 @@ try {
   await reload(); // the bag was created through the API — load it
   await p.locator(`[data-testid="bag-${orig.id}"] .menu .icon-btn`).click();
   await p.getByRole("menuitem", { name: "Duplicate" }).click();
-  await p.getByRole("heading", { name: "Add another bag" }).waitFor();
-  check(await p.getByRole("heading", { name: "Add another bag" }).isVisible(), "Duplicate opens “Add another bag”");
+  await p.getByRole("heading", { name: "Duplicate bag" }).waitFor();
+  check(await p.getByRole("heading", { name: "Duplicate bag" }).isVisible(), "Duplicate opens “Duplicate bag”");
   const val = (id) => p.inputValue(id);
   check((await val("#bf-name")) === "Twin Peaks" && (await val("#bf-roaster")) === "Sample Roasters" && (await val("#bf-origin")) === "Kenya", "coffee details copied");
   check((await val("#bf-roastDate")) === "2026-11-01" && (await val("#bf-purchaseDate")) === "2026-11-05", "dates copied");
@@ -1130,7 +1130,7 @@ try {
   check(!(await p.locator('[data-testid="bf-photo-picker"]').count()), "no import section on a copy");
   await p.fill("#bf-roastDate", "2026-11-03");
   await p.getByRole("button", { name: "Save bag" }).click();
-  await p.getByRole("heading", { name: "Add another bag" }).waitFor({ state: "detached" });
+  await p.getByRole("heading", { name: "Duplicate bag" }).waitFor({ state: "detached" });
   const twins = (await (await fetch(`${BASE}/api/inventory`)).json()).filter((b) => b.name === "Twin Peaks");
   const copy = twins.find((b) => b.id !== orig.id);
   check(twins.length === 2, "two bags of the same coffee in the Stash");

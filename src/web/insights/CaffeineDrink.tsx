@@ -4,19 +4,22 @@ import { MAX_DRINK_MG } from "../../shared/caffeine";
 import { api, type CaffeineDrink } from "../api";
 import { asSuggestions, confirmDiscard, ErrorBox, Field, FullScreen, ListTextInput, UnitInput, useData, WhenFields } from "../ui";
 import { useDelete } from "../brew/useDelete";
+import { useKeepForReload, type Keep } from "../reopen";
+import { useOp, type Op } from "../useOp";
 import { localDateTime, storageTimestamp } from "../when";
 
 /** Added from the Brew Log's +, changed from its entry there or a day's list in Insights. A name used before brings its mg (`past`: your own entries, newest first; read here when not given). */
-export function CaffeineDrinkDialog({ drink = null, copy = null, past: given, onClose, onSaved }: { drink?: CaffeineDrink | null; /** Another one to start from (Duplicate), dated now. */ copy?: CaffeineDrink | null; past?: CaffeineDrink[]; onClose: () => void; onSaved?: () => void }) {
+export function CaffeineDrinkDialog({ drink = null, copy = null, past: given, keep, typed: was, onClose, onSaved }: { drink?: CaffeineDrink | null; /** Another one to start from (Duplicate), dated now. */ copy?: CaffeineDrink | null; past?: CaffeineDrink[]; /** Through a page reload. */ keep?: Keep; typed?: { name: string; mg: number | null; when: string; now: string; typed: boolean; op: Op | null }; onClose: () => void; onSaved?: () => void }) {
   const { toast } = useData(), del = useDelete(), from = drink ?? copy;
   const [read, setRead] = useState<CaffeineDrink[]>([]), past = given ?? read;
   useEffect(() => { if (!given) api.get<CaffeineDrink[]>("/api/caffeine-drinks").then(setRead, () => {}); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const now = useMemo(() => localDateTime(new Date().toISOString()), []);
-  const [name, setName] = useState(from?.name ?? ""), [mg, setMg] = useState<number | null>(from?.mg ?? null), [when, setWhen] = useState(drink ? localDateTime(drink.drankAt) : now);
-  const [typed, setTyped] = useState(from != null), [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false);
+  const [now] = useState(() => was?.now ?? localDateTime(new Date().toISOString())), op = useOp(was?.op);
+  const [name, setName] = useState(was?.name ?? from?.name ?? ""), [mg, setMg] = useState<number | null>(was ? was.mg : from?.mg ?? null), [when, setWhen] = useState(was?.when ?? (drink ? localDateTime(drink.drankAt) : now));
+  const [typed, setTyped] = useState(was?.typed ?? from != null), [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false);
+  useKeepForReload(keep?.kind ?? null, keep?.id ?? null, { ...keep?.state, typed: { name, mg, when, now, typed, op: op.now } });
   const run = async (what: () => Promise<unknown>, done: string) => {
     setError(null); setBusy(true);
-    try { await what(); toast(done); onSaved?.(); onClose(); } catch (e: any) { setError(e.message); } finally { setBusy(false); }
+    try { await what(); op.done(); toast(done); onSaved?.(); onClose(); } catch (e: any) { setError(e.message); } finally { setBusy(false); }
   };
   const close = () => { if (!busy && confirmDiscard(name !== (from?.name ?? "") || mg !== (from?.mg ?? null) || when !== (drink ? localDateTime(drink.drankAt) : now))) onClose(); };
   const save = () => {
@@ -25,7 +28,7 @@ export function CaffeineDrinkDialog({ drink = null, copy = null, past: given, on
     if (!mg) return setError("Enter how much caffeine it had.");
     if (!drankAt) return setError("Enter a valid date and time.");
     const body = { name, mg, drankAt };
-    void run(() => (drink ? api.put(`/api/caffeine-drinks/${drink.id}`, body) : api.post("/api/caffeine-drinks", body)), "Caffeine saved");
+    void run(() => (drink ? api.put(`/api/caffeine-drinks/${drink.id}`, body) : api.post("/api/caffeine-drinks", { ...body, opId: op.idFor(JSON.stringify(body)) })), "Caffeine saved");
   };
   const names = useMemo(() => asSuggestions([...new Map(past.map((x) => [x.name.toLowerCase(), x.name])).values()]), [past]);
   return <FullScreen title={drink ? "Edit caffeine" : "Add caffeine"} onClose={close}

@@ -1083,7 +1083,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
             <div className="clock" data-testid="clock">{fmtTime(elapsed)}</div>
             {target != null && <TargetNow className="timer-target" testId="timer-target" target={target} at={againstTarget(elapsed, target, margin)} started={Boolean(startAt)} />}
           </div>
-          <div className="now-step">
+          {(concurrent.length > 0 || next) && <div className="now-step">
             {!startAt && concurrent.length > 1 && <div className="hint">Review these steps before starting the timer.</div>}
             {concurrent.map(({ step, i: si }, i) => <div key={i}>
               {step.targetWaterG != null && running ? (
@@ -1097,7 +1097,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
             {next && <div className="progress" role="progressbar" aria-label="This step" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(stepProgress * 100)}>
               <span style={{ width: `${stepProgress * 100}%` }} />
             </div>}
-          </div>
+          </div>}
           {!startAt && prepPayload(prepNow) ? (
             <div className="next-step prep-first" data-testid="timer-prep"><span className="muted small">Before the shot</span><PrepLines prep={prepNow} /></div>
           ) : next ? (

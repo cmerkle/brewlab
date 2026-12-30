@@ -622,15 +622,16 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
     if (!hasPhoto) put({ doing: undefined });
     void inTurn(async () => {
       const failed: { site: string; message: string; busy: boolean }[] = [], site = (url: string) => new URL(url).hostname.replace(/^www\./, "");
+      const missing = () => !hasPhoto && state.state !== "ready";
       const read = async (list: string[]) => {
         for (const [i, url] of list.entries()) {
-          if (!alive.current || hasPhoto) return;
-          try { const r = await findPagePhotos(url); put({ state: "ready", photos: r.photos, picked: r.photos[0], rest: list.slice(i + 1), doing: undefined }); takePrice(r.price, r.notes); return; }
+          // The first with photos gives the photo; the rest are only read while a price is still wanted.
+          if (!alive.current || (!missing() && !price)) return;
+          try { const r = await findPagePhotos(url); if (missing()) put({ state: "ready", photos: r.photos, picked: r.photos[0], rest: list.slice(i + 1), doing: undefined }); takePrice(r.price, r.notes); }
           catch (e: any) { failed.push({ site: site(url), message: e instanceof Error ? e.message : "No photo was found.", busy: e?.body?.busy === true }); }
         }
       };
       await read(pages);
-      const missing = () => !hasPhoto && state.state !== "ready";
       // By itself once: a new one short of either, or a photo asked for that none of its pages had.
       if (alive.current && canSearch && (again ? missing() : !d.looked && (missing() || price))) {
         put({ doing: missing() ? "Looking in more shops…" : "Looking for a price…" });
@@ -638,7 +639,7 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
         try {
           const r = await api.post<{ pages: string[]; price: number | null; notes: string[] }>("/api/assistant/product", { kind: at.kind, name, brand, tried: [...new Set([...(d.photoPages ?? []).map(site), ...failed.map((x) => x.site)])].slice(0, 20) });
           takePrice(r.price, r.notes);
-          if (missing()) await read(r.pages);
+          if (missing() || price) await read(r.pages);
         } catch { /* the pages tried are named below */ }
       }
       if (hasPhoto || state.state === "ready") return put({ doing: undefined });

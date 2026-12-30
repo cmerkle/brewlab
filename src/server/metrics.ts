@@ -247,7 +247,8 @@ export function collect(db: DB, now = new Date()): Family[] {
 
   one("milk_used_grams_total", "Milk in the drinks made, in grams (brews with an amount).", brews.reduce((a, b: any) => a + (b.milkG ?? 0), 0), "counter");
   // Against the target time, as the app says it (within the margin in Settings counts as on target).
-  const onTime = brews.filter((b: any) => b.targetSec != null && b.totalTimeSec != null).map((b: any) => againstTarget(b.totalTimeSec, b.targetSec, settings.targetMarginPct).state);
+  const tookSec = (b: any): number | null => b.totalTimeSec ?? (b.timeline ? JSON.parse(b.timeline)?.finishSec : null) ?? null; // the timer's own finish, like the brew's page
+  const onTime = brews.filter((b: any) => b.targetSec != null && tookSec(b) != null).map((b: any) => againstTarget(tookSec(b)!, b.targetSec, settings.targetMarginPct).state);
   add("brews_by_target_time_total", "Brews with a target time and a time: on target, short of it or over it.", "counter", ([["in", "on target"], ["short", "short"], ["long", "over"]] as const).map(([state, result]) => ({ labels: { result }, value: onTime.filter((x) => x === state).length })));
 
   // The tools puck prep was done with, each once per brew (the steps are the "prep" facet). Brews without one aren't here.
@@ -392,7 +393,7 @@ export function collect(db: DB, now = new Date()): Family[] {
   add("gear_cost", "What the gear still in use cost (its prices, in the household's currency), by type.", "gauge", ["grinder", "brewer", "other"].map((t) => ({ labels: { type: t }, value: (db.prepare("SELECT COALESCE(SUM(price), 0) n FROM gear_items WHERE type=? AND retiredDate IS NULL").get(t) as { n: number }).n })));
   // Accessories by type, in Brewlab's words or your own.
   add("accessories", "Accessories by type, the ones still in use.", "gauge",
-    (db.prepare("SELECT kind, COUNT(*) n FROM gear_items WHERE type='other' AND retiredDate IS NULL GROUP BY kind ORDER BY kind").all() as { kind: string | null; n: number }[]).map((x) => ({ labels: { kind: x.kind }, value: x.n })));
+    (db.prepare("SELECT COALESCE(NULLIF(TRIM(kind), ''), 'none') kind, COUNT(*) n FROM gear_items WHERE type='other' AND retiredDate IS NULL GROUP BY 1 ORDER BY 1").all() as { kind: string | null; n: number }[]).map((x) => ({ labels: { kind: x.kind }, value: x.n })));
   one("gear_care_due", "Gear care reminders due now (0 while reminders are off).", careItems(db, 1, now).filter((x) => x.due).length);
   // Everything bought: coffee, gear (put away too: it was paid for) and filters (every pack), like Insights' spending chart.
   const gearRows = db.prepare("SELECT price, acquiredDate FROM gear_items").all() as { price: number | null; acquiredDate: string | null }[];

@@ -287,7 +287,7 @@ export function FilterEditor({ item, copyOf, onClose, onSaved, draft, resume, on
     if (item && await del.filter(item)) onClose();
   };
   return (
-    <FullScreen title={item ? `Edit ${item.name}` : "Add a filter"} onClose={close}
+    <FullScreen title={item ? `Edit ${item.name}` : copyOf ? "Duplicate filter" : "Add a filter"} onClose={close}
       footer={<div className="row">{item && <button className="danger" onClick={remove}>Delete</button>}<button onClick={close}>Cancel</button><button className="primary grow" disabled={saving || uploading} onClick={save}>{uploading ? "Adding photo…" : "Save"}</button></div>}>
       <div className="stack form grouped" data-testid="filter-form">
         {(draft || aiEdit) && <AiDraftNote text={aiEdit ? AI_EDIT_NOTE : draft?.libraryId ? "From Brewlab's filter library. Check it before saving." : "AI-generated draft. Check it before saving."} warnings={warnings} changes={changes} onDiscard={onDiscard} />}

@@ -74,7 +74,7 @@ try {
   const card = p.getByTestId(`brew-${brew.id}`);
   await card.waitFor();
   check((await card.getByTestId("brew-drink").innerText()) === "Flat white · 120 g oat milk", "the log card says it");
-  await p.getByLabel("Search brews").fill("flat white");
+  await p.getByLabel("Search your log").fill("flat white");
   await p.waitForFunction(() => document.querySelectorAll('[data-testid="brew-details-open"]').length === 1);
   check(true, "search finds it");
   await card.getByTestId("brew-details-open").click();

@@ -2,7 +2,7 @@
 // ratio, bloom, pulses, temperatures) offer only what the Aiden takes, and there's no separate profile to make. Also sending a recipe
 // (and its brew.link), importing a brew.link, and the Fellow account card in Settings → Brewing. All of it shows only when you can see
 // a brewer that takes Aiden profiles (gear `profiles`). Sending goes through Fellow's private service (src/server/fellow.ts).
-import { basketWords as basketName, inMode, usedBasket, type BasketUsed } from "../../shared/basket";
+import { basketOn, basketWords as basketName, inMode, usedBasket, type BasketUsed } from "../../shared/basket";
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, type Gear, type Recipe } from "../api";
 import { Switch, copyText, useData, useDemo, useTemp, cToF, FullScreen, Field, focusField, NumInput, TimeInput, CardHead } from "../ui";
@@ -98,10 +98,10 @@ export const aidenCold = (method: string | null | undefined) => method === "cold
  */
 function AidenBasketField({ basket, waterG, onPick, idPrefix, brewerId, used, onBasket }: { basket: AidenBasket; waterG: number; onPick: (k: AidenBasket, waterG: number) => void; idPrefix: string } & AidenBaskets) {
   const { settings, gear } = useData(), noun = useBasketNoun(brewerId);
-  // The brewer's own list; a mode none of its baskets runs in is still there when this brew uses it.
-  const its = gear.find((g) => g.id === brewerId)?.baskets?.filter((b) => b.mode) ?? [], own = inMode(its, basket, used);
-  const list = [...its.map((b) => ({ id: b.id, name: basketName(b)!, mode: b.mode!, b: usedBasket(b) as BasketUsed })), ...(Object.keys(BASKETS) as AidenBasket[]).filter((k) => !its.length || (k === basket && !own)).map((k) => ({ id: `mode-${k}`, name: BASKETS[k], mode: k, b: null as BasketUsed }))];
-  const at = list.find((x) => (own ? x.id === own.id : x.id === `mode-${basket}`)) ?? list[0], both = list.length === 2 && list[0].mode !== list[1].mode && list.every((x) => x.name.length <= 14);
+  // The brewer's own list, a mode none of its baskets runs in (the machine still does), and one taken off it that this brew used.
+  const its = gear.find((g) => g.id === brewerId)?.baskets?.filter((b) => b.mode) ?? [], kept = used && !basketOn(its, used) && (its.length || !stock(used)) ? used : null, own = kept ? null : inMode(its, basket, used);
+  const list = [...(kept ? [{ id: "kept", name: `${basketName(kept)} (not on this brewer)`, mode: basket, b: kept as BasketUsed }] : []), ...its.map((b) => ({ id: b.id, name: basketName(b)!, mode: b.mode!, b: usedBasket(b) as BasketUsed })), ...(Object.keys(BASKETS) as AidenBasket[]).filter((k) => !its.some((b) => b.mode === k)).map((k) => ({ id: `mode-${k}`, name: BASKETS[k], mode: k, b: null as BasketUsed }))];
+  const at = list.find((x) => kept ? x.id === "kept" : (own ? x.id === own.id : x.id === `mode-${basket}`)) ?? list[0], both = list.length === 2 && list[0].mode !== list[1].mode && list.every((x) => x.name.length <= 14);
   const choose = (id: string) => { const to = list.find((x) => x.id === id); if (!to || to.id === at.id) return; onBasket(to.b); pick(to.mode); };
   const moved = useRef<{ from: number; to: number } | null>(null);
   // Another amount picked since: there's nothing to go back to.

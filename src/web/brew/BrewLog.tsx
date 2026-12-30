@@ -25,9 +25,7 @@ import { useMe, WhoDrank } from "../Auth";
 import { type Recipe, api, type Bag, type Brew } from "../api";
 import { useData, useBandedBags, Field, FullScreen, ErrorBox, Menu, NumInput, WaterInput, Stars, fmtDate, fmtTime, fmtRating, useAction, fireAction, SearchInput, useTemp, TempInput, confirmDiscard, TimeInput, usePref, DateInput } from "../ui";
 import { PhotoLibrary } from "./PhotoLibrary";
-import { EditUseDialog, UseCoffeeDialog } from "./UseCoffee";
-import { ExtraEntry, extraMatches, LOG_DATES, LOG_FACETS, useLogExtras, type LogExtra, type LogItem } from "./LogExtras";
-import { CaffeineDrinkDialog } from "../insights/CaffeineDrink";
+import { ExtraDialog, ExtraEntry, extraMatches, LOG_DATES, LOG_FACETS, reopenedExtra, usedTotal, useLogExtras, type LogExtra, type LogItem } from "./LogExtras";
 import { brewMatchesQuery, withBags, type FilterBag } from "../../shared/brewfilter";
 import { matchesFilters, NO_FILTERS, type Filters } from "../../shared/filters";
 import { ActiveFilters, BagFilterChip, FilterButton, FilterSheet } from "../filters";
@@ -77,10 +75,11 @@ export function BrewLog({ bagId = null }: { bagId?: number | null }) {
   const [q, setQ] = useState("");
   const dialogs = useBrewDialogs(viewingOther ? { whose: others.find((u) => String(u.id) === who)?.name ?? null, selfId: Number(who) } : undefined);
   useAction("log-brew", () => dialogs.create());
-  const [adding, setAdding] = useState<"use" | "caffeine" | null>(null), [changing, setChanging] = useState<LogExtra | null>(null), [again, setAgain] = useState<LogExtra | null>(null);
+  // A new entry is always yours: saved from someone else's log, it opens your own.
+  const [form, setForm] = useState(reopenedExtra);
   const extras = useLogExtras(who, me.user?.id, bags);
-  useAction("use-coffee", () => setAdding("use"));
-  useAction("add-caffeine", () => setAdding("caffeine"));
+  useAction("use-coffee", () => setForm({ kind: "use" }));
+  useAction("add-caffeine", () => setForm({ kind: "caffeine" }));
 
   const bagMap = useMemo(() => new Map(bags.map((b) => [b.id, b as FilterBag])), [bags]);
   // Opened for one bag (its ⋯ menu in the Stash): only that bag's brews.
@@ -138,7 +137,7 @@ export function BrewLog({ bagId = null }: { bagId?: number | null }) {
     <div className="stack">
       {!viewingOther && bagId == null && <WaitingBrews />}
       <div className="toolbar">
-        {(brews.length > 0 || extras.list.length > 0) && <SearchInput placeholder="Search brews" label="Search brews" value={q} onChange={setQ}
+        {(brews.length > 0 || extras.list.length > 0) && <SearchInput placeholder="Search your log" label="Search your log" value={q} onChange={setQ}
           action={<FilterButton filters={filters} onClick={() => setSheet(true)} />} />}
         {others.length > 0 && (
           <select className="pill-select" aria-label="Whose brew log" value={who} onChange={(e) => setWho(e.target.value)} data-testid="log-who">
@@ -159,7 +158,7 @@ export function BrewLog({ bagId = null }: { bagId?: number | null }) {
       {extrasOnly && (
         <div className="stats" data-testid="extra-stats">
           {between.some((x) => x.drink) && <span><strong>{Math.round(between.reduce((a, x) => a + (x.drink?.mg ?? 0), 0)).toLocaleString()}</strong> mg caffeine</span>}
-          {between.some((x) => x.use) && <span><strong>{Math.round(between.reduce((a, x) => a + (x.use?.grams ?? 0), 0)).toLocaleString()}</strong> g coffee used</span>}
+          {between.some((x) => x.use) && <span><strong>{usedTotal(between)}</strong> g coffee used</span>}
         </div>
       )}
       {brews.length > 0 && !extrasOnly && (
@@ -179,7 +178,7 @@ export function BrewLog({ bagId = null }: { bagId?: number | null }) {
           <h2 className="log-month-head eyebrow" id={`month-${m.key}`}><span>{m.label}</span>{m.total > 0 && <span className="muted small">{m.total} {m.total === 1 ? "brew" : "brews"}</span>}</h2>
           <ul className="log">
             {m.brews.map(({ brew: b, extra: x }) => (x ? (
-              <ExtraEntry key={x.key} x={x} when={dateBits(x.brewedAt)} readOnly={viewingOther} onEdit={() => setChanging(x)} onDuplicate={() => setAgain(x)} onGone={() => void extras.reload()} />
+              <ExtraEntry key={x.key} x={x} when={dateBits(x.brewedAt)} readOnly={viewingOther} onEdit={() => setForm(x.drink ? { kind: "caffeine", drink: x.drink } : { kind: "edit-use", use: x.use, name: x.name })} onDuplicate={() => setForm(x.drink ? { kind: "caffeine", copy: x.drink } : { kind: "use", copy: x.use })} onGone={() => void extras.reload()} />
             ) : b && (
               <BrewEntry key={b.id} b={b} bag={bags.find((x) => x.id === b.inventoryId) ?? null} meId={me.user?.id} actions={dialogs} readOnly={viewingOther} />
             )))}
@@ -190,12 +189,7 @@ export function BrewLog({ bagId = null }: { bagId?: number | null }) {
       {sheet && <FilterSheet title={besides.length ? "Filter the log" : "Filter brews"} items={[...items.map((brew): LogItem => ({ brewedAt: brew.brewedAt, brew })), ...besides.map((extra): LogItem => ({ brewedAt: extra.brewedAt, extra }))]} facets={facets} dates={LOG_DATES} filters={filters} onChange={setFilters} onClose={() => setSheet(false)}
         query={(x) => (x.brew ? brewMatchesQuery(x.brew, q) : !q.trim() || extraMatches(x.extra!, q))} noun={besides.length ? ["entry", "entries"] : ["brew", "brews"]} />}
       {dialogs.dialogs}
-      {adding === "use" && <UseCoffeeDialog onClose={() => setAdding(null)} onSaved={() => void extras.reload()} />}
-      {adding === "caffeine" && <CaffeineDrinkDialog onClose={() => setAdding(null)} onSaved={() => void extras.reload()} />}
-      {again?.drink && <CaffeineDrinkDialog copy={again.drink} onClose={() => setAgain(null)} onSaved={() => void extras.reload()} />}
-      {again?.use && <UseCoffeeDialog copy={again.use} onClose={() => setAgain(null)} onSaved={() => void extras.reload()} />}
-      {changing?.drink && <CaffeineDrinkDialog drink={changing.drink} onClose={() => setChanging(null)} onSaved={() => void extras.reload()} />}
-      {changing?.use && <EditUseDialog use={changing.use} name={changing.name} onClose={() => setChanging(null)} onSaved={() => void extras.reload()} />}
+      {form && <ExtraDialog form={form} onClose={() => setForm(null)} onSaved={() => (viewingOther ? setWho("me") : void extras.reload())} />}
     </div>
   );
 }
@@ -654,7 +648,9 @@ export function BrewForm({ brew, copyOf, onClose, draft, onSaved, resume, onEdit
   const filterMethod = itsMethod ?? logMethod ?? null;
   const basketStart = useBasketStart(pickedRecipe?.basket, f.brewerId, onAiden ? (aidenHot ? itsBasket : null) : undefined);
   // On an Aiden the basket goes with the mode it ran in. A brew that never said which stays that way until one is picked.
-  const basketNow = f.basket === undefined || (onAiden && f.basket && (aidenIsCold || basketOn(knownBrewer?.baskets, f.basket)?.mode !== itsBasket)) ? basketStart.basket : f.basket;
+  // One taken off the brewer since stays on a brew made with it, until another is picked or it moves to the other mode.
+  const keptBasket = onAiden && was && sameBrewer && f.basket && !basketOn(knownBrewer?.baskets, f.basket) && itsBasket === basketAt(was.waterG ?? 0, basketOf(was.waterG ?? 0, was.method), settings.aidenWater);
+  const basketNow = keptBasket ? f.basket! : f.basket === undefined || (onAiden && f.basket && (aidenIsCold || basketOn(knownBrewer?.baskets, f.basket)?.mode !== itsBasket)) ? basketStart.basket : f.basket;
   const pickBasket = (v: BasketUsed) => setF((x) => ({ ...x, basket: v, ...(x.filters !== undefined && otherBasketOnly(x.filters, myFilters, knownBrewer ?? null, null, v) ? { filters: undefined } : {}) }));
   const prepStart = usePrepStart(pickedRecipe?.puckPrep, f.brewerId, logMethod ?? filterMethod), prepNow = f.puckPrep === undefined ? prepStart.prep : f.puckPrep;
   const filterStart = useFilterStart(pickedRecipe?.filters, f.brewerId, filterMethod, pickedRecipe?.method as Method | undefined, basketNow, pickedRecipe?.basket);

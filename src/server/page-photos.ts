@@ -93,7 +93,11 @@ export type PagePrice = { amount: number; currency: string };
 /** What a product page says it costs: only when it states one price with its currency (sizes at different prices say nothing). */
 export function priceInHtml(html: string): PagePrice | null {
   const $ = cheerio.load(html), meta = (k: string) => $(`meta[property="${k}"], meta[name="${k}"]`).attr("content");
-  const offers = productsIn($).flatMap((x) => [x.offers ?? []].flat()).flatMap((o: any) => (o?.offers ? [o.offers].flat() : [o]));
+  const offers = productsIn($).flatMap((x) => [x.offers ?? []].flat()).flatMap((o: any) => {
+    // An offer that sums up others: theirs, and the range it gives itself.
+    const inner = [o?.offers ?? []].flat(), code = o?.priceCurrency ?? inner[0]?.priceCurrency;
+    return [...inner.map((x: any) => ({ priceCurrency: code, ...x })), { ...o, priceCurrency: code }];
+  });
   let stated = offers.flatMap((o: any) => {
     const spec = [o?.priceSpecification ?? []].flat()[0], code = o?.priceCurrency ?? spec?.priceCurrency;
     return [o?.price ?? spec?.price ?? o?.lowPrice, o?.price == null ? o?.highPrice : null].filter((v) => v != null).map((v) => ({ amount: readAmount(v), currency: currencyCode(code) }));

@@ -241,7 +241,7 @@ export function WaterEditor({ water, copyOf, onClose, draft, onSaved, resume, on
 
   const concentrateHelp = useInfo("Concentrate", "A concentrate is a stock solution you add by the gram to other waters.");
   return (
-    <FullScreen title={water ? "Edit water" : "New water"} onClose={close}
+    <FullScreen title={water ? "Edit water" : copyOf ? "Duplicate water" : "New water"} onClose={close}
       footer={<div className="row">{water && <button className="danger" onClick={remove}>Delete</button>}<button onClick={close}>Cancel</button><button className="primary grow" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save water"}</button></div>}>
       <div className="stack form grouped" data-testid="water-form">
         {(draft || aiEdit) && <AiDraftNote onDiscard={onDiscard} text={aiEdit ? AI_EDIT_NOTE : "AI-generated draft. Check the amounts before saving; strengths come from Brewlab's library."} warnings={warnings} changes={aiEdit ? changes : undefined} />}

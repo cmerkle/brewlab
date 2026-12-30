@@ -65,8 +65,11 @@ test("puck prep tools, spending by kind, accessories and gear care", () => {
   const prep = (...names) => JSON.stringify(names.map((name) => ({ step: "Tamp", id: null, name })));
   brew.run(new Date(2026, 11, 2).toISOString(), 4, prep("Example tamper", "example tamper")); brew.run(new Date(2026, 11, 3).toISOString(), 5, prep("Example tamper", null)); brew.run(new Date(2026, 11, 4).toISOString(), 2, null);
   db.prepare("INSERT INTO brews (userId, brewedAt, doseG, targetSec, totalTimeSec, milkG) VALUES (1,?,18,30,32,120), (1,?,18,30,50,80), (1,?,18,30,20,NULL), (1,?,18,30,NULL,NULL)").run(at, at, at, at);
-  const m = parse(render(collect(db, now)));
-  assert.deepEqual(["on target", "short", "over"].map((k) => m.get(`brewlab_brews_by_target_time_total{result="${k}"}`)), [1, 1, 1], "a brew without a time isn't counted"); assert.equal(m.get("brewlab_milk_used_grams_total"), 200);
+  db.prepare("INSERT INTO brews (userId, brewedAt, doseG, targetSec, timeline) VALUES (1,?,18,30,?)").run(at, JSON.stringify({ steps: [], finishSec: 55 }));
+  gear.run("t3", "other", "Odd one", "none", null, null, null, at, at); gear.run("t4", "other", "Untyped", null, null, null, null, at, at);
+  const text = render(collect(db, now)), m = parse(text);
+  assert.equal(text.split("\n").filter((l) => l.startsWith('brewlab_accessories{kind="none"}')).join(), 'brewlab_accessories{kind="none"} 2', "each label once");
+  assert.deepEqual(["on target", "short", "over"].map((k) => m.get(`brewlab_brews_by_target_time_total{result="${k}"}`)), [1, 1, 2], "a brew without a time isn't counted; one timed by its steps is"); assert.equal(m.get("brewlab_milk_used_grams_total"), 200);
   assert.equal(m.get('brewlab_brews_by_prep_tool_total{tool="example tamper"}') ?? m.get('brewlab_brews_by_prep_tool_total{tool="Example tamper"}'), 2, "a tool used twice in a brew counts once");
   assert.equal([...m].filter(([k]) => k.startsWith("brewlab_brew_rating_average_by_prep_tool")).map(([, v]) => v).join(), "4.5");
   assert.deepEqual(["coffee", "gear", "filters"].map((k) => m.get(`brewlab_spending_total{kind="${k}"}`)), [18, 250, 11]);

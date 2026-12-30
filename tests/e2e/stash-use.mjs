@@ -12,34 +12,36 @@ try {
   // From the ⋯ menu: type the grams and press Enter.
   await card.getByRole("button", { name: `More actions for ${bag.name}` }).click();
   await page.getByRole("menuitem", { name: "Use coffee…" }).click();
-  await page.waitForFunction((id) => document.activeElement?.id === `bag-use-${id}`, bag.id);
+  await page.waitForFunction((id) => document.activeElement?.id === "uc-grams");
   await page.keyboard.type("20");
   await page.keyboard.press("Enter");
   await page.getByText(`Used 20 g of ${bag.name} · 320 g left`).waitFor();
   assert.equal(await card.getByTestId("bag-remaining").innerText(), "320 g");
-  assert.equal(await card.getByTestId("bag-use").count(), 0, "the form closes after use");
+  assert.equal(await page.getByTestId("use-coffee").count(), 0, "the form closes after use");
   assert.equal((await card.getByTestId("bag-status").innerText()).toLowerCase(), "open", "using coffee opens the bag");
   // The quick link next to Remaining on the coffee page does the same.
   await card.getByTestId("bag-open").click();
   const profile = page.getByTestId(`coffee-${bag.id}`);
   await profile.getByRole("button", { name: `Use coffee from ${bag.name}` }).click();
-  await profile.getByLabel("Grams used").fill("5");
-  await profile.getByRole("button", { name: "Use", exact: true }).click();
+  assert.match(await page.getByTestId("use-coffee").innerText(), /Use coffee test bag/);
+  await page.locator("#uc-grams").fill("400"); await page.getByText("More than the 320 g left").waitFor();
+  await page.locator("#uc-grams").fill("5"); await page.reload(); await page.locator("#uc-grams").waitFor(); assert.equal(await page.locator("#uc-grams").inputValue(), "5", "kept through a reload (a phone folding)");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await page.getByText(`Used 5 g of ${bag.name} · 315 g left`).waitFor();
   // Cancel leaves it alone.
   await profile.getByRole("button", { name: `Use coffee from ${bag.name}` }).click();
-  await profile.getByLabel("Grams used").fill("50");
-  await profile.getByRole("button", { name: "Cancel" }).click();
+  await page.locator("#uc-grams").fill("50"); page.once("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: "Cancel" }).click(); await page.getByTestId("use-coffee").waitFor({ state: "detached" });
   assert.equal((await request("GET", "inventory")).find((b) => b.id === bag.id).remainingG, 315);
   // Usage history, from the timeline or the ⋯ menu: change one, remove one, and what's left follows.
   await profile.getByTestId("coffee-timeline").getByRole("button", { name: "Used 5 g" }).click();
   const history = page.getByTestId("usage-dialog");
   await history.getByText("25 g", { exact: true }).waitFor();
   await history.getByRole("button", { name: /^Edit the use of 5 g/ }).click();
-  await history.getByLabel("Coffee used").fill("8");
-  await history.getByLabel("Used on", { exact: true }).fill("2025-01-05"); await history.getByLabel("Used on, time").fill("08:30");
+  await page.locator("#eu-grams").fill("8");
+  await page.locator("#eu-when").fill("2025-01-05"); await page.locator("#eu-when-time").fill("08:30");
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/usage-edit.png` });
-  await history.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click(); await page.getByTestId("edit-use").waitFor({ state: "detached" });
   await history.getByText("28 g", { exact: true }).waitFor();
   await history.getByText("312 g", { exact: true }).waitFor();
   await history.getByText(/Jan 5, 2025 · 8:30/).waitFor();
