@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.29.0
+
+- **Accessories used.** Recipes and brews can list the kettle, scale, server, milk pitcher and other accessories from your gear. Brew setup and the log start with the recipe's, or the last ones used
+  with that brewer. It's a record only: the brew's page shows them, and Insights → Setup counts the brews each one was used for. The Brew Log can be filtered by them, and the assistant knows them too.
+- New puck prep accessory type: RDT atomizer, offered with the *Spray beans* step.
+
 ## 0.28.0
 
 - **Photos from product pages.** Ask the assistant to add photos to your gear, filters or coffees, or give it a product link. Each card shows the photos

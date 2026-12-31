@@ -1,6 +1,7 @@
 // CoffeeJSON (src/shared/coffeejson.ts, docs/COFFEEJSON.md): open what someone sent, share a recipe or a bag.
 // All of it only reads: opening returns drafts for the bag and recipe editors (nothing is saved until the person saves),
 // sharing returns the document and its link. Nothing here calls out, so the online demo can use them too.
+import { accessoryWords } from "../shared/accessories.js";
 import { inUse } from "../shared/gear.js";
 import type { UsedFilter } from "../shared/coffeefilter.js";
 import { versionMatch } from "../shared/variants.js";
@@ -142,7 +143,7 @@ export function coffeeJsonRouter(db: DB) {
     filters: (rec.filters ?? null)?.map((f: UsedFilter) => ({ ...f, material: f.id != null ? materialOf(f.id) : null })) ?? null,
   });
   /** What a recipe says that CoffeeJSON has no place for. */
-  const unsaid = (rec: any): string[] => [rec.preGround && "that it's for pre-ground coffee", rec.waterName && `its water recipe (${rec.waterName})`, rec.grindSecondary && "the secondary grind setting", rec.roastLevel && "the roast level it's for"].filter(Boolean);
+  const unsaid = (rec: any): string[] => [rec.preGround && "that it's for pre-ground coffee", rec.waterName && `its water recipe (${rec.waterName})`, rec.grindSecondary && "the secondary grind setting", accessoryWords(rec.accessories) && `the accessories (${accessoryWords(rec.accessories)})`, rec.roastLevel && "the roast level it's for"].filter(Boolean);
   const gearFor = (gear: Grinder[], rec: any) => {
     // Gear you can't see goes by its name only.
     const brewer = gear.find((g) => g.id === rec.brewerId) ?? null, grinder = gear.find((g) => g.id === rec.grinderId) ?? null;

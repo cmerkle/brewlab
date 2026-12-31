@@ -35,6 +35,7 @@ test("types: the list's spelling, your own kept, headings in the list's order", 
   assert.equal(accessoryKind("blind shaker", kinds), "Blind shaker");
   assert.equal(kinds.find((k) => k.label === "Blind shaker").group, "Puck prep");
   assert.deepEqual([accessoryKind("dose cup", kinds), kinds.find((k) => k.label === "Dosing cup").group, accessoryKind("milk jug", kinds)], ["Dosing cup", "Puck prep", "Milk pitcher"]);
+  assert.deepEqual([accessoryKind("rdt spray bottle", kinds), kinds.find((k) => k.label === "RDT atomizer").group], ["RDT atomizer", "Puck prep"]);
   assert.equal(accessoryKind("  ", kinds), null);
   const items = [{ kind: null }, { kind: "knock box" }, { kind: "WDT tool" }, { kind: "Scale" }, { kind: "Tamper" }, { kind: "Knock box" }, { kind: "Kettle" }];
   assert.deepEqual(accessoryGroups(items, kinds).map((g) => [g.title, g.items.length]), [["Kettles", 1], ["Scales", 1], ["Puck prep", 2], ["knock box", 2], ["Other", 1]]);
