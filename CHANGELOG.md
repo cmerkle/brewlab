@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.30.0
 
 - **Sync with Aiden.** Recipes → + → *Sync with Aiden* shows what's on your Fellow Aiden: your own profiles, Fellow's Drops and its built-in ones. Tick the ones you want and
   they become recipes you can brew and log. They count as already on the Aiden, so there's nothing to send.

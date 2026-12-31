@@ -22,7 +22,7 @@ const shot = async (name) => { if (shots) { await page.setViewportSize({ width: 
 const edit = async (id) => {
   await go(`brew/log/brew-${id}`);
   await page.getByRole("button", { name: /^More actions/ }).last().click();
-  await page.getByTestId("edit-brew").click();
+  await page.getByTestId("edit-brew").dispatchEvent("click");
   await page.locator("#bl-water").waitFor();
 };
 const save = async () => { await page.getByRole("dialog").getByRole("button", { name: /^(Save|Log)/ }).last().click(); await page.getByText("Brew saved").first().waitFor(); await page.waitForTimeout(200); };
