@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, ApiError, type Gear, type Recipe } from "../api";
 import { Switch, copyText, useData, useDemo, useTemp, cToF, FullScreen, Field, focusField, NumInput, TimeInput, CardHead } from "../ui";
 import {
-  AIDEN_PROFILES, AIDEN_LIMITS, BASKETS, BASKET_METHOD, basketTemps, bothBaskets, eitherBasket, basketWords, basketOf, maxDose, pulseCount, recipeFingerprint, resizeTemps, recipeFromProfile, sameProfile, aidenProfileText, basketTemp, usualProfile,
+  aidenTitle, AIDEN_PROFILES, AIDEN_LIMITS, BASKETS, BASKET_METHOD, basketTemps, bothBaskets, eitherBasket, basketWords, basketOf, maxDose, pulseCount, recipeFingerprint, resizeTemps, recipeFromProfile, sameProfile, aidenProfileText, basketTemp, usualProfile,
   type AidenProfile, type AidenBasket, type RecipeAiden,
 } from "../../shared/aiden";
 import { httpUrl } from "../../shared/url";
@@ -18,7 +18,7 @@ import { RecipeEditor } from "./Recipes";
 import { Seg } from "../parts";
 import { useBasketNoun } from "./BasketSelect";
 import { useFilterCatalog } from "./Filters";
-import { fellowsOwn } from "../../shared/aidensync";
+import { fellowsOwn, ownName } from "../../shared/aidensync";
 import { AidenChanges, usePull, type useOnAidenNow } from "./AidenSync";
 
 /** Brewers you can see that take Aiden profiles. */
@@ -526,8 +526,12 @@ export function AidenSendSheet({ recipe, onClose, onSent, run = null, auto = fal
   const words = useProfileWords();
   const [saved, setSaved] = useState<RecipeAiden | null>(recipe.aidenProfile ?? null);
   // The recipe as the Aiden brews it, worked out once: sending saves it, and must not change what this says.
-  const [fit] = useState(() => asAidenRecipe(recipe, recipe.aidenProfile, settings.aidenWater));
-  const usual = run?.usual ?? fit.profile!, p = run?.profile ?? usual, oneOff = !sameProfile(usual, p);
+  // One of Fellow's, changed: added as the person's own, under its own name.
+  const [mine, setMine] = useState(() => ownName(recipe));
+  const [fit] = useState(() => asAidenRecipe({ ...recipe, name: mine ?? recipe.name }, recipe.aidenProfile, settings.aidenWater));
+  const [asOwn] = useState(mine);
+  const named = (x: AidenProfile) => (asOwn ? { ...x, title: aidenTitle(asOwn) } : x);
+  const usual = named(run?.usual ?? fit.profile!), p = named(run?.profile ?? usual), oneOff = !sameProfile(usual, p);
   const [notes, setNotes] = useState(fit.notes);
   const [devices, setDevices] = useState<{ id: string; name: string }[] | null>(null);
   const [deviceId, setDeviceId] = useState<string>("");
@@ -545,18 +549,18 @@ export function AidenSendSheet({ recipe, onClose, onSent, run = null, auto = fal
     el.scrollIntoView({ block: "center" });
   }, [reveal]);
   const openConnect = () => { wanted.current = true; setConnecting(true); setReveal({ what: "connect" }); };
-  const same = !!saved && sameProfile(saved.profile, p) && !notes.length;
+  const same = !!saved && sameProfile(saved.profile, p) && !notes.length && !mine;
 
   // The recipe as this sheet read it: a change made somewhere else since is never written over.
   const rev = useRef(recipe.updatedAt), wrote = useRef(false);
   const save = async () => {
     if (same && !!saved.oneOff === oneOff) return;
-    const body = { ...recipe, ...(notes.length ? { doseG: fit.doseG, waterG: fit.waterG, tempC: fit.tempC, method: fit.method, steps: fit.steps } : {}) };
+    const body = { ...recipe, ...(asOwn ? { name: asOwn } : {}), ...(notes.length ? { doseG: fit.doseG, waterG: fit.waterG, tempC: fit.tempC, method: fit.method, steps: fit.steps } : {}) };
     const aiden = { profile: p, ...(oneOff ? { oneOff: usual } : {}), fromRecipe: recipeFingerprint(body) }, ifUpdatedAt = rev.current;
     // The recipe and what the Aiden runs are one thing: what had to change for it (listed above the button) is saved in the recipe too.
-    const r = notes.length ? await api.put<Recipe>(`/api/recipes/${recipe.id}`, { ...body, aiden, ifUpdatedAt }) : await api.put<Recipe>(`/api/recipes/${recipe.id}/aiden`, { ...aiden, ifUpdatedAt });
+    const r = notes.length || mine ? await api.put<Recipe>(`/api/recipes/${recipe.id}`, { ...body, aiden, ifUpdatedAt }) : await api.put<Recipe>(`/api/recipes/${recipe.id}/aiden`, { ...aiden, ifUpdatedAt });
     rev.current = r.updatedAt; wrote.current = true;
-    setSaved(r.aidenProfile ?? null); setNotes([]);
+    setSaved(r.aidenProfile ?? null); setNotes([]); setMine(null);
   };
   // Changed on the Aiden as well: which one stays is the person's choice.
   const [conflict, setConflict] = useState<AidenProfile | null>(null);
@@ -660,14 +664,15 @@ export function AidenSendSheet({ recipe, onClose, onSent, run = null, auto = fal
         {demo && <p className="note">The demo can't reach Fellow, so it can't send recipes. Copy settings works.</p>}
         {oneOff && <p className="note" data-testid="aiden-one-off">Changed for this brew: {p.ratio !== usual.ratio ? `1:${p.ratio}, ` : ""}{words(`${basketTemp(p, run!.basket)}°C`)}, {basketWords(p, run!.basket).replace(/^./, (c) => c.toLowerCase())}. This changes the recipe on your Aiden. Brewlab keeps the recipe as it is, and Brew setup offers to put it back next time.</p>}
         {!oneOff && saved?.oneOff && <p className="note">This puts the recipe's own settings back on your Aiden.</p>}
+        {asOwn && <p className="note" data-testid="aiden-as-own">Fellow's own stays as it is. Yours is “{asOwn}”.</p>}
         <AidenFitNotes notes={notes} />
         <section className="card stack">
           <h3>{p.title}</h3>
           <p className="pre-line small" data-testid="aiden-settings">{text.split("\n").slice(1).join("\n")}</p>
         </section>
         <div className="row wrap">
-          {!demo && account?.connected && !needsLink && !busy && <button type="button" className="link" data-testid="aiden-send-again" onClick={() => send()}>Not on your Aiden any more? Send it again</button>}
-          <button type="button" className="link" onClick={copySettings}>Copy settings as text</button>
+          {!demo && account?.connected && !needsLink && !busy && <button type="button" data-testid="aiden-send-again" onClick={() => send()}>Send again</button>}
+          <button type="button" onClick={copySettings}>Copy settings as text</button>
         </div>
         {settingsText && (
           <div className="stack" data-testid="aiden-settings-text">

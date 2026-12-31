@@ -488,6 +488,7 @@ button.link, a.link { background: none; border: 0; padding: 0; min-height: 0; co
 button.link.small, button.link:not(p button, li button), button.th-filter, button.th-sort, .info-btn { position: relative; }
 button.link.small::before, button.link:not(p button, li button)::before, button.th-filter::before { content: ""; position: absolute; inset: -9px 0; }
 /* An action at the end of a card's text starts where the text does. */
+.row > button.link { text-align: left; }
 .card.stack > button.link, [data-testid="taste-stage"] > button.link { align-self: flex-start; text-align: left; }
 .at-start { align-self: flex-start; text-align: left; }
 button.link:hover, a.link:hover { text-decoration: underline; }
@@ -606,9 +607,12 @@ div.group > .field > .grind-input > input { width: auto; max-width: none; }
 
 /* ---------- toasts ---------- */
 .toasts { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 100; display: flex; flex-direction: column; gap: 6px; width: min(92vw, 420px); pointer-events: none; }
-.toast { background: var(--text); color: var(--bg); padding: 12px 16px; border-radius: var(--radius); font-weight: 600; box-shadow: 0 8px 28px rgba(0,0,0,.25); pointer-events: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; } /* a tap puts it away, never reaching what it covers */
-.toast.err { background: var(--danger); color: #fff; }
-.toast button.link { color: inherit; text-decoration: underline; text-underline-offset: 3px; } /* the accent is for the page's own background */
+.toast { padding: 12px 16px; font-weight: 500; pointer-events: auto; display: flex; align-items: center; gap: 12px; } /* a tap puts it away, never reaching what it covers */
+/* Done, or what went wrong. */
+.toast::before { content: "✓" / ""; flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: var(--fs-secondary); font-weight: 700; text-shadow: none; background: var(--accent); color: var(--accent-ink); }
+.toast.err::before { content: "!" / ""; background: var(--danger); color: var(--bg); }
+.toast > span { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.toast button.link { flex: none; color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 
 
 /* ---------- compact recipe rows ---------- */
@@ -632,13 +636,17 @@ div.group > .field > .grind-input > input { width: auto; max-width: none; }
 .icon-btn { padding: 6px 12px; min-height: 40px; line-height: 1; display: inline-grid; place-items: center; }
 .menu { position: relative; }
 .menu .icon-btn { border: 0; background: none; }
+/* The glass panel of the ⋯ and + menus and of messages (owner, 2026-12-30). */
+.menu-pop, .toast { background: var(--menu-tint); color: var(--text); text-shadow: var(--menu-shadow); -webkit-backdrop-filter: var(--menu-glass); backdrop-filter: var(--menu-glass);
+  border: .5px solid var(--pop-line); border-radius: var(--card-radius); box-shadow: 0 12px 40px rgba(0,0,0,.28); }
+/* More solid than a menu: it lies over text and has to be read at a glance, also where nothing is blurred. */
+.toast { background: color-mix(in srgb, var(--pop) 90%, transparent); }
 /* ⋯ and + menus look like iOS's own (owner, 2026-12-29): a rounded glass panel, roomy rows, a line only between groups. */
-.menu-pop { position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; min-width: 240px; max-width: calc(100vw - 32px); background: var(--menu-tint); text-shadow: var(--menu-shadow);
-  -webkit-backdrop-filter: var(--menu-glass); backdrop-filter: var(--menu-glass); border: .5px solid var(--pop-line); border-radius: var(--card-radius); box-shadow: 0 12px 40px rgba(0,0,0,.28);
+.menu-pop { position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; min-width: 240px; max-width: calc(100vw - 32px);
   display: flex; flex-direction: column; padding: 8px; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; transform-origin: top right; }
-@media (prefers-reduced-transparency: reduce) { .menu-pop { background: var(--pop); -webkit-backdrop-filter: none; backdrop-filter: none; } }
+@media (prefers-reduced-transparency: reduce) { .menu-pop, .toast { background: var(--pop); -webkit-backdrop-filter: none; backdrop-filter: none; } }
 .menu-pop.up { top: auto; bottom: calc(100% + 4px); transform-origin: bottom right; }
-@media (prefers-reduced-motion: no-preference) { .menu-pop { animation: menu-in .16s cubic-bezier(.2, .9, .25, 1); } }
+@media (prefers-reduced-motion: no-preference) { .menu-pop, .toast { animation: menu-in .16s cubic-bezier(.2, .9, .25, 1); } }
 @keyframes menu-in { from { opacity: 0; scale: .9; } }
 .menu-pop > button { flex-shrink: 0; }
 .menu-pop button { border: 0; border-radius: var(--radius); text-align: left; background: none; color: var(--text); font-weight: 400; font-size: var(--fs-body); padding: 10px 14px; min-height: 44px; }

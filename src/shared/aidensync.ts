@@ -2,7 +2,7 @@
 // which side changed since the two were last the same. Nothing here decides: a change is only taken over when the person says so.
 import { type Step } from "./brew.js";
 import { fmtClock } from "./clock.js";
-import { AIDEN_START, aidenProblems, aidenTitle, basketTemp, basketTemps, BASKET_METHOD, pulseCount, readAidenProfile, usualProfile, type AidenBasket, type AidenProfile, type RecipeAiden } from "./aiden.js";
+import { AIDEN_LIMITS, AIDEN_START, aidenProblems, aidenTitle, basketTemp, basketTemps, BASKET_METHOD, pulseCount, readAidenProfile, usualProfile, type AidenBasket, type AidenProfile, type RecipeAiden } from "./aiden.js";
 import { asAidenRecipe, aidenRatios, withProgram } from "./aidenfit.js";
 import { aidenAmounts, coffeeFor, type AidenWater } from "./aidenwater.js";
 
@@ -44,6 +44,14 @@ export const sameOnAiden = (a: AidenProfile, b: AidenProfile) => {
 
 /** The recipe's profile on the Aiden is Fellow's (built in, or a Drop): it's brewed as it is, and a changed one is sent as your own. */
 export const fellowsOwn = (a: Pick<RecipeAiden, "source" | "deviceProfileId"> | null | undefined) => !!a?.source && a.source.group !== "yours" && a.source.profileId === a.deviceProfileId;
+
+/** The name a changed one of Fellow's goes on the Aiden with, so there aren't two alike; null when it isn't Fellow's, or was renamed already. */
+export function ownName(r: { name: string; aidenProfile?: RecipeAiden | null }): string | null {
+  const a = r.aidenProfile;
+  if (!fellowsOwn(a) || aidenTitle(r.name) !== a!.onMachine?.title) return null;
+  const tail = " (mine)";
+  return r.name.slice(0, AIDEN_LIMITS.titleMax - tail.length).trim() + tail;
+}
 
 /** Which side changed since they were the same. `both` also when that isn't known (sent before Brewlab kept it). */
 export type SyncState = "same" | "aiden" | "brewlab" | "both";

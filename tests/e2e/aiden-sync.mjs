@@ -32,6 +32,17 @@ const shot = async (name) => { if (process.env.SHOTS) await page.screenshot({ pa
 const recipes = async () => page.goto(`${base}/#/brew/recipes`).then(() => page.reload());
 const openSync = async () => { await recipes(); await page.getByRole("button", { name: "New recipe" }).first().click(); await page.getByTestId("add-aiden-sync").click(); await page.getByTestId("aiden-sync").waitFor(); };
 const brew = async (id) => { await recipes(); const card = page.getByTestId(`recipe-${id}`); await card.getByTestId("recipe-brew").click(); await page.getByTestId("aiden-setup").waitFor(); };
+/** Another bloom time, set in the recipe editor. */
+const bloom = async (id, time) => {
+  await recipes();
+  const card = page.getByTestId(`recipe-${id}`);
+  await card.getByTestId("recipe-toggle").click();
+  await card.getByRole("button", { name: "Edit", exact: true }).click();
+  await page.fill("#ap-bdur", time);
+  await page.locator("#ap-bdur").blur();
+  await page.getByRole("button", { name: "Save recipe" }).click();
+  await page.locator("#re-name").waitFor({ state: "detached" });
+};
 try {
   await request("POST", "gear/from-catalog", { catalogId: "fellow-aiden" });
   await request("POST", "inventory", { name: "Hillside", roaster: "Lantern Roasters", amountG: 250 });
@@ -114,6 +125,36 @@ try {
   await page.getByTestId("aiden-keep-brewlab").click();
   await page.getByTestId("aiden-done").waitFor();
   ok(stub.state.profiles.get("p70").ratio === 15 && stub.state.profiles.get("p70").bloomDuration === 60, "Update Aiden puts Brewlab's there");
+
+  // One of Fellow's, changed in Brewlab: added as your own under another name, and Fellow's stays.
+  const light = (await request("GET", "recipes")).find((r) => r.aidenProfile?.deviceProfileId === "plocal1");
+  await bloom(light.id, "1:00");
+  await openSync();
+  const give = page.getByTestId(`aiden-changed-${light.id}`).getByTestId("aiden-give");
+  ok(await give.innerText() === "Add as your own", "a changed one of Fellow's: Add as your own");
+  await give.click();
+  await page.getByTestId(`aiden-changed-${light.id}`).waitFor({ state: "detached" });
+  const added = [...stub.state.profiles.values()].filter((x) => /Light Roast/.test(x.title)), renamed = (await request("GET", "recipes")).find((r) => r.id === light.id);
+  ok(added.length === 1 && added[0].title === "Light Roast (mine)" && added[0].bloomDuration === 60 && renamed.name === "Light Roast (mine)" && !renamed.aidenProfile.stale, "it's on the Aiden once, as Light Roast (mine), and so is the recipe");
+  // Changed again, from its ⋯ menu: the same one is updated, and keeps its name.
+  await bloom(light.id, "0:50");
+  await recipes();
+  await page.getByTestId(`recipe-${light.id}`).getByRole("button", { name: /^More actions/ }).click();
+  await page.getByTestId("recipe-aiden").click();
+  await page.getByTestId("aiden-done").waitFor();
+  const after = [...stub.state.profiles.values()].filter((x) => /Light Roast/.test(x.title));
+  ok(after.length === 1 && after[0].bloomDuration === 50 && after[0].title === "Light Roast (mine)", "changed again, your copy is updated");
+  // A Drop from the ⋯ menu: the sheet says so, and ends on Done.
+  const d = (await request("GET", "recipes")).find((r) => r.id === drop.id);
+  await bloom(d.id, "1:00");
+  await recipes();
+  await page.getByTestId(`recipe-${d.id}`).getByRole("button", { name: /^More actions/ }).click();
+  await page.getByTestId("recipe-aiden").click();
+  await page.getByTestId("aiden-as-own").waitFor();
+  await page.getByTestId("aiden-done").waitFor();
+  await checkSpacing(page, "added as your own");
+  await shot("6-own");
+  ok((await request("GET", "recipes")).find((r) => r.id === d.id).name.endsWith("(mine)"), "a changed Drop is added as your own too");
 
   stub.state.profiles.delete("p70");
   await openSync();

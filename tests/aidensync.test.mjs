@@ -70,6 +70,15 @@ test("a Stash bag is offered only when one clearly fits", () => {
   assert.equal(S.bagForProfile("Lantern Roasters, Hillside", [{ ...bags[0], finishedDate: "2026-01-01" }]), null);
 });
 
+test("a changed one of Fellow's gets a name of its own, once", () => {
+  const p = S.readMachineProfile(light).profile, a = { profile: p, onMachine: p, deviceProfileId: "plocal1", source: { deviceId: "dev-1", profileId: "plocal1", group: "fellow" } };
+  assert.equal(S.ownName({ name: "Light Roast", aidenProfile: a }), "Light Roast (mine)");
+  assert.equal(S.ownName({ name: "My Light One", aidenProfile: a }), null);
+  assert.equal(S.ownName({ name: "Light Roast", aidenProfile: { ...a, deviceProfileId: "p5" } }), null, "already the person's own");
+  const long = "A very long Drop name that goes on right up to it 50", t = A.aidenTitle(long);
+  assert.equal(A.aidenTitle(S.ownName({ name: long, aidenProfile: { ...a, onMachine: { ...p, title: t } } })).slice(-6), "(mine)", "also on the Aiden, where names are at most 50 characters");
+});
+
 let server, api, brewerId;
 before(async () => {
   server = createApp(openDb(path.join(process.env.DATA_DIR, "brewlab.db"))).app.listen(0, "127.0.0.1");

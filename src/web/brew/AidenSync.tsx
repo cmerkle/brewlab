@@ -5,7 +5,7 @@ import { api, ApiError, type Recipe } from "../api";
 import { CardHead, Field, FullScreen, Switch, useData } from "../ui";
 import { Seg } from "../parts";
 import { basketTemps, BASKETS, type AidenBasket, type AidenProfile } from "../../shared/aiden";
-import { aidenChanges, bagForProfile, type MachineGroup, type MachineProfile, type SyncState } from "../../shared/aidensync";
+import { aidenChanges, bagForProfile, fellowsOwn, type MachineGroup, type MachineProfile, type SyncState } from "../../shared/aidensync";
 import { AidenSendSheet, ConnectFellow, UNREACHED, useAidenBrewers, useFellowAccount, useProfileWords } from "./AidenProfile";
 
 type OnAiden = MachineProfile & { deviceId: string; deviceName: string; recipe: { id: number; name: string } | null; /** The same as a recipe that isn't linked to it yet. */ twin: boolean; state: SyncState | null; /** The recipe's settings now. */ was: AidenProfile | null };
@@ -122,7 +122,7 @@ export function AidenSyncSheet({ onClose }: { onClose: () => void }) {
                 {p.was && p.profile && (p.state === "brewlab" ? <AidenChanges from={p.profile} to={p.was} /> : <AidenChanges from={p.was} to={p.profile} />)}
                 <div className="row wrap">
                   {p.state !== "brewlab" && <button type="button" disabled={busy} data-testid="aiden-take" onClick={() => void take(p.recipe!.id, p.profile!)}>Update recipe</button>}
-                  {p.state !== "aiden" && <button type="button" disabled={busy} data-testid="aiden-give" onClick={() => setSending({ id: p.recipe!.id, seen: p.profile })}>Update Aiden</button>}
+                  {p.state !== "aiden" && <button type="button" disabled={busy} data-testid="aiden-give" onClick={() => setSending({ id: p.recipe!.id, seen: p.profile })}>{fellowsOwn(recipes.find((r) => r.id === p.recipe!.id)?.aidenProfile) ? "Add as your own" : "Update Aiden"}</button>}
                 </div>
               </article>
             ))}

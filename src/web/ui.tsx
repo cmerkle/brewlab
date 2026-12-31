@@ -517,7 +517,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       {createPortal(
         <div className="toasts" role="status" aria-live="polite" data-dialog-exempt="">
           {toasts.map((t) => (
-            <div key={t.id} className={`toast ${t.kind}`} onClick={() => setToasts((l) => l.filter((x) => x.id !== t.id))}>{t.msg}{t.action && <button type="button" className="link" onClick={t.action.run}>{t.action.label}</button>}</div>
+            <div key={t.id} className={`toast ${t.kind}`} onClick={() => setToasts((l) => l.filter((x) => x.id !== t.id))}><span>{t.msg}</span>{t.action && <button type="button" className="link" onClick={t.action.run}>{t.action.label}</button>}</div>
           ))}
         </div>,
         document.body,
