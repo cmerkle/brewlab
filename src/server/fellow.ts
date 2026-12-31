@@ -99,6 +99,13 @@ async function profilesOn(uid: number, device: FellowDevice, account: FellowAcco
 /** Listed a moment ago, for the check Brew setup makes on its own (memory only; dropped by a send). */
 const listed = new Map<number, { email: string; at: number; all: Awaited<ReturnType<typeof profilesOn>> }>();
 const LISTED_MS = 60_000;
+/** What's on one Aiden right now, for the look before a send; null when that Aiden isn't on the account any more. */
+export async function profilesOnDevice(uid: number, deviceId: string) {
+  const account = fellowAccount(uid);
+  if (!account) throw new FellowError("Connect your Fellow account first (Settings → Brewing → Fellow Aiden).", 400);
+  const device = (await fellowDevices(uid, account, false)).find((d) => d.id === deviceId);
+  return device ? profilesOn(uid, device, account) : null;
+}
 /** Everything on the person's Aidens. Only reads. `fresh`: not the list from a moment ago. */
 export async function machineProfiles(uid: number, fresh = true) {
   const account = fellowAccount(uid);

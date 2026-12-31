@@ -60,6 +60,10 @@ try {
   const link = page.getByTestId("aiden-sync-bags").getByRole("switch");
   ok(await link.count() === 1 && !(await link.isChecked()), "a coffee in the Stash is offered, off");
   await link.click();
+  // A phone folding reloads the page: the sheet comes back with what was picked.
+  await page.reload();
+  await page.getByTestId("aiden-group-drops").waitFor();
+  ok(await page.getByLabel(/Light Roast/).isChecked() && await link.isChecked() && /Add 3 recipes/.test(await page.getByTestId("aiden-sync-add").innerText()), "after a reload it's still open, with the same ones picked");
   await page.getByTestId("aiden-sync").getByTestId("aiden-sync-same").scrollIntoViewIfNeeded().catch(() => {});
   await checkSpacing(page, "sync with Aiden");
   await shot("2-picked");
@@ -78,6 +82,38 @@ try {
   await page.waitForFunction(async (id) => (await (await fetch("/api/brews")).json()).some((b) => b.recipeId === id), drop.id);
   ok(true, "and it's logged");
 
+  // Tapped before the Aiden has answered: it waits for that, and goes on by itself when no answer comes.
+  let answer = () => {};
+  const slow = (route) => new Promise((go) => { answer = go; }).then(() => route.continue()).catch(() => {});
+  await page.route("**/api/aiden/profiles", slow);
+  await brew(drop.id);
+  await page.getByRole("button", { name: "Ready to brew" }).click();
+  await page.getByRole("button", { name: "Checking your Aiden…" }).waitFor();
+  await page.getByTestId("aiden-log").waitFor({ timeout: 6000 });
+  ok(true, "Ready to brew waits a moment for the Aiden, not longer");
+  answer();
+  await page.getByRole("button", { name: "Back" }).last().click();
+  await page.getByRole("button", { name: "Back" }).last().click();
+  // Fellow took the Drop away.
+  const kept = stub.state.machine;
+  stub.state.machine = kept.filter((x) => x.id !== "d1");
+  await page.unroute("**/api/aiden/profiles", slow);
+  await openSync();
+  await page.getByTestId("aiden-group-drops").waitFor();
+  await page.getByRole("button", { name: "Back" }).last().click();
+  await page.route("**/api/aiden/profiles", slow);
+  await brew(drop.id);
+  await page.getByRole("button", { name: "Ready to brew" }).click();
+  await page.getByRole("button", { name: "Checking your Aiden…" }).waitFor();
+  answer();
+  await page.getByText(/isn't on Kitchen Aiden any more/).waitFor();
+  const at = await page.getByText(/isn't on Kitchen Aiden any more/).boundingBox();
+  ok(await page.getByTestId("aiden-setup-send").isVisible() && at.y > 60 && at.y < page.viewportSize().height - 90, "a Drop that was taken away: Brew setup stays, and says so");
+  await shot("2b-drop-gone");
+  await page.unroute("**/api/aiden/profiles", slow);
+  await page.getByRole("button", { name: "Back" }).last().click();
+  stub.state.machine = kept;
+
   // Your own, added, then changed on the Aiden.
   await openSync();
   await page.getByLabel(/Morning Cup/).check();
@@ -89,6 +125,7 @@ try {
   await openSync();
   const card = page.getByTestId(`aiden-changed-${mine.id}`);
   ok(/Changed on your Aiden/.test(await card.innerText()) && /Ratio: 1:16 → 1:17/.test(await card.innerText()), "a change on the Aiden shows, before and after");
+  ok(!/water/.test(await card.innerText()), "its water stays, so it isn't mentioned");
   await shot("3-changed");
   await card.getByTestId("aiden-take").click();
   await card.waitFor({ state: "detached" });
@@ -155,6 +192,17 @@ try {
   await checkSpacing(page, "added as your own");
   await shot("6-own");
   ok((await request("GET", "recipes")).find((r) => r.id === d.id).name.endsWith("(mine)"), "a changed Drop is added as your own too");
+
+  // A ratio the recipe's water doesn't suit: the new amount is listed before it's taken over.
+  const big = (await request("GET", "recipes")).find((r) => r.id === mine.id);
+  await request("PUT", `recipes/${mine.id}`, { ...big, method: "batch", waterG: 1500, doseG: 81.1, aiden: { profile: { ...big.aidenProfile.profile, ratio: 18.5 } } });
+  change({ ratio: 14 });
+  await openSync();
+  await card.waitFor();
+  ok(/The recipe's water: 1500 ml → \d+ ml/.test(await card.innerText()), "water that has to change is listed with the rest");
+  await checkSpacing(page, "a change with water");
+  await shot("7-water");
+  await page.getByRole("button", { name: "Back" }).last().click();
 
   stub.state.profiles.delete("p70");
   await openSync();

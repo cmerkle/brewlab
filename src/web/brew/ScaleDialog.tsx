@@ -396,7 +396,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
   // A drip machine brews by itself (gear `automatic`; owner's choice 2026-12-25): the "machine" screen says what to do at it, with an
   // optional count-up time, in place of the pours and the step timer (nobody pours, so it has none).
   const automatic = !aiden && gear.some((g) => g.id === plan.brewerId && g.type === "brewer" && g.automatic === true);
-  const { account: fellow } = useFellowAccount();
+  const { account: fellow, unreached: noFellow } = useFellowAccount();
   // What it brews with: the amounts on its dial, and one program (the recipe's usual profile, with this brew's temperature and pulses
   // when they were changed here). That program is what's sent, shown at the machine and logged; it's kept with the brew from there on.
   const aidenWater = aiden && water ? fitAidenWater(water, settings.aidenWater)?.nearest.g ?? water : 0;
@@ -426,7 +426,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
   const program = asked && eitherBasket(aidenWater, aidenBasket) ? bothBaskets(asked, aidenBasket) : asked;
   const aidenAsks = !!program && !sameProfile(program, aidenUsual!);
   // What's on the Aiden now, when it can be reached: a recipe changed or removed there isn't what this brew would run.
-  const onAidenNow = useOnAidenNow(aidenTheirs || cold ? null : aidenRecipe, fellow?.connected === true && !setup?.demo);
+  const onAidenNow = useOnAidenNow(aidenTheirs || cold ? null : aidenRecipe, setup?.demo || noFellow ? false : fellow?.connected ?? null);
   const aidenElse = onAidenNow.state === "aiden" || onAidenNow.state === "both" || onAidenNow.state === "gone";
   const onIt = !!program && !!aidenSaved && onAiden(aidenSaved) && sameProfile(program, aidenSaved.profile) && !aidenElse;
   /** What the Aiden runs if this brew goes ahead now: the profile that's on it, else the program to enter by hand. */
@@ -665,6 +665,15 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
   // Sending comes first while the Aiden doesn't have this brew's program: not sent, changed since, or another temperature or pulses here.
   // Without a Fellow account it's offered on the card instead: a profile can be entered on the Aiden by hand.
   const mustSend = !!aidenRecipe && !aidenTheirs && !cold && !setup?.demo && fellow?.connected !== false && !onIt;
+  // Tapped before the Aiden has answered: a moment for that, so the log says what it runs. Changed or removed there, setup stays and says so.
+  const [goOn, setGoOn] = useState(false), goNow = useRef(() => {});
+  goNow.current = () => { setGoOn(false); if (!mustSend) toAiden(); else document.querySelector('[data-testid="aiden-setup"]')?.scrollIntoView({ block: "center" }); };
+  useEffect(() => {
+    if (!goOn) return;
+    if (!onAidenNow.checking) return goNow.current();
+    const t = setTimeout(() => goNow.current(), 3000);
+    return () => clearTimeout(t);
+  }, [goOn, onAidenNow.checking]);
   const start = () => {
     if (phase !== "machine") chime.unlock();
     lastIdx.current = 0; // the first step is on screen; the next change chimes
@@ -946,7 +955,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
             <button disabled={!valid} onClick={logOnly} data-testid="log-without-timer">Log brew</button>
             {aiden && mustSend
               ? <button className="primary grow" disabled={!valid || !!amounts?.blocked} aria-describedby={amounts?.blocked ? "sd-aiden-amounts" : undefined} data-testid="aiden-setup-send" onClick={() => setAidenSheet("send")}>{aidenRecipe?.aidenProfile?.deviceProfileId && !fellowsOwn(aidenRecipe.aidenProfile) && onAidenNow.state !== "gone" ? "Update on Aiden" : "Send to Aiden"}</button>
-              : <button className="primary grow" disabled={!valid || !!amounts?.blocked} aria-describedby={amounts?.blocked ? "sd-aiden-amounts" : undefined} onClick={aiden ? () => toAiden() : () => ready()}>Ready to brew</button>}
+              : <button className="primary grow" disabled={!valid || !!amounts?.blocked || goOn} aria-describedby={amounts?.blocked ? "sd-aiden-amounts" : undefined} onClick={aiden ? () => (onAidenNow.checking ? setGoOn(true) : toAiden()) : () => ready()}>{goOn ? "Checking your Aiden…" : "Ready to brew"}</button>}
           </div>
         ) : phase === "aiden" ? (
           <div className="row">

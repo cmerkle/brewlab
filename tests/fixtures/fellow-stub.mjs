@@ -1,6 +1,6 @@
 // A stand-in for Fellow's cloud service (tests point FELLOW_API_URL at it): one account, its Aidens (one unless a test
 // adds more), profiles kept in memory, and brew.links that read back the profile as it was shared. Fictional data only.
-// Tests can make sharing fail (`shareStatus`) or wait (`holdShare`: a promise the share answers after).
+// Tests can make listing profiles fail (`listStatus`) or wait (`holdList`), and sharing fail (`shareStatus`) or wait (`holdShare`: a promise the share answers after).
 import http from "node:http";
 
 export async function startFellowStub({ email = "pat@example.com", password = "correct horse", device = "Kitchen Aiden", port = 0 } = {}) {
@@ -35,6 +35,8 @@ export async function startFellowStub({ email = "pat@example.com", password = "c
     if (!m || !state.devices.some((d) => d.id === m[1])) return send(res, 404, { message: "No route" });
     const [, , pid, share] = m;
     // What the machine lists: your own, then whatever a test puts there (Fellow's own and its Drops: `machine`, can't be written to).
+    if (req.method === "GET" && !pid && state.holdList) await state.holdList();
+    if (req.method === "GET" && !pid && state.listStatus) return send(res, state.listStatus, { message: "List failed" });
     if (req.method === "GET" && !pid) return send(res, 200, [...[...state.profiles].map(([id, p]) => ({ folder: "Custom", isDefaultProfile: false, ...p, id })), ...state.machine]);
     if (state.machine.some((x) => x.id === pid) && req.method === "PATCH") return send(res, 403, { message: "Not yours" });
     if (req.method === "POST" && !pid) {

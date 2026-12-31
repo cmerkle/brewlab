@@ -72,10 +72,13 @@ export function Recipes({ onEditGrinder, bagId = null }: { onEditGrinder: (id: s
   // An editor that was open when the page reloaded (a phone folding) comes back with what was typed.
   const [reopened, setReopened] = useState<Reopen | null>(null);
   const [copying, setCopying] = useState<Recipe | null>(null);
+  const [syncing, setSyncing] = useState(false);
   const looked = useRef(false);
   useEffect(() => {
     if (looked.current || !loaded) return;
     looked.current = true;
+    const sync = reopenFor(["aiden-sync"]);
+    if (sync) { setReopened(sync); return setSyncing(true); }
     const r = reopenFor(["recipe-form"]), was = r?.id == null ? null : recipes.find((x) => x.id === r.id && x.mine !== false);
     if (!r || (r.id != null && !was)) return;
     setReopened(r); setEditing(was ?? "new"); setCopying(recipes.find((x) => x.id === r.state.copyId) ?? null);
@@ -88,7 +91,6 @@ export function Recipes({ onEditGrinder, bagId = null }: { onEditGrinder: (id: s
   useAction("add-library-recipes", () => setLibrary(true));
   const [brewLink, setBrewLink] = useState(false);
   useAction("import-brewlink", () => setBrewLink(true));
-  const [syncing, setSyncing] = useState(false);
   useAction("sync-aiden", () => setSyncing(true));
 
   const matchesQuery = (r: Recipe) => {
@@ -163,7 +165,7 @@ export function Recipes({ onEditGrinder, bagId = null }: { onEditGrinder: (id: s
       ))}
       {brewing && <ScaleDialog plan={brewing} onClose={() => setBrewing(null)} onEditGrinder={(id) => { setBrewing(null); onEditGrinder(id); }} />}
       {editing && <RecipeEditor recipe={editing === "new" ? null : editing} copyOf={editing === "new" ? copying ?? undefined : undefined} keep resume={reopened?.state} onClose={() => { setEditing(null); setCopying(null); setReopened(null); }} />}
-      {syncing && <AidenSyncSheet onClose={() => setSyncing(false)} />}
+      {syncing && <AidenSyncSheet resume={reopened?.kind === "aiden-sync" ? reopened.state : undefined} onClose={() => { setSyncing(false); setReopened(null); }} />}
       {brewLink && <ImportBrewLink onClose={() => setBrewLink(false)} />}
       {importing && <CoffeeJsonFlow onClose={() => setImporting(false)} onEditGrinder={(id) => { setImporting(false); onEditGrinder(id); }} />}
       {library && <LibraryRecipes onClose={() => setLibrary(false)} />}

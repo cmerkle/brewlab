@@ -305,13 +305,13 @@ export function AidenSetupCard({ recipe, theirs, cold, basket: k, program, onIt,
     <section className="card stack" data-testid="aiden-setup">
       <h3 className="eyebrow">Fellow Aiden</h3>
       <p>{where}</p>
-      {moved && a && <AidenChanges from={usualProfile(a)} to={there!.there!} />}
+      {moved && a && <AidenChanges from={usualProfile(a)} to={there!.there!} takes={onTake ? recipe : null} />}
       {problem && <p className="error" role="alert">{problem}</p>}
       {!moved && !cold && program && <p className="muted small" data-testid="aiden-setup-program">{BASKETS[k]} basket: {basketWords(program, k).replace(/^./, (c) => c.toLowerCase())}, at {[...new Set(basketTemps(program, k))].map(opt).join(", ")}.</p>}
       {mine && asks && !onIt && !moved && !gone && <p className="note" data-testid="aiden-temp-note">{now != null && wants != null && Math.abs(now - wants) > 0.25 ? `The Aiden is set to ${opt(now)}, this brew says ${opt(wants)}. ` : ""}{connected ? "Sending changes this recipe on your Aiden. Brewlab keeps the recipe as it is, and the next time you brew it, Brew setup offers to put it back." : "Enter this brew's settings on the Aiden (the next screen lists them)."}</p>}
       <div className="row wrap">
         {theirs && !cold && link && <a className="button" href={link} target="_blank" rel="noreferrer">Open brew.link</a>}
-        {mine && moved && onTake && <button type="button" data-testid="aiden-setup-take" disabled={busy} onClick={async () => { const r = await pull(recipe.id, there!.there!); if (typeof r === "string") setProblem(r); else { setProblem(null); onTake(r); } }}>Update recipe</button>}
+        {mine && moved && onTake && <button type="button" data-testid="aiden-setup-take" disabled={busy} onClick={async () => { const r = await pull(recipe, there!.there!); if (typeof r === "string") setProblem(r); else { setProblem(null); onTake(r); } }}>Update recipe</button>}
         {mine && !onIt && !connected && !blocked && <button type="button" data-testid="aiden-card-send" onClick={onSend}>Send to Aiden…</button>}
         {mine && !onIt && connected && !blocked && <button type="button" className="link" data-testid="aiden-skip" onClick={onSkip}>{on && !gone ? "Brew with what's on it" : "Continue without sending"}</button>}
       </div>
@@ -576,7 +576,7 @@ export function AidenSendSheet({ recipe, onClose, onSent, run = null, auto = fal
       rev.current = out.recipe.updatedAt;
       if (onSent) onSent(out.recipe, out.sent); else setReveal({ what: "link" });
     } catch (e: any) {
-      if (e instanceof ApiError && e.body?.onAiden) { setConflict(e.body.onAiden); setReveal({ what: "conflict" }); return void reload(["recipes"]).catch(() => {}); }
+      if (e instanceof ApiError && e.body?.onAiden) { if (e.body.updatedAt) rev.current = e.body.updatedAt; setConflict(e.body.onAiden); setReveal({ what: "conflict" }); return void reload(["recipes"]).catch(() => {}); }
       setError(e instanceof ApiError ? e.message : UNREACHED); setReveal({ what: "error" });
       if (wrote.current || (e instanceof ApiError && e.body?.changed)) void reload(["recipes"]).catch(() => {});
       if (e instanceof ApiError && /Connect your Fellow account/.test(e.message)) { setAccount({ connected: false, email: null }); openConnect(); } // disconnected elsewhere
@@ -619,7 +619,7 @@ export function AidenSendSheet({ recipe, onClose, onSent, run = null, auto = fal
             ? <button type="submit" form="ap-connect" className="primary grow" disabled={signingIn} data-testid="aiden-connect">{signingIn ? "Connecting…" : "Connect and send"}</button>
             : <button className="primary grow" onClick={openConnect}>Connect Fellow to send</button>)}
           {conflict && !busy && <>
-            <button className="grow" data-testid="aiden-keep-machine" disabled={pulling} onClick={async () => { const r = await pull(recipe.id, conflict); if (typeof r === "string") { setConflict(null); setError(r); setReveal({ what: "error" }); } else onClose(); }}>Update recipe</button>
+            <button className="grow" data-testid="aiden-keep-machine" disabled={pulling} onClick={async () => { const r = await pull({ id: recipe.id, updatedAt: rev.current }, conflict); if (typeof r === "string") { setConflict(null); setError(r); setReveal({ what: "error" }); } else onClose(); }}>Update recipe</button>
             <button className="primary grow" data-testid="aiden-keep-brewlab" disabled={pulling} onClick={() => send(false, conflict)}>Update Aiden</button>
           </>}
           {!demo && unreached && <button className="primary grow" data-testid="aiden-retry" onClick={retry}>Try again</button>}
@@ -641,7 +641,7 @@ export function AidenSendSheet({ recipe, onClose, onSent, run = null, auto = fal
           <section className="card stack" role="alert" data-reveal="conflict" data-testid="aiden-conflict">
             <p>This recipe was also changed on your Aiden. Which one do you want to keep?</p>
             <p className="muted small">In Brewlab → on your Aiden</p>
-            <AidenChanges from={usual} to={conflict} />
+            <AidenChanges from={usual} to={conflict} takes={recipe} />
           </section>
         )}
         {choosing && (

@@ -128,7 +128,7 @@ Fellow doesn't publish these. Both were read off an Aiden (cups run from 1 to 10
 water, coffee or grind, so a recipe starts with a common amount for that basket and an empty grind; change them in the recipe. If a Drop is named after a coffee in your
 Stash, you can link the two. Fellow's Cold Brew becomes a cold brew recipe. A profile Brewlab can't take says why.
 
-A recipe added this way is already on your Aiden: Brew setup has nothing to send. It stays in Brewlab when a Drop leaves the Aiden. Fellow's own profiles are never
+A recipe added this way is already on your Aiden: Brew setup has nothing to send. It stays in Brewlab when a Drop leaves the Aiden, and Brew setup says it isn't there any more. Fellow's own profiles are never
 changed: if you change the recipe and send it, it goes on your Aiden as your own (**Add as your own**), and the recipe gets “(mine)” after its name unless you renamed it, so there aren't two alike.
 
 **Changed.** Recipes that no longer match what's on the Aiden are listed first, with what differs:
@@ -140,10 +140,12 @@ changed: if you change the recipe and send it, it goes on your Aiden as your own
 | Changed on both | either one |
 | Not on your Aiden any more | **Send to Aiden** |
 
-*Update recipe* takes the name, ratio, bloom, pulses and temperatures. The water, basket, bag, grind and notes stay, and the coffee follows the ratio. An old brew.link is dropped, since it
+*Update recipe* takes the name, ratio, bloom, pulses and temperatures. The basket, bag, grind and notes stay, and the coffee follows the ratio. The water stays too, unless
+the Aiden can't brew that amount at the new ratio: then the new amount is listed with the other differences. An old brew.link is dropped, since it
 brews the old settings; *Make a brew.link* makes a new one.
 
 Brew setup looks too, so you don't brew something else than it says. Nothing is ever taken over by itself, and sending a recipe that was also changed on the Aiden asks which one to keep first.
+If Brewlab can't see what's on the Aiden before it updates a recipe there, it sends nothing and says so.
 
 ## Importing a brew.link
 

@@ -2,7 +2,7 @@
 // which side changed since the two were last the same. Nothing here decides: a change is only taken over when the person says so.
 import { type Step } from "./brew.js";
 import { fmtClock } from "./clock.js";
-import { AIDEN_LIMITS, AIDEN_START, aidenProblems, aidenTitle, basketTemp, basketTemps, BASKET_METHOD, pulseCount, readAidenProfile, usualProfile, type AidenBasket, type AidenProfile, type RecipeAiden } from "./aiden.js";
+import { AIDEN_LIMITS, AIDEN_START, aidenProblems, aidenTitle, basketOf, basketTemp, basketTemps, BASKET_METHOD, pulseCount, readAidenProfile, usualProfile, type AidenBasket, type AidenProfile, type RecipeAiden } from "./aiden.js";
 import { asAidenRecipe, aidenRatios, withProgram } from "./aidenfit.js";
 import { aidenAmounts, coffeeFor, type AidenWater } from "./aidenwater.js";
 
@@ -79,20 +79,26 @@ export function aidenChanges(from: AidenProfile, to: AidenProfile): { label: str
     ["Name", from.title, to.title], ["Ratio", `1:${from.ratio}`, `1:${to.ratio}`], ["Bloom", bloom(from), bloom(to)],
     ["Single-serve pulses", pulses(from, "ss"), pulses(to, "ss")], ["Batch pulses", pulses(from, "batch"), pulses(to, "batch")],
   ];
-  const t = (["ss", "batch"] as const).map((k) => [temps(basketTemps(from, k)), temps(basketTemps(to, k)), JSON.stringify(basketTemps(from, k)) !== JSON.stringify(basketTemps(to, k))] as const);
+  // The temperatures each basket brews at; pour by pour when those are the same ones at other pours (93, 93, 95 → 93, 95, 95).
+  const [ss, batch] = (["ss", "batch"] as const).map((k) => {
+    const a = basketTemps(from, k), b = basketTemps(to, k), byPour = temps(a) === temps(b) && new Set(a).size > 1 && a.join() !== b.join();
+    return byPour ? [a, b].map((l) => l.map((x) => `${x}°C`).join(", ")) : [temps(a), temps(b)];
+  });
   // Both baskets usually brew at the same temperatures: then it's said once.
-  if (t[0][0] === t[1][0] && t[0][1] === t[1][1]) all.push(["Temperature", t[0][0], t[0][1]]);
-  else all.push(["Single-serve temperature", t[0][0], t[0][1]], ["Batch temperature", t[1][0], t[1][1]]);
-  const out = all.filter(([, a, b]) => a !== b).map(([label, a, b]) => ({ label, from: a, to: b }));
-  // The same temperatures at other pulses (93, 93, 95 → 93, 95, 95) read the same above.
-  if (!out.some((x) => /emperature/.test(x.label)) && !out.some((x) => /pulses/.test(x.label)) && t.some((x) => x[2]))
-    out.push({ label: "Temperature by pour", from: basketTemps(from, t[0][2] ? "ss" : "batch").map((x) => `${x}°C`).join(", "), to: basketTemps(to, t[0][2] ? "ss" : "batch").map((x) => `${x}°C`).join(", ") });
-  return out;
+  if (ss[0] === batch[0] && ss[1] === batch[1]) all.push(["Temperature", ss[0], ss[1]]);
+  else all.push(["Single-serve temperature", ss[0], ss[1]], ["Batch temperature", batch[0], batch[1]]);
+  return all.filter(([, a, b]) => a !== b).map(([label, a, b]) => ({ label, from: a, to: b }));
 }
 
 /** The water on this basket's dial nearest to `want` that a ratio can be brewed with; null when there's none. */
 export function waterAtRatio(ratio: number, basket: AidenBasket, w: AidenWater, want = basket === "ss" ? 300 : 900): number | null {
   return aidenAmounts(w, basket).filter((a) => aidenRatios(a.g, basket).includes(ratio)).reduce<number | null>((b, a) => (b == null || Math.abs(a.g - want) < Math.abs(b - want) ? a.g : b), null);
+}
+
+/** The water a recipe changes to when it takes over a profile whose ratio its own amount doesn't suit; null when it stays (or none suits). */
+export function waterMoves(r: { waterG: number; method?: string | null }, there: Pick<AidenProfile, "ratio">, w: AidenWater): { from: number; to: number } | null {
+  const to = waterAtRatio(there.ratio, basketOf(r.waterG, r.method), w, r.waterG);
+  return to == null || to === r.waterG ? null : { from: r.waterG, to };
 }
 
 export interface FromMachine { name: string; doseG: number; waterG: number; tempC: number | null; method: "pourover" | "batch" | "coldbrew"; steps: Step[] }
@@ -119,7 +125,9 @@ export function recipeOnMachine<R extends { name: string; method?: string | null
   const at = (x: { deviceId?: string | null; profileId?: string | null } | null | undefined) => x?.deviceId === m.deviceId && x.profileId === m.id;
   const linked = recipes.find((r) => at({ deviceId: r.aidenProfile?.deviceId, profileId: r.aidenProfile?.deviceProfileId })) ?? recipes.find((r) => at(r.aidenProfile?.source));
   if (linked) return { recipe: linked, how: "linked" };
+  // Not known to be on it, or a send whose answer was lost: then this may be what it made.
+  const maybeThere = (a: RecipeAiden) => (a.createPending ? a.createPending.deviceId === m.deviceId : !a.deviceProfileId);
   const twin = m.cold ? recipes.find((r) => r.method === "coldbrew" && aidenTitle(r.name) === aidenTitle(m.name))
-    : m.profile ? recipes.find((r) => r.aidenProfile?.profile && !r.aidenProfile.deviceProfileId && !r.aidenProfile.createPending && sameOnAiden(usualProfile(r.aidenProfile), m.profile!)) : undefined;
+    : m.profile ? recipes.find((r) => r.aidenProfile?.profile && maybeThere(r.aidenProfile) && sameOnAiden(usualProfile(r.aidenProfile), m.profile!)) : undefined;
   return twin ? { recipe: twin, how: m.cold ? "linked" : "twin" } : null;
 }

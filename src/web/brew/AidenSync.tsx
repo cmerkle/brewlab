@@ -4,17 +4,23 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, type Recipe } from "../api";
 import { CardHead, Field, FullScreen, Switch, useData } from "../ui";
 import { Seg } from "../parts";
-import { basketTemps, BASKETS, type AidenBasket, type AidenProfile } from "../../shared/aiden";
-import { aidenChanges, bagForProfile, fellowsOwn, type MachineGroup, type MachineProfile, type SyncState } from "../../shared/aidensync";
+import { basketOf, basketTemps, BASKETS, type AidenBasket, type AidenProfile } from "../../shared/aiden";
+import { aidenAmounts } from "../../shared/aidenwater";
+import { useKeepForReload } from "../reopen";
+import { aidenChanges, bagForProfile, fellowsOwn, waterMoves, type MachineGroup, type MachineProfile, type SyncState } from "../../shared/aidensync";
 import { AidenSendSheet, ConnectFellow, UNREACHED, useAidenBrewers, useFellowAccount, useProfileWords } from "./AidenProfile";
 
-type OnAiden = MachineProfile & { deviceId: string; deviceName: string; recipe: { id: number; name: string } | null; /** The same as a recipe that isn't linked to it yet. */ twin: boolean; state: SyncState | null; /** The recipe's settings now. */ was: AidenProfile | null };
+type OnAiden = MachineProfile & { deviceId: string; deviceName: string; recipe: { id: number; name: string; updatedAt: string } | null; /** The same as a recipe that isn't linked to it yet. */ twin: boolean; state: SyncState | null; /** The recipe's settings now. */ was: AidenProfile | null };
 export interface AidenList { profiles: OnAiden[]; gone: { id: number; name: string }[] }
 const GROUPS: [MachineGroup, string][] = [["yours", "Yours"], ["drops", "Drops"], ["fellow", "Fellow's"]];
 
-/** What differs, "Ratio: 1:16 → 1:17". */
-export function AidenChanges({ from, to }: { from: AidenProfile; to: AidenProfile }) {
-  const words = useProfileWords(), list = aidenChanges(from, to);
+/** What differs, "Ratio: 1:16 → 1:17". `takes`: the recipe that would take over `to`; its water is listed when the new ratio doesn't suit it. */
+export function AidenChanges({ from, to, takes = null }: { from: AidenProfile; to: AidenProfile; takes?: Recipe | null }) {
+  const { settings } = useData(), words = useProfileWords(), list = aidenChanges(from, to), moves = takes && waterMoves(takes, to, settings.aidenWater);
+  if (moves) {
+    const amounts = aidenAmounts(settings.aidenWater, basketOf(takes.waterG, takes.method)), ml = (g: number) => amounts.find((a) => a.g === g)?.label ?? `${g} ml`;
+    list.push({ label: "The recipe's water", from: ml(moves.from), to: ml(moves.to) });
+  }
   return list.length ? <ul className="assistant-changes" data-testid="aiden-changes">{list.map((c) => <li key={c.label}>{c.label}: {words(c.from)} → {words(c.to)}</li>)}</ul> : null;
 }
 
@@ -22,45 +28,53 @@ export function AidenChanges({ from, to }: { from: AidenProfile; to: AidenProfil
 export function usePull() {
   const { reload, toast } = useData();
   const [busy, setBusy] = useState(false);
-  const pull = async (recipeId: number, there: AidenProfile): Promise<Recipe | string> => {
+  const pull = async (recipe: { id: number; updatedAt?: string }, there: AidenProfile): Promise<Recipe | string> => {
     setBusy(true);
     try {
-      const r = await api.post<Recipe>(`/api/aiden/recipes/${recipeId}/pull`, { expect: there });
+      const r = await api.post<Recipe>(`/api/aiden/recipes/${recipe.id}/pull`, { expect: there, ifUpdatedAt: recipe.updatedAt });
       await reload(["recipes"]);
       toast(`Updated “${r.name}” from your Aiden`);
       return r;
-    } catch (e: any) { return e instanceof ApiError ? e.message : UNREACHED; }
+    } catch (e: any) {
+      if (e instanceof ApiError && e.body?.changed) await reload(["recipes"]).catch(() => {});
+      return e instanceof ApiError ? e.message : UNREACHED;
+    }
     finally { setBusy(false); }
   };
   return { pull, busy };
 }
 
-/** Brew setup's quiet look at the Aiden: whether a recipe that's on it was changed or removed there. Nothing when it can't be reached. */
-export function useOnAidenNow(recipe: Recipe | null, on: boolean): { state: SyncState | "gone" | null; there: AidenProfile | null } {
-  const [list, setList] = useState<AidenList | null>(null);
+/**
+ * Brew setup's quiet look at the Aiden: whether a recipe that's on it was changed or removed there (one of Fellow's Drops too). Nothing
+ * when it can't be reached. `on` null: not known yet whether there's an account to ask. `checking`: no answer yet.
+ */
+export function useOnAidenNow(recipe: Recipe | null, on: boolean | null): { state: SyncState | "gone" | null; there: AidenProfile | null; checking: boolean } {
+  const [got, setGot] = useState<{ key: string; list: AidenList | null } | null>(null);
   const id = recipe?.id ?? null, at = recipe?.aidenProfile?.deviceProfileId ?? null;
+  const key = `${id}|${at}|${recipe?.updatedAt}`;
   useEffect(() => {
-    setList(null);
     if (!on || id == null || !at) return;
     let live = true;
-    api.get<AidenList>("/api/aiden/profiles").then((l) => { if (live) setList(l); }, () => {});
+    api.get<AidenList>("/api/aiden/profiles").then((list) => { if (live) setGot({ key, list }); }, () => { if (live) setGot({ key, list: null }); });
     return () => { live = false; };
-  }, [on, id, at, recipe?.updatedAt]);
-  if (!list || id == null || !at) return { state: null, there: null };
+  }, [on, id, at, key]);
+  const list = on && got?.key === key ? got.list : null;
+  if (!list || id == null || !at) return { state: null, there: null, checking: id != null && !!at && on !== false && got?.key !== key };
   const m = list.profiles.find((p) => p.id === at && p.deviceId === recipe!.aidenProfile!.deviceId);
-  return m ? { state: m.state, there: m.profile } : list.gone.some((g) => g.id === id) ? { state: "gone", there: null } : { state: null, there: null };
+  return { ...(m ? { state: m.state, there: m.profile } : { state: "gone" as const, there: null }), checking: false };
 }
 
-export function AidenSyncSheet({ onClose }: { onClose: () => void }) {
+export function AidenSyncSheet({ onClose, resume }: { onClose: () => void; /** As it was when the page reloaded (a phone folding). */ resume?: Record<string, any> }) {
   const { recipes, bags, reload, toast } = useData();
   const brewers = useAidenBrewers(), words = useProfileWords();
   const { account, setAccount, demo, unreached, retry } = useFellowAccount();
   const [list, setList] = useState<AidenList | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [basket, setBasket] = useState<AidenBasket>("ss");
-  const [brewerId, setBrewerId] = useState("");
-  const [linked, setLinked] = useState<Set<string>>(new Set());
+  const [picked, setPicked] = useState<Set<string>>(new Set(resume?.picked));
+  const [basket, setBasket] = useState<AidenBasket>(resume?.basket ?? "ss");
+  const [brewerId, setBrewerId] = useState<string>(resume?.brewerId ?? "");
+  const [linked, setLinked] = useState<Set<string>>(new Set(resume?.linked));
+  useKeepForReload("aiden-sync", null, { picked: [...picked], linked: [...linked], basket, brewerId });
   const [adding, setAdding] = useState(false), [signingIn, setSigningIn] = useState(false);
   const [sending, setSending] = useState<{ id: number; seen: AidenProfile | null } | null>(null);
   const { pull, busy } = usePull();
@@ -78,7 +92,7 @@ export function AidenSyncSheet({ onClose }: { onClose: () => void }) {
   const fresh = useMemo(() => (list?.profiles ?? []).filter((p) => !p.recipe || p.twin), [list]);
   const changed = (list?.profiles ?? []).filter((p) => p.state && p.state !== "same"), same = (list?.profiles.length ?? 0) - fresh.length - changed.length;
   const several = new Set(list?.profiles.map((p) => p.deviceId)).size > 1;
-  const n = picked.size, hot = fresh.some((p) => picked.has(key(p)) && p.profile && !p.twin);
+  const n = fresh.filter((p) => picked.has(key(p))).length, hot = fresh.some((p) => picked.has(key(p)) && p.profile && !p.twin);
   const add = async () => {
     setAdding(true); setError(null);
     try {
@@ -92,7 +106,7 @@ export function AidenSyncSheet({ onClose }: { onClose: () => void }) {
     } catch (e: any) { setError(e instanceof ApiError ? e.message : UNREACHED); }
     finally { setAdding(false); }
   };
-  const take = async (id: number, there: AidenProfile) => { const r = await pull(id, there); await load(); if (typeof r === "string") setError(r); };
+  const take = async (recipe: { id: number; updatedAt?: string }, there: AidenProfile) => { const r = await pull(recipe, there); await load(); if (typeof r === "string") setError(r); };
   const detail = (p: OnAiden) => p.problem ? `Brewlab can't add it. ${p.problem}`
     : [p.cold ? `1:${p.cold.ratio} · cold brew` : `1:${p.profile!.ratio} · ${words([...new Set(basketTemps(p.profile!, basket))].map((t) => `${t}°C`).join(", "))}`, several ? p.deviceName : null, p.twin ? "links your recipe to it" : null].filter(Boolean).join(" · ");
   // Named after a coffee in the Stash: offered, off until switched on.
@@ -119,9 +133,9 @@ export function AidenSyncSheet({ onClose }: { onClose: () => void }) {
             {changed.map((p) => (
               <article key={key(p)} className="card stack" data-testid={`aiden-changed-${p.recipe!.id}`}>
                 <CardHead level={3} title={p.recipe!.name} sub={p.state === "aiden" ? "Changed on your Aiden" : p.state === "brewlab" ? "Changed in Brewlab" : "Changed on both: in Brewlab → on your Aiden"} />
-                {p.was && p.profile && (p.state === "brewlab" ? <AidenChanges from={p.profile} to={p.was} /> : <AidenChanges from={p.was} to={p.profile} />)}
+                {p.was && p.profile && (p.state === "brewlab" ? <AidenChanges from={p.profile} to={p.was} /> : <AidenChanges from={p.was} to={p.profile} takes={recipes.find((r) => r.id === p.recipe!.id)} />)}
                 <div className="row wrap">
-                  {p.state !== "brewlab" && <button type="button" disabled={busy} data-testid="aiden-take" onClick={() => void take(p.recipe!.id, p.profile!)}>Update recipe</button>}
+                  {p.state !== "brewlab" && <button type="button" disabled={busy} data-testid="aiden-take" onClick={() => void take(p.recipe!, p.profile!)}>Update recipe</button>}
                   {p.state !== "aiden" && <button type="button" disabled={busy} data-testid="aiden-give" onClick={() => setSending({ id: p.recipe!.id, seen: p.profile })}>{fellowsOwn(recipes.find((r) => r.id === p.recipe!.id)?.aidenProfile) ? "Add as your own" : "Update Aiden"}</button>}
                 </div>
               </article>

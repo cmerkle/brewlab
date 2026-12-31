@@ -63,6 +63,21 @@ test("a profile becomes a recipe on the dial, and an update keeps the recipe's w
   assert.ok(Math.abs(c.waterG / c.doseG - 14) < 0.1);
 });
 
+test("every temperature that differs is listed, basket by basket", () => {
+  const p = { ...A.readAidenProfile(program).profile, ssPulsesNumber: 3, batchPulsesNumber: 3, ssPulseTemperatures: [93, 93, 95], batchPulseTemperatures: [93, 93, 95] };
+  const said = (q) => S.aidenChanges(p, { ...p, ...q }).map((c) => `${c.label}: ${c.from} → ${c.to}`);
+  assert.deepEqual(said({ ssPulseTemperatures: [94, 94, 95], batchPulseTemperatures: [93, 95, 95] }), ["Single-serve temperature: 94°C, 93°C, 95°C → 94°C, 95°C", "Batch temperature: 94°C, 93°C, 93°C, 95°C → 94°C, 93°C, 95°C, 95°C"]);
+  assert.equal(said({ ssPulseTemperatures: [93, 95, 95] }).length, 1);
+  assert.equal(said({ ssPulseTemperatures: [93, 95, 95], batchPulseTemperatures: [95, 93, 95] }).length, 2);
+});
+
+test("the water a recipe changes to is known beforehand", () => {
+  const w = W.DEFAULT_AIDEN_WATER, r = { waterG: 1500, method: "batch" }, to = S.waterMoves(r, { ratio: 14 }, w);
+  assert.equal(to.to, S.recipeFromMachine({ name: "x", profile: { ...A.readAidenProfile(program).profile, ratio: 14 }, cold: null }, "batch", w, { ...r, doseG: 88, steps: [] }).waterG);
+  assert.ok(to.to < 1500);
+  assert.equal(S.waterMoves({ waterG: 420, method: "pourover" }, { ratio: 17 }, w), null);
+});
+
 test("a Stash bag is offered only when one clearly fits", () => {
   const bags = [{ id: 1, name: "Hillside", roaster: "Lantern Roasters" }, { id: 2, name: "Hill", roaster: "Lantern Roasters" }, { id: 3, name: "Hillside", roaster: null }];
   assert.equal(S.bagForProfile("Lantern Roasters, Hillside", bags)?.id, 1);
@@ -79,9 +94,10 @@ test("a changed one of Fellow's gets a name of its own, once", () => {
   assert.equal(A.aidenTitle(S.ownName({ name: long, aidenProfile: { ...a, onMachine: { ...p, title: t } } })).slice(-6), "(mine)", "also on the Aiden, where names are at most 50 characters");
 });
 
-let server, api, brewerId;
+let server, api, brewerId, db;
 before(async () => {
-  server = createApp(openDb(path.join(process.env.DATA_DIR, "brewlab.db"))).app.listen(0, "127.0.0.1");
+  db = openDb(path.join(process.env.DATA_DIR, "brewlab.db"));
+  server = createApp(db).app.listen(0, "127.0.0.1");
   await new Promise((ok) => server.once("listening", ok));
   const base = `http://127.0.0.1:${server.address().port}/api/`;
   api = async (method, p, body) => { const r = await fetch(base + p, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
@@ -89,6 +105,17 @@ before(async () => {
   stub.state.machine = [drop, light, cold];
 });
 after(() => { server?.close(); stub.close(); });
+const recipe = async (id) => (await api("GET", "recipes")).body.find((r) => r.id === id);
+const change = (pid, patch) => stub.state.profiles.set(pid, { ...stub.state.profiles.get(pid), ...patch });
+/** A recipe that's on the Aiden. */
+const onIt = async (name) => {
+  const { id } = (await api("POST", "recipes", { name, brewerId, method: "pourover", doseG: 20, waterG: 320, tempC: 94, steps: [], aiden: { profile: { ...A.readAidenProfile(program).profile, title: name } } })).body;
+  const sent = await api("POST", `aiden/recipes/${id}/send`, {});
+  assert.equal(sent.status, 200, JSON.stringify(sent.body));
+  return { id, pid: sent.body.recipe.aidenProfile.deviceProfileId };
+};
+/** Take over what's on the Aiden, as the sheet does. */
+const take = async (id, pid) => { const m = (await list()).profiles.find((p) => p.id === pid); return api("POST", `aiden/recipes/${id}/pull`, { expect: m.profile, ifUpdatedAt: m.recipe.updatedAt }); };
 const list = async () => (await api("GET", "aiden/profiles?fresh=1")).body;
 const writes = () => stub.state.requests.filter((r) => /profiles/.test(r.path) && r.method !== "GET");
 
@@ -140,8 +167,8 @@ test("API: changed on the Aiden: said, taken over, and never written over unseen
   let m = await mine();
   assert.deepEqual([m.state, m.profile.ratio, m.was.ratio], ["aiden", 17, 16]);
   // What was looked at isn't what's there any more: nothing changes.
-  assert.equal((await api("POST", `aiden/recipes/${made.id}/pull`, { expect: m.was })).status, 409);
-  const pulled = (await api("POST", `aiden/recipes/${made.id}/pull`, { expect: m.profile })).body;
+  assert.equal((await api("POST", `aiden/recipes/${made.id}/pull`, { expect: m.was, ifUpdatedAt: m.recipe.updatedAt })).status, 409);
+  const pulled = (await api("POST", `aiden/recipes/${made.id}/pull`, { expect: m.profile, ifUpdatedAt: m.recipe.updatedAt })).body;
   assert.deepEqual([pulled.name, pulled.waterG, pulled.doseG, pulled.notes, pulled.aidenProfile.profile.ratio, pulled.aidenProfile.link], ["Café Evening", 320, 18.8, "Keep me", 17, null], "its name, water and notes stay");
   assert.equal((await mine()).state, "same");
   // Both changed: a send stops until the one there was seen.
@@ -157,11 +184,93 @@ test("API: changed on the Aiden: said, taken over, and never written over unseen
   assert.deepEqual([stub.state.profiles.get(pid).ratio, (await mine()).state], [17, "same"]);
   // Renamed there: the recipe takes the name.
   onMachine({ title: "Late Cup" });
-  assert.equal((await api("POST", `aiden/recipes/${made.id}/pull`, {})).body.name, "Late Cup");
+  assert.equal((await api("POST", `aiden/recipes/${made.id}/pull`, {})).status, 400, "nothing is taken over that wasn't looked at");
+  assert.equal((await take(made.id, pid)).body.name, "Late Cup");
   // Removed there.
   stub.state.profiles.delete(pid);
   assert.deepEqual((await list()).gone.map((g) => g.id), [made.id]);
-  assert.equal((await api("POST", `aiden/recipes/${made.id}/pull`, {})).status, 409);
+  assert.equal((await api("POST", `aiden/recipes/${made.id}/pull`, { expect: m.profile, ifUpdatedAt: (await recipe(made.id)).updatedAt })).status, 409);
+});
+
+test("API: nothing is sent when the Aiden can't be looked at first, or can't be read", async () => {
+  const { id, pid } = await onIt("Quiet Cup");
+  await api("PUT", `recipes/${id}/aiden`, { profile: { ...(await recipe(id)).aidenProfile.profile, bloomDuration: 30 } });
+  const was = JSON.stringify(stub.state.profiles.get(pid));
+  stub.state.listStatus = 503;
+  const r = await api("POST", `aiden/recipes/${id}/send`, {});
+  stub.state.listStatus = null;
+  assert.equal(r.status, 502);
+  assert.match(r.body.error, /^Nothing was sent/);
+  assert.equal(JSON.stringify(stub.state.profiles.get(pid)), was);
+  // A setting Brewlab doesn't know was set there.
+  change(pid, { ratio: 9 });
+  assert.equal((await api("POST", `aiden/recipes/${id}/send`, {})).status, 409);
+  assert.equal(stub.state.profiles.get(pid).ratio, 9);
+  // Deleted there: it's added again.
+  stub.state.profiles.delete(pid);
+  assert.equal((await api("POST", `aiden/recipes/${id}/send`, {})).status, 200);
+});
+
+test("API: a recipe changed since an older version sent it isn't sent over the Aiden's unseen", async () => {
+  const { id, pid } = await onIt("Older Cup");
+  await api("PUT", `recipes/${id}/aiden`, { profile: { ...(await recipe(id)).aidenProfile.profile, bloomDuration: 30 } });
+  const { onMachine: _, ...older } = (await recipe(id)).aidenProfile;
+  db.prepare("UPDATE recipes SET aidenProfile=? WHERE id=?").run(JSON.stringify(older), id);
+  const r = await api("POST", `aiden/recipes/${id}/send`, {});
+  assert.deepEqual([r.status, r.body.onAiden?.bloomDuration, stub.state.profiles.get(pid).bloomDuration], [409, 45, 45]);
+});
+
+test("API: Update Aiden writes the recipe there, also when it has no brew.link yet", async () => {
+  const pid = "p80";
+  stub.state.profiles.set(pid, { ...program, title: "Linkless" });
+  const id = (await api("POST", "aiden/import", { items: [{ deviceId: "dev-1", id: pid }], brewerId })).body.recipes[0].id;
+  change(pid, { ratio: 18 });
+  const stop = await api("POST", `aiden/recipes/${id}/send`, {});
+  assert.equal(stop.status, 409);
+  const sent = await api("POST", `aiden/recipes/${id}/send`, { overwrite: stop.body.onAiden });
+  assert.equal(sent.status, 200, JSON.stringify(sent.body));
+  assert.equal(stub.state.profiles.get(pid).ratio, 16);
+  assert.equal(stub.state.shares.get(sent.body.recipe.aidenProfile.link.split("/").pop()).ratio, 16, "and the link gives that");
+});
+
+test("API: a recipe changed while the Aiden is read keeps its change", async () => {
+  const { id, pid } = await onIt("Busy Cup");
+  change(pid, { ratio: 18 });
+  const m = (await list()).profiles.find((p) => p.id === pid);
+  let go, reached; const wait = new Promise((r) => { go = r; }), there = new Promise((r) => { reached = r; });
+  stub.state.holdList = () => { reached(); return wait; };
+  const pull = api("POST", `aiden/recipes/${id}/pull`, { expect: m.profile, ifUpdatedAt: m.recipe.updatedAt });
+  await there;
+  await api("PUT", `recipes/${id}/aiden`, { profile: { ...m.was, bloomDuration: 60 } });
+  stub.state.holdList = null; go();
+  assert.equal((await pull).status, 409);
+  assert.deepEqual([(await recipe(id)).aidenProfile.profile.bloomDuration, (await recipe(id)).aidenProfile.profile.ratio], [60, 16]);
+});
+
+test("API: a recipe that's brewed another way now is left out of the sync", async () => {
+  const { id, pid } = await onIt("Handmade Cup"), v60 = (await api("POST", "gear", { type: "brewer", name: "Cone", defaultMethod: "pourover" })).body.id;
+  assert.ok(v60);
+  await api("PUT", `recipes/${id}`, { ...(await recipe(id)), brewerId: v60 });
+  assert.equal((await recipe(id)).brewerId, v60);
+  change(pid, { ratio: 18 });
+  const l = await list(), m = l.profiles.find((p) => p.id === pid);
+  assert.deepEqual([m.recipe.id, m.state], [id, null]);
+  assert.equal((await api("POST", `aiden/recipes/${id}/pull`, { expect: m.profile, ifUpdatedAt: m.recipe.updatedAt })).status, 409);
+  stub.state.profiles.delete(pid);
+  assert.ok(!(await list()).gone.some((g) => g.id === id));
+});
+
+test("API: a send whose answer was lost is linked to what it made, not added again", async () => {
+  const { id, pid } = await onIt("Lost Cup");
+  stub.state.profiles.delete(pid);
+  await api("PUT", `recipes/${id}/aiden`, { profile: { ...(await recipe(id)).aidenProfile.profile, bloomDuration: 30 } });
+  stub.state.dropCreateResponse = true;
+  assert.equal((await api("POST", `aiden/recipes/${id}/send`, {})).status, 409);
+  const l = await list(), m = l.profiles.find((p) => p.name === "Lost Cup");
+  assert.deepEqual([m.twin, m.recipe.id, l.gone.some((g) => g.id === id)], [true, id, false]);
+  const r = await api("POST", "aiden/import", { items: [{ deviceId: m.deviceId, id: m.id }], brewerId });
+  assert.deepEqual([r.body.recipes[0].id, r.body.recipes[0].aidenProfile.createPending ?? null, r.body.recipes[0].aidenProfile.link], [id, null, null]);
+  assert.equal((await list()).profiles.find((p) => p.id === m.id).state, "same");
 });
 
 test("API: a recipe that's the same as one on the Aiden is linked to it, not added twice", async () => {
@@ -175,4 +284,29 @@ test("API: a recipe that's the same as one on the Aiden is linked to it, not add
   assert.equal((await list()).profiles.find((p) => p.id === "p77").state, "same");
   // An export carries the settings, never which Aiden.
   assert.ok(!/dev-1|p77|onMachine/.test(JSON.stringify((await api("GET", "export")).body.recipes)));
+});
+
+// Last: it turns sign-in on.
+test("API: two people don't write the same profile at once", async () => {
+  const { id, pid } = await onIt("Shared Cup");
+  assert.equal((await api("POST", "auth/enable", { username: "pat", password: "a-long-password" })).status, 200);
+  const base = `http://127.0.0.1:${server.address().port}/api/`;
+  const person = () => { let cookie = ""; return async (method, p, body) => {
+    const r = await fetch(base + p, { method, headers: { "content-type": "application/json", "sec-fetch-site": "same-origin", cookie }, body: body === undefined ? undefined : JSON.stringify(body) });
+    if (r.headers.get("set-cookie")) cookie = r.headers.get("set-cookie").split(";")[0];
+    return { status: r.status, body: await r.json() };
+  }; };
+  const pat = person(), sam = person();
+  assert.equal((await pat("POST", "auth/login", { username: "pat", password: "a-long-password" })).status, 200);
+  assert.ok((await pat("POST", "users", { name: "Sam", username: "sam", password: "longenough" })).status < 300);
+  assert.equal((await sam("POST", "auth/login", { username: "sam", password: "longenough" })).status, 200);
+  assert.equal((await sam("PUT", "aiden/account", { email: "pat@example.com", password: "correct horse" })).status, 200);
+  const theirs = (await sam("POST", "aiden/import", { items: [{ deviceId: "dev-1", id: pid }], brewerId })).body.recipes[0];
+  const mine = (await pat("GET", "recipes")).body.find((r) => r.id === id);
+  await pat("PUT", `recipes/${id}/aiden`, { profile: { ...mine.aidenProfile.profile, bloomDuration: 30 } });
+  await sam("PUT", `recipes/${theirs.id}/aiden`, { profile: { ...theirs.aidenProfile.profile, bloomDuration: 60 } });
+  const both = await Promise.all([pat("POST", `aiden/recipes/${id}/send`, {}), sam("POST", `aiden/recipes/${theirs.id}/send`, {})]);
+  assert.deepEqual(both.map((r) => r.status).sort(), [200, 429]);
+  const late = both[0].status === 200 ? [sam, theirs.id] : [pat, id];
+  assert.equal((await late[0]("POST", `aiden/recipes/${late[1]}/send`, {})).status, 409, "then the other sees what's there now");
 });
