@@ -136,6 +136,8 @@ p a, .hint a, .small a { text-decoration: underline; text-decoration-color: colo
 .card-head:has(> .seg.wide) > .card-title, .pref-row:has(> .seg) > :first-child:not(.seg) { flex-grow: 999; }
 .card-head > .seg.wide, .pref-row > .seg { flex: 1 0 auto; }
 .card-head > .seg.wide > button, .pref-row > .seg > button { flex: 1 1 auto; }
+/* On a line above its picker a label sits close to it, level with the row's top edge; beside it nothing moves. */
+.pref-row:has(> .seg) > :first-child:not(.seg) { margin-block: -4px; }
 /* Text wraps in its own column so the ⓘ stays beside it; the panel opens on its own row. */
 .inline-info { display: grid; grid-template-columns: minmax(0, max-content) 1fr; justify-items: start; align-items: center; column-gap: 2px; color: var(--muted); font-size: var(--fs-secondary); }
 .info-btn::before { content: ""; position: absolute; inset: -6px; }
