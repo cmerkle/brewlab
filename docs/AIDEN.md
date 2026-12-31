@@ -150,7 +150,9 @@ are never deleted from the Aiden.
 the Aiden can't brew that amount at the new ratio: then the new amount is listed with the other differences. An old brew.link is dropped, since it
 brews the old settings; *Make a brew.link* makes a new one.
 
-Brew setup looks too, so you don't brew something else than it says. Nothing is ever taken over by itself, and sending a recipe that was also changed on the Aiden asks which one to keep first.
+**When you open it.** Opening a recipe (its editor, Brew setup, or a log it's picked in) looks at the Aiden too. If the two differ, Brewlab asks at once which one to keep and updates the other. Back leaves both as they are. A brew you've already logged never changes.
+
+Nothing is ever taken over by itself, and sending a recipe that was also changed on the Aiden asks which one to keep first.
 If Brewlab can't see what's on the Aiden before it updates a recipe there, it sends nothing and says so.
 
 ## Importing a brew.link

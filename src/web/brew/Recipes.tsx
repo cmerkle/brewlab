@@ -22,7 +22,7 @@ import { GrindInput } from "./GrindInput";
 import { FilterStackView, useStack } from "./FilterStack";
 import { askFellowsCopy, takenNames, AidenAmountFields, AidenBasketPick, AidenFitNotes, AidenProgramFields, AidenSendSheet, aidenCold, ImportBrewLink, onAiden, useAidenBrewers, takesAidenProfile } from "./AidenProfile";
 import { copyForChange, fellowsOwn, nothingToSend } from "../../shared/aidensync";
-import { AidenDeleteSheet, AidenSyncSheet } from "./AidenSync";
+import { AidenDeleteSheet, AidenKeepCheck, AidenSyncSheet, looksAtAiden } from "./AidenSync";
 import { CoffeeJsonFlow, ShareCoffeeJson } from "./CoffeeJson";
 import { exportItem } from "../ItemsTransfer";
 import { AiDraftNote, AI_EDIT_NOTE, useReportEdits, type DraftProps } from "./AiDraft";
@@ -466,6 +466,7 @@ export function RecipeEditor({ recipe, copyOf, onClose, draft, onBrew, initial, 
   // A drip machine: its steps are notes for its own screen (gear `automatic`).
   const itsBrewer = gear.find((g) => g.id === f.brewerId), selfBrews = !isAiden && itsBrewer?.automatic === true, brewerName = itsBrewer?.name;
   const [prog, setProg] = useState<AidenProfile | null>(() => (resume && "aiden" in resume ? resume.aiden ?? null : null));
+  const [taken, setTaken] = useState(0);
   const aidenBase = useMemo(() => {
     if (!isAiden) return null;
     const saved = recipe ? allRecipes.find((x) => x.id === recipe.id) ?? recipe : copyOf ?? null; // a duplicate starts from its settings, never its brew.link or its place on the Aiden
@@ -473,7 +474,14 @@ export function RecipeEditor({ recipe, copyOf, onClose, draft, onBrew, initial, 
     const blank = !source && f.steps.length === 1 && f.steps[0].label === "Pour to 320g";
     const fit = asAidenRecipe({ ...f, method: cold ? "coldbrew" : f.method }, given ? { profile: given } : blank ? { profile: AIDEN_START } : saved?.aidenProfile, settings.aidenWater, (c) => temp.fmt(c));
     return blank ? { ...fit, notes: [] } : fit;
-  }, [isAiden, cold]);
+  }, [isAiden, cold, taken]);
+  /** What's on the Aiden was kept: the recipe's settings here follow it; what else was changed on this screen stays. */
+  const takeAiden = (r: Recipe) => {
+    const its = { name: r.name, method: r.method, doseG: r.doseG, waterG: r.waterG, tempC: r.tempC, steps: r.steps }, next = { ...f, ...its };
+    base.current = { steps: r.steps, water: r.waterG }; lastWater.current = r.waterG;
+    initialForm.current = JSON.stringify({ ...JSON.parse(initialForm.current), ...its });
+    setF(next); held.setBoth(r.doseG, r.waterG); setProg(null); setTaken((n) => n + 1);
+  };
   /** The recipe as it's saved and brewed: for an Aiden, one it can brew. */
   const fitted = (() => {
     if (!aidenBase) return null;
@@ -618,6 +626,7 @@ export function RecipeEditor({ recipe, copyOf, onClose, draft, onBrew, initial, 
       doseG: out.doseG!, waterG: out.waterG!, steps: finalSteps, coffee: f.coffee || null, grindSecondary: out.grindSecondary || null, notes: f.notes || null }, mode);
   };
 
+  const opened = recipe && allRecipes.find((x) => x.id === recipe.id), onItsAiden = looksAtAiden(opened, aidenBrewers) ? opened : null;
   const brewerMissing = f.brewerId && !brewers.some((b) => b.id === f.brewerId);
   // With the grinder: it says which of its ranges the setting sits in.
   const category = (
@@ -652,6 +661,7 @@ export function RecipeEditor({ recipe, copyOf, onClose, draft, onBrew, initial, 
           {fitted && !cold && <AidenBasketPick recipe={fitted} onChange={setAidenAmounts} idPrefix="re" brewerId={f.brewerId} used={basketNow} onBasket={pickBasket} />}
         </div>
         <FilterSelect id="re-filter" value={f.filters} onChange={(v) => { filterBasket.current = null; set("filters", v); }} brewerId={f.brewerId} basket={basketNow} method={effMethod} whenNone />
+        {onItsAiden && !aiEdit && !sendNow && !saving && <AidenKeepCheck recipe={onItsAiden} onTake={takeAiden} />}
         {sendNow && <AidenSendSheet auto recipe={allRecipes.find((x) => x.id === sendNow.id) ?? sendNow} onClose={() => { setSendNow(null); if (!draft && !(initial && onBrew)) onClose(); }} />}
         <div className="group">
         <CoffeeField idPrefix="re" inventoryId={f.inventoryId} coffee={f.coffee} bags={bags} onChange={(v, bag) => {

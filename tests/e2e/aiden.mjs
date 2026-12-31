@@ -17,6 +17,8 @@ const request = async (method, path, body) => {
 };
 const browser = await chromium.launch();
 const page = await (await browser.newContext({ ...devices["iPhone 13"] })).newPage();
+// Which one to keep is asked as a recipe opens (aiden-sync.mjs covers it): decided later here.
+await page.addLocatorHandler(page.getByTestId("aiden-keep"), () => page.getByRole("button", { name: "Back" }).last().click());
 const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 let passed = 0;

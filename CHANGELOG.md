@@ -8,6 +8,8 @@
   The recipe keeps its water, coffee, grind and notes. If both sides changed, you choose which one to keep, and sending never replaces a change you haven't seen.
 - Fellow's own profiles are never changed: when you change how one brews, Brewlab asks and saves your version as a copy, with “(mine)” after its name. The original stays.
 - Deleting a recipe that's on your Aiden can delete it there too.
+- Opening a recipe that differs from the one on your Aiden asks which one to keep, and updates the other.
+- An old copy of the app updates itself when it opens, also between builds of the same version.
 - Messages at the bottom of the screen have the same glass look as the ⋯ menus, with a ✓ or a red ! in front.
 
 ## 0.29.0

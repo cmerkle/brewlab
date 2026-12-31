@@ -25,6 +25,7 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/uploads/")) return; // always live
+  if (url.pathname === "/" && req.mode !== "navigate") return; // the app fetching the page to keep (keepShell) wants the server's, never the kept one
 
   // Each fetch is split once, before anything reads it: one copy for the page, one for the cache.
   const fetchTwo = () => fetch(req).then((res) => ({ page: res, keep: res.ok ? res.clone() : null }));

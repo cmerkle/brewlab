@@ -138,6 +138,14 @@ try {
   await openSync(); // looks again, so Brew setup doesn't use the list from a moment ago
   await page.getByRole("button", { name: "Back" }).last().click();
   await brew(mine.id);
+  const keep = page.getByTestId("aiden-keep");
+  await keep.waitFor();
+  ok(/Changed on your Aiden/.test(await keep.innerText()) && /Ratio: 1:17 → 1:15/.test(await keep.innerText()), "Brew setup asks which one to keep as it opens");
+  await checkSpacing(page, "which one to keep");
+  await shot("4a-keep");
+  await page.getByRole("button", { name: "Back" }).last().click();
+  await keep.waitFor({ state: "detached" });
+  ok((await request("GET", "recipes")).find((r) => r.id === mine.id).aidenProfile.profile.ratio === 17 && stub.state.profiles.get("p70").ratio === 15, "Back leaves both as they are");
   await page.getByTestId("aiden-setup-take").waitFor();
   await page.getByTestId("aiden-setup").scrollIntoViewIfNeeded();
   await shot("4-setup");
@@ -163,6 +171,43 @@ try {
   await page.getByTestId("aiden-done").waitFor();
   ok(stub.state.profiles.get("p70").ratio === 15 && stub.state.profiles.get("p70").bloomDuration === 60, "Update Aiden puts Brewlab's there");
 
+  // Opening it asks too: the editor (what else was typed stays) and a new log.
+  const recipeNow = async () => (await request("GET", "recipes")).find((r) => r.id === mine.id), look = async () => { await openSync(); await page.getByRole("button", { name: "Back" }).last().click(); };
+  change({ ratio: 16, bloomDuration: 40 });
+  await page.getByTestId("aiden-done").click();
+  await look();
+  await recipes();
+  await page.getByTestId(`recipe-${mine.id}`).getByTestId("recipe-toggle").click();
+  await page.getByTestId(`recipe-${mine.id}`).getByRole("button", { name: "Edit", exact: true }).click();
+  await keep.waitFor();
+  await page.getByTestId("aiden-keep-take").click();
+  await keep.waitFor({ state: "detached" });
+  ok((await recipeNow()).aidenProfile.profile.bloomDuration === 40 && await page.locator("#ap-bdur").inputValue() === "0:40", "the editor asks as it opens; Update recipe fills in the Aiden's settings");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.locator("#re-name").waitFor({ state: "detached" });
+  ok(true, "and nothing is left unsaved");
+  change({ ratio: 18 });
+  await look();
+  await page.goto(`${base}/#/brew/log`);
+  await page.getByRole("button", { name: "Add to your log" }).click();
+  await page.getByTestId("add-new").dispatchEvent("click");
+  await page.selectOption("#bl-recipe", String(mine.id));
+  await keep.waitFor();
+  await page.getByTestId("aiden-keep-send").click();
+  await keep.waitFor({ state: "detached" });
+  ok(stub.state.profiles.get("p70").ratio === 16 && (await recipeNow()).aidenProfile.profile.ratio === 16, "a log asks too; Update Aiden puts Brewlab's there");
+  page.once("dialog", (d) => d.accept()); // the log isn't saved
+  await page.getByRole("button", { name: "Back" }).last().click();
+  await page.locator("#bl-recipe").waitFor({ state: "detached" });
+  // An app left open since an earlier build of the same version is told.
+  await page.route("**/api/about", async (r) => { const x = await r.fetch(); await r.fulfill({ response: x, json: { ...(await x.json()), build: "/assets/index-newer.js" } }); });
+  await page.evaluate(() => sessionStorage.setItem("brewlab.reloadedFor", "/assets/index-newer.js")); // reloaded for it once already (stale-app.mjs has that part)
+  await page.reload();
+  ok(/An update is available/.test(await page.getByTestId("update-bar").innerText()), "a newer build of the same version offers Reload");
+  await page.unroute("**/api/about");
+  await page.reload();
+  await page.getByTestId("update-bar").waitFor({ state: "detached" });
+
   // One of Fellow's stays as it is. What the Aiden doesn't run saves on it as always; a change to its brew asks, and is a copy.
   const named = async (n) => (await request("GET", "recipes")).find((r) => r.name === n), onIt = (n) => [...stub.state.profiles.values()].filter((x) => x.title === n);
   const light = await named("Light Roast"), asked = [];
@@ -170,6 +215,8 @@ try {
   const askedTimes = async (n) => { for (let i = 0; i < 50 && asked.length < n; i++) await page.waitForTimeout(100); await page.waitForTimeout(200); };
   page.on("dialog", (d) => { asked.push(d.message()); return answerYes ? d.accept() : d.dismiss(); });
   const edit = async (id) => { await recipes(); const card = page.getByTestId(`recipe-${id}`); await card.getByTestId("recipe-toggle").click(); await card.getByRole("button", { name: "Edit", exact: true }).click(); await page.locator("#re-name").waitFor(); };
+  /** Asked which one to keep: not now. */
+  const later = async () => { await keep.waitFor(); await page.getByRole("button", { name: "Back" }).last().click(); await keep.waitFor({ state: "detached" }); };
   const saveIt = () => page.getByRole("button", { name: "Save recipe" }).click(), closed = () => page.locator("#re-name").waitFor({ state: "detached" });
   await edit(light.id);
   await page.fill("#re-notes", "Good in the morning");
@@ -198,8 +245,14 @@ try {
   await page.fill("#ap-bdur", "0:40"); await page.locator("#ap-bdur").blur();
   await saveIt(); await closed();
   ok((await named("Light Roast (mine)")).aidenProfile.stale, "changed: it isn't what's on the Aiden");
+  // The Aiden answers after you've started typing: what's typed stays.
+  const lateList = async (r) => { await new Promise((ok) => setTimeout(ok, 1500)); await r.continue(); };
+  await page.route("**/api/aiden/profiles*", lateList);
   await edit(own.id);
   await page.fill("#ap-bdur", "0:50"); await page.locator("#ap-bdur").blur();
+  const early = [await page.locator("#ap-bdur").inputValue(), await page.getByTestId("save-send").count()];
+  await later(); await page.unroute("**/api/aiden/profiles*", lateList);
+  ok(early[0] === "0:50" && !early[1] && await page.locator("#ap-bdur").inputValue() === "0:50", `typed before it asks: kept ${JSON.stringify(early)}`);
   ok(await page.getByTestId("save-send").count() === 0, "changed back: nothing to send");
   await saveIt(); await closed();
   ok(!(await named("Light Roast (mine)")).aidenProfile.stale, "and it's on the Aiden again");
@@ -214,6 +267,7 @@ try {
   await page.getByRole("button", { name: "Back" }).last().click(); await closed();
   stub.state.profiles.delete("p90");
   await edit(own.id);
+  await later();
   await page.fill("#re-name", "Light Roast (mine)");
   await saveIt(); await closed();
 

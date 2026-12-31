@@ -4,11 +4,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, type Recipe } from "../api";
 import { CardHead, Field, FullScreen, Switch, useData } from "../ui";
 import { Seg } from "../parts";
-import { basketOf, basketTemps, BASKETS, type AidenBasket, type AidenProfile } from "../../shared/aiden";
+import { basketOf, basketTemps, BASKETS, usualProfile, type AidenBasket, type AidenProfile } from "../../shared/aiden";
 import { aidenAmounts } from "../../shared/aidenwater";
 import { useKeepForReload } from "../reopen";
 import { aidenChanges, bagForProfile, fellowsOwn, waterMoves, type MachineGroup, type MachineProfile, type SyncState } from "../../shared/aidensync";
-import { AidenSendSheet, ConnectFellow, UNREACHED, useAidenBrewers, useFellowAccount, useProfileWords } from "./AidenProfile";
+import { AidenSendSheet, ConnectFellow, UNREACHED, takesAidenProfile, useAidenBrewers, useFellowAccount, useProfileWords } from "./AidenProfile";
 
 type OnAiden = MachineProfile & { deviceId: string; deviceName: string; recipe: { id: number; name: string; updatedAt: string } | null; /** The same as a recipe that isn't linked to it yet. */ twin: boolean; state: SyncState | null; /** The recipe's settings now. */ was: AidenProfile | null };
 export interface AidenList { profiles: OnAiden[]; gone: { id: number; name: string }[] }
@@ -63,6 +63,57 @@ export function useOnAidenNow(recipe: Recipe | null, on: boolean | null): { stat
   const m = list.profiles.find((p) => p.id === at && p.deviceId === recipe!.aidenProfile!.deviceId);
   return { ...(m ? { state: m.state, there: m.profile } : { state: "gone" as const, there: null }), checking: false };
 }
+
+const DIFFERS = { aiden: "Changed on your Aiden.", brewlab: "Changed in Brewlab.", both: "Changed in both places." };
+/**
+ * A recipe opened (its editor, Brew setup, a log) that isn't what's on the Aiden: asks at once which one to keep, and makes the other the same
+ * (owner's choice 2026-12-31). Once per opening; Back leaves both. Never for Fellow's own, which don't change. `now`: looked at already.
+ */
+export function AidenKeep({ recipe, now, onTake }: { recipe: Recipe; now: ReturnType<typeof useOnAidenNow>; /** The recipe took what's on the Aiden. */ onTake?: (r: Recipe) => void }) {
+  const [ask, setAsk] = useState<{ recipe: Recipe; was: AidenProfile; there: AidenProfile; state: keyof typeof DIFFERS } | null>(null);
+  const looked = useRef<number | null>(null);
+  const [sending, setSending] = useState(false), [error, setError] = useState<string | null>(null);
+  const { pull, busy } = usePull();
+  useEffect(() => {
+    if (now.checking || now.state == null || looked.current === recipe.id) return;
+    looked.current = recipe.id;
+    const a = recipe.aidenProfile;
+    if (a && now.there && now.state !== "same" && now.state !== "gone" && !fellowsOwn(a) && !a.createPending) { setError(null); setAsk({ recipe, was: usualProfile(a), there: now.there, state: now.state }); }
+  }, [recipe, now.checking, now.state, now.there]);
+  if (!ask) return null;
+  const close = () => { setSending(false); setAsk(null); };
+  const take = async () => {
+    const r = await pull(ask.recipe, ask.there);
+    if (typeof r === "string") return setError(r);
+    onTake?.(r); close();
+  };
+  const toMachine = ask.state !== "aiden";
+  return (
+    <FullScreen title="Which one to keep?" onClose={close}
+      footer={<div className="row">
+        <button className={`grow${toMachine ? "" : " primary"}`} disabled={busy} data-testid="aiden-keep-take" onClick={take}>{busy ? "Updating…" : "Update recipe"}</button>
+        <button className={`grow${toMachine ? " primary" : ""}`} disabled={busy} data-testid="aiden-keep-send" onClick={() => setSending(true)}>Update Aiden</button>
+      </div>}>
+      <div className="stack form grouped" data-testid="aiden-keep">
+        {error && <p className="error" role="alert">{error}</p>}
+        <section className="card stack">
+          <h3>{ask.recipe.name}</h3>
+          <p>{DIFFERS[ask.state]}</p>
+          <p className="muted small">In Brewlab → on your Aiden</p>
+          <AidenChanges from={ask.was} to={ask.there} takes={ask.recipe} />
+        </section>
+      </div>
+      {sending && <AidenSendSheet recipe={ask.recipe} seen={ask.there} auto onClose={close} onSent={close} />}
+    </FullScreen>
+  );
+}
+/** The same, looking at the Aiden itself. */
+export function AidenKeepCheck({ recipe, onTake }: { recipe: Recipe; onTake?: (r: Recipe) => void }) {
+  const { account, demo, unreached } = useFellowAccount();
+  return <AidenKeep recipe={recipe} now={useOnAidenNow(recipe, demo || unreached ? false : account?.connected ?? null)} onTake={onTake} />;
+}
+/** A recipe of yours that's on the Aiden, to look at when it's opened. */
+export const looksAtAiden = (r: Recipe | null | undefined, brewers: ReturnType<typeof useAidenBrewers>): r is Recipe => !!r && !r.owner && !!r.aidenProfile?.deviceProfileId && takesAidenProfile(r, brewers) && r.method !== "coldbrew";
 
 /** Deleting a recipe that's on the Aiden: there too, when asked. The Aiden goes first, so when it can't be reached both stay. */
 export function AidenDeleteSheet({ recipe, onClose }: { recipe: Recipe; onClose: () => void }) {

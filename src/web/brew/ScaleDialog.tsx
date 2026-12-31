@@ -37,7 +37,7 @@ import { calendarDateForZone, dayKey } from "../../shared/insights";
 import { caffeineShareMg, drinkCups, type CaffeineDrink } from "../../shared/caffeine";
 import { askFellowsCopy, changesFellows, takenNames, AidenAmountFields, AidenBasketPick, AidenBrewScreen, AidenSendSheet, AidenSetupCard, aidenCold, onAiden, takesAidenProfile, useAidenBrewers, useFellowAccount, type AidenRun } from "./AidenProfile";
 import { fellowsOwn, mineName } from "../../shared/aidensync";
-import { useOnAidenNow } from "./AidenSync";
+import { AidenKeep, looksAtAiden, useOnAidenNow } from "./AidenSync";
 import { aidenPours, aidenRatio, basketOf, basketTemp, BASKETS, BASKET_METHOD, bothBaskets, eitherBasket, type AidenBasket, type AidenProfile, programFor, pulseCount, pulsesLogged, sameProfile, shiftProfileTemp } from "../../shared/aiden";
 import { basketAt, coffeeFor, fitAidenWater } from "../../shared/aidenwater";
 import { aidenAmountsFor, asAidenRecipe, ratioRan } from "../../shared/aidenfit";
@@ -668,6 +668,8 @@ export function ScaleDialog({ plan: given, onClose, onEditGrinder, resume, origi
   // Sending comes first while the Aiden doesn't have this brew's program: not sent, changed since, or another temperature or pulses here.
   // Without a Fellow account it's offered on the card instead: a profile can be entered on the Aiden by hand.
   const mustSend = !!aidenRecipe && !aidenTheirs && !cold && !setup?.demo && fellow?.connected !== false && !onIt;
+  /** The recipe took what's on the Aiden: its amounts too, when its ratio is another one. */
+  const takeAiden = (r: Recipe) => { if (!dose || !water || Math.abs(r.waterG / r.doseG - water / dose) > 0.05) setBoth(r.doseG, r.waterG); };
   const [copyAs, setCopyAs] = useState<string | null>(null), [naming, setNaming] = useState(false);
   const sendTap = async () => {
     if (aidenRecipe && program && changesFellows(aidenRecipe, { profile: program, usual: aidenUsual! })) {
@@ -1044,7 +1046,7 @@ export function ScaleDialog({ plan: given, onClose, onEditGrinder, resume, origi
           {target != null && <div className="field static-row" data-testid="sd-target"><span className="label">Target time</span><span className="muted">{fmtTarget(target)}{timeScale !== 1 ? <span className="small"> · Adjusted for dose</span> : null}</span></div>}
           </div>
           {aiden && <AidenSetupCard recipe={aidenRecipe} theirs={aidenTheirs} cold={cold} basket={aidenBasket} program={program} onIt={onIt} asks={aidenAsks} blocked={!valid || !!amounts?.blocked || naming} connected={fellow?.connected !== false && !setup?.demo}
-            now={onAidenNow} onTake={(r) => { if (!dose || !water || Math.abs(r.waterG / r.doseG - water / dose) > 0.05) setBoth(r.doseG, r.waterG); }}
+            now={onAidenNow} onTake={takeAiden}
             onSend={sendTap} onSkip={() => toAiden()} />}
           {!aiden && !automatic && timingTooLong && <div className="note" role="alert">Adjusted step times exceed the supported limit. Reduce the timing percentage before starting.</div>}
           {!aiden && !automatic && timedSteps && dose !== plan.doseG && (
@@ -1259,6 +1261,7 @@ export function ScaleDialog({ plan: given, onClose, onEditGrinder, resume, origi
         if (!problem) setStepEdit(null);
         return problem;
       }} />}
+    {phase === "setup" && !aidenSheet && looksAtAiden(aidenRecipe, aidenBrewers) && <AidenKeep recipe={aidenRecipe} now={onAidenNow} onTake={takeAiden} />}
     {aidenSheet && aidenRecipe && <AidenSendSheet recipe={aidenRecipe} auto seen={onAidenNow.state === "gone" ? null : onAidenNow.there} onClose={() => setAidenSheet(null)} onSent={toAiden} copyAs={copyAs} onCopied={(r) => setCopied({ recipeId: r.id, name: r.name })}
       run={program && { profile: aidenSheet === "again" && aidenRun ? aidenRun.profile : program, usual: aidenUsual!, basket: aidenBasket }} />}
     </>

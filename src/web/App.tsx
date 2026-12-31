@@ -167,31 +167,59 @@ function useRelayoutOnResize() {
   }, []);
 }
 
+/** This build's script, whose name changes with every build. */
+const ownBuild = document.querySelector('script[type="module"][src*="/assets/"]')?.getAttribute("src") ?? null;
+/** The page kept for opening offline is this build's from now on (an old one opened when the server didn't answer at once). */
+async function keepShell() {
+  try {
+    const name = (await caches.keys()).find((k) => k.startsWith("brewlab-shell-")), page = name && await fetch("/", { cache: "no-store" });
+    // Only this build's own page: anything else is an old copy, or a newer one that the next opening keeps by itself.
+    if (name && page && page.ok && ownBuild && (await page.clone().text()).includes(ownBuild)) await (await caches.open(name)).put("/", page);
+  } catch { /* no caches here (plain http), or offline again */ }
+}
 /**
- * The server's version when it differs from this build's, else null. iOS keeps a Home Screen app
- * in memory for days (and opens the cached copy when the server can't be reached), so check again
- * whenever the app comes back to the front or back online.
+ * The server's version when it differs from this one's (version null: the same version, built again), else null. iOS keeps a Home Screen app
+ * in memory for days (and opens the cached copy when the server can't be reached), so check again whenever the app comes back to the
+ * front or back online. An old copy that was only just opened, and not touched yet, reloads by itself: once, so it can't go round.
  */
-function useNewVersion(): string | null {
-  const [v, setV] = useState<string | null>(null);
+function useNewVersion(): { version: string | null } | null {
+  const [v, setV] = useState<{ version: string | null } | null>(null);
   useEffect(() => {
-    let last = 0;
+    let last = 0, touched = false, kept = false, again = 0;
+    const opened = Date.now(), touch = () => { touched = true; };
     const check = () => {
       if (document.visibilityState !== "visible" || Date.now() - last < 5000) return;
       last = Date.now();
       fetch("/api/about", { cache: "no-store" })
         .then((r) => (r.ok ? r.json() : null))
-        .then((a: { version?: string } | null) => { if (a?.version) setV(a.version !== __APP_VERSION__ ? a.version : null); })
-        .catch(() => {});
+        .then((a: { version?: string; build?: string | null } | null) => {
+          if (!a?.version) return;
+          const other = a.version !== __APP_VERSION__, old = other || (!!a.build && !!ownBuild && a.build !== ownBuild);
+          setV(!old ? null : { version: other ? a.version : null });
+          if (!old) { if (!kept) { kept = true; void keepShell(); } return; }
+          const to = a.build ?? a.version;
+          // Still "can't be reached" or loading: nothing here to lose, whatever was tapped.
+          const inUse = !document.querySelector(".page-wait") && (touched || Date.now() - opened > 15_000);
+          if (inUse || sessionStorage.getItem("brewlab.reloadedFor") === to) return;
+          sessionStorage.setItem("brewlab.reloadedFor", to);
+          reloadForUpdate();
+        })
+        // Not reached: again in a moment while it's only just opened (the network can take that long to come up).
+        .catch(() => { last = 0; if (Date.now() - opened < 30_000) { clearTimeout(again); again = window.setTimeout(check, 3000); } });
     };
     check();
     document.addEventListener("visibilitychange", check);
     window.addEventListener("online", check);
     window.addEventListener("focus", check);
+    window.addEventListener("pointerdown", touch, true);
+    window.addEventListener("keydown", touch, true);
     return () => {
+      clearTimeout(again);
       document.removeEventListener("visibilitychange", check);
       window.removeEventListener("online", check);
       window.removeEventListener("focus", check);
+      window.removeEventListener("pointerdown", touch, true);
+      window.removeEventListener("keydown", touch, true);
     };
   }, []);
   return v;
@@ -362,7 +390,7 @@ export function App() {
       <BrewQueueBar online={online} onLog={route.section === "brew" && route.tab === "log" && !route.arg} />
       {newVersion && (
         <div className="update-bar" role="status" data-testid="update-bar">
-          <span>Brewlab {newVersion} is available.</span>
+          <span>{newVersion.version ? `Brewlab ${newVersion.version} is available.` : "An update is available."}</span>
           <button className="small-btn" onClick={reloadForUpdate}>Reload</button>
         </div>
       )}
