@@ -1,0 +1,126 @@
+// Sync with a Fellow Aiden, on a disposable install with demo data whose server was started with FELLOW_API_URL pointing at the stand-in this
+// script runs (never the real one): Drops and Fellow's own become recipes to log, and changes go both ways. SHOTS=<dir> keeps pictures.
+import assert from "node:assert/strict";
+import { chromium, webkit, devices } from "playwright";
+import { startFellowStub } from "../fixtures/fellow-stub.mjs";
+import { checkSpacing } from "./spacing.mjs";
+
+const base = process.env.BASE ?? "http://127.0.0.1:3175";
+const stub = await startFellowStub({ port: Number(process.env.FELLOW_STUB_PORT ?? 3196) });
+const program = { profileType: 0, title: "Morning Cup", ratio: 16, bloomEnabled: true, bloomRatio: 3, bloomDuration: 45, bloomTemperature: 94,
+  ssPulsesEnabled: true, ssPulsesNumber: 2, ssPulsesInterval: 30, ssPulseTemperatures: [94, 94], batchPulsesEnabled: true, batchPulsesNumber: 2, batchPulsesInterval: 30, batchPulseTemperatures: [94, 94] };
+stub.state.machine = [
+  { ...program, id: "d1", folder: "drops", title: "Lantern Roasters, Hillside", ratio: 17, ssPulsesNumber: 3, ssPulsesInterval: 2, ssPulseTemperatures: [96, 95, 94] },
+  { ...program, id: "d2", folder: "drops", title: "Old Harbor Coffee, Juniper Street", ratio: 16.5 },
+  { ...program, id: "plocal1", folder: "Fellow", isDefaultProfile: true, title: "Light Roast", ratio: 17, batchPulsesNumber: 1, batchPulsesInterval: null, batchPulseTemperatures: [99] },
+  { id: "plocal4", folder: "Fellow", isDefaultProfile: true, profileType: 1, title: "Cold Brew", ratio: 14, duration: 1.5 },
+  { ...program, id: "plocal9", folder: "Fellow", isDefaultProfile: true, title: "Odd One", ratio: 9 },
+];
+stub.state.profiles.set("p70", program);
+const request = async (method, path, body) => {
+  const r = await fetch(`${base}/api/${path}`, { method, headers: { "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+  assert.ok(r.ok, `${method} ${path}: ${r.status}`);
+  return r.json();
+};
+const browser = await (process.env.BROWSER === "webkit" ? webkit : chromium).launch();
+const page = await (await browser.newContext({ ...devices["iPhone 13"] })).newPage();
+const errors = [];
+page.on("pageerror", (e) => errors.push(e.message));
+let passed = 0;
+const ok = (cond, what) => { assert.ok(cond, what); passed++; console.log(`✓ ${what}`); };
+const shot = async (name) => { if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}.png` }); };
+const recipes = async () => page.goto(`${base}/#/brew/recipes`).then(() => page.reload());
+const openSync = async () => { await recipes(); await page.getByRole("button", { name: "New recipe" }).first().click(); await page.getByTestId("add-aiden-sync").click(); await page.getByTestId("aiden-sync").waitFor(); };
+const brew = async (id) => { await recipes(); const card = page.getByTestId(`recipe-${id}`); await card.getByTestId("recipe-brew").click(); await page.getByTestId("aiden-setup").waitFor(); };
+try {
+  await request("POST", "gear/from-catalog", { catalogId: "fellow-aiden" });
+  await request("POST", "inventory", { name: "Hillside", roaster: "Lantern Roasters", amountG: 250 });
+  await openSync();
+  await page.fill("#as-email", "pat@example.com");
+  await page.fill("#as-password", "correct horse");
+  await page.getByRole("button", { name: "Connect" }).click();
+  await page.getByTestId("aiden-group-drops").waitFor();
+  ok(await page.getByTestId("aiden-group-yours").getByRole("checkbox").count() === 1 && await page.getByTestId("aiden-group-drops").getByRole("checkbox").count() === 2 && await page.getByTestId("aiden-group-fellow").getByRole("checkbox").count() === 3, "after connecting: yours, the Drops and Fellow's own");
+  ok(await page.getByLabel(/Odd One/).isDisabled(), "one Brewlab can't take can't be picked, and says why");
+  await shot("1-list");
+  await page.getByLabel(/Hillside/).first().check();
+  await page.getByLabel(/Light Roast/).check();
+  await page.getByLabel(/Cold Brew/).check();
+  const link = page.getByTestId("aiden-sync-bags").getByRole("switch");
+  ok(await link.count() === 1 && !(await link.isChecked()), "a coffee in the Stash is offered, off");
+  await link.click();
+  await page.getByTestId("aiden-sync").getByTestId("aiden-sync-same").scrollIntoViewIfNeeded().catch(() => {});
+  await checkSpacing(page, "sync with Aiden");
+  await shot("2-picked");
+  await page.getByTestId("aiden-sync-add").click();
+  await page.getByTestId("aiden-sync").waitFor({ state: "detached" });
+  const all = await request("GET", "recipes"), drop = all.find((r) => r.aidenProfile?.deviceProfileId === "d1");
+  ok(drop?.coffee === "Hillside" && all.some((r) => r.name === "Cold Brew" && r.method === "coldbrew"), "added as recipes, the Drop with its coffee");
+
+  // A Drop is brewed as it is: nothing to send.
+  await brew(drop.id);
+  await page.getByText(/is on Kitchen Aiden/).waitFor();
+  ok(await page.getByTestId("aiden-setup-send").count() === 0 && await page.getByRole("button", { name: "Ready to brew" }).count() === 1, "Brew setup knows a Drop is on the Aiden");
+  await page.getByRole("button", { name: "Ready to brew" }).click();
+  await page.getByTestId("aiden-log").click();
+  await page.getByRole("button", { name: /^Save/ }).last().click();
+  await page.waitForFunction(async (id) => (await (await fetch("/api/brews")).json()).some((b) => b.recipeId === id), drop.id);
+  ok(true, "and it's logged");
+
+  // Your own, added, then changed on the Aiden.
+  await openSync();
+  await page.getByLabel(/Morning Cup/).check();
+  await page.getByTestId("aiden-sync-add").click();
+  await page.getByTestId("aiden-sync").waitFor({ state: "detached" });
+  const mine = (await request("GET", "recipes")).find((r) => r.aidenProfile?.deviceProfileId === "p70");
+  const change = (patch) => stub.state.profiles.set("p70", { ...stub.state.profiles.get("p70"), ...patch });
+  change({ ratio: 17, bloomDuration: 30 });
+  await openSync();
+  const card = page.getByTestId(`aiden-changed-${mine.id}`);
+  ok(/Changed on your Aiden/.test(await card.innerText()) && /Ratio: 1:16 → 1:17/.test(await card.innerText()), "a change on the Aiden shows, before and after");
+  await shot("3-changed");
+  await card.getByTestId("aiden-take").click();
+  await card.waitFor({ state: "detached" });
+  ok((await request("GET", "recipes")).find((r) => r.id === mine.id).aidenProfile.profile.ratio === 17, "one tap updates the recipe");
+
+  // Seen in Brew setup too, where it can be taken over.
+  await new Promise((r) => setTimeout(r, 50));
+  change({ ratio: 15 });
+  await page.getByRole("button", { name: "Done" }).click();
+  await openSync(); // looks again, so Brew setup doesn't use the list from a moment ago
+  await page.getByRole("button", { name: "Back" }).last().click();
+  await brew(mine.id);
+  await page.getByTestId("aiden-setup-take").waitFor();
+  await page.getByTestId("aiden-setup").scrollIntoViewIfNeeded();
+  await shot("4-setup");
+  ok(await page.getByTestId("aiden-setup-send").innerText() === "Update on Aiden", "Brew setup says it changed, and offers both ways");
+  await page.getByTestId("aiden-setup-take").click();
+  await page.getByRole("button", { name: "Ready to brew" }).waitFor();
+  ok(await page.locator("#sd-ratio").inputValue() === "15", "taken over: Brew setup has the new ratio");
+  await page.getByRole("button", { name: "Back" }).last().click();
+
+  // Both changed: the send asks.
+  const now = (await request("GET", "recipes")).find((r) => r.id === mine.id);
+  await request("PUT", `recipes/${mine.id}/aiden`, { profile: { ...now.aidenProfile.profile, bloomDuration: 60 } });
+  change({ ratio: 18 });
+  await recipes();
+  await page.getByTestId(`recipe-${mine.id}`).getByRole("button", { name: /^More actions/ }).click();
+  await page.getByTestId("recipe-aiden").click();
+  await page.getByTestId("aiden-send").click();
+  await page.getByTestId("aiden-conflict").waitFor();
+  await checkSpacing(page, "changed on both sides");
+  await shot("5-both");
+  ok(stub.state.profiles.get("p70").ratio === 18, "changed on both sides: nothing is written over before you choose");
+  await page.getByTestId("aiden-keep-brewlab").click();
+  await page.getByTestId("aiden-done").waitFor();
+  ok(stub.state.profiles.get("p70").ratio === 15 && stub.state.profiles.get("p70").bloomDuration === 60, "Update Aiden puts Brewlab's there");
+
+  stub.state.profiles.delete("p70");
+  await openSync();
+  await page.getByTestId(`aiden-gone-${mine.id}`).waitFor();
+  ok(true, "one removed on the Aiden says so");
+  ok(!stub.state.requests.some((r) => r.method !== "GET" && /\/profiles\/(d\d|plocal)/.test(r.path)), "Fellow's own were never written to");
+  assert.deepEqual(errors, []);
+  console.log(`\nAll ${passed} checks passed.`);
+} catch (e) { await shot("failed"); throw e; }
+finally { await browser.close(); await stub.close(); }

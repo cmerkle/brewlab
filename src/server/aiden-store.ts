@@ -6,6 +6,7 @@ import { type DB, nowIso } from "./db.js";
 import { visibleRow } from "./sharing.js";
 import { asAidenRecipe, aidenAmountsFor } from "../shared/aidenfit.js";
 import { type AidenWater } from "../shared/aidenwater.js";
+import { movedOn } from "../shared/aidensync.js";
 import { AIDEN_PROFILES, aidenProblems, basketOf, portableAiden, profileBehind, readAidenProfile, sameProfile, brewLinkId, brewLinkUrl, type RecipeAiden } from "../shared/aiden.js";
 
 export const aidenOf = (row: { aidenProfile?: string | null } | undefined): RecipeAiden | null => {
@@ -70,7 +71,7 @@ export function nextAiden(db: DB, uid: number, brewerId: string | null, before: 
       // A new profile is a new one (its own gen); an edit keeps the profile's.
       gen: before?.gen ?? crypto.randomUUID(),
       // Changed since it was put on the Aiden (linked, or saved there waiting for its link): the next send updates it there.
-      ...(imported && !before?.link ? { link: imported, stale: false } : changed && (before?.link || before?.linkPending) ? { stale: true } : {}),
+      ...(imported && !before?.link ? { link: imported, stale: false } : changed && before && (before.link || before.linkPending || before.deviceProfileId) ? movedOn(before) : {}),
     } as RecipeAiden,
     error: null,
   };

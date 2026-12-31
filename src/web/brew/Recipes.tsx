@@ -21,6 +21,8 @@ import { httpUrl } from "../../shared/url";
 import { GrindInput } from "./GrindInput";
 import { FilterStackView, useStack } from "./FilterStack";
 import { AidenAmountFields, AidenBasketPick, AidenFitNotes, AidenProgramFields, AidenSendSheet, aidenCold, ImportBrewLink, onAiden, useAidenBrewers, takesAidenProfile } from "./AidenProfile";
+import { fellowsOwn } from "../../shared/aidensync";
+import { AidenSyncSheet } from "./AidenSync";
 import { CoffeeJsonFlow, ShareCoffeeJson } from "./CoffeeJson";
 import { exportItem } from "../ItemsTransfer";
 import { AiDraftNote, AI_EDIT_NOTE, useReportEdits, type DraftProps } from "./AiDraft";
@@ -86,6 +88,8 @@ export function Recipes({ onEditGrinder, bagId = null }: { onEditGrinder: (id: s
   useAction("add-library-recipes", () => setLibrary(true));
   const [brewLink, setBrewLink] = useState(false);
   useAction("import-brewlink", () => setBrewLink(true));
+  const [syncing, setSyncing] = useState(false);
+  useAction("sync-aiden", () => setSyncing(true));
 
   const matchesQuery = (r: Recipe) => {
     const needle = q.trim().toLowerCase();
@@ -146,7 +150,7 @@ export function Recipes({ onEditGrinder, bagId = null }: { onEditGrinder: (id: s
           {/* Rows under a brewer don't repeat it, so a brewer removed from gear says so here. */}
           <div className="recipe-group-head">
             <h2 className="group">{rs[0].brewerName ?? "Other"}{!rs[0].brewerId && rs[0].brewerName ? " (removed from gear)" : ""}</h2>
-            {takesAidenProfile(rs[0], aidenBrewers) && <button type="button" className="link small" data-testid="aiden-import-open" onClick={() => setBrewLink(true)}>Import a brew.link</button>}
+            {takesAidenProfile(rs[0], aidenBrewers) && <span className="row"><button type="button" className="link small" data-testid="aiden-sync-open" onClick={() => setSyncing(true)}>Sync</button><button type="button" className="link small" data-testid="aiden-import-open" onClick={() => setBrewLink(true)}>Import a brew.link</button></span>}
           </div>
           <div className="rows recipe-rows">{rs.map((r) => card(r))}</div>
         </section>
@@ -159,6 +163,7 @@ export function Recipes({ onEditGrinder, bagId = null }: { onEditGrinder: (id: s
       ))}
       {brewing && <ScaleDialog plan={brewing} onClose={() => setBrewing(null)} onEditGrinder={(id) => { setBrewing(null); onEditGrinder(id); }} />}
       {editing && <RecipeEditor recipe={editing === "new" ? null : editing} copyOf={editing === "new" ? copying ?? undefined : undefined} keep resume={reopened?.state} onClose={() => { setEditing(null); setCopying(null); setReopened(null); }} />}
+      {syncing && <AidenSyncSheet onClose={() => setSyncing(false)} />}
       {brewLink && <ImportBrewLink onClose={() => setBrewLink(false)} />}
       {importing && <CoffeeJsonFlow onClose={() => setImporting(false)} onEditGrinder={(id) => { setImporting(false); onEditGrinder(id); }} />}
       {library && <LibraryRecipes onClose={() => setLibrary(false)} />}
@@ -271,7 +276,7 @@ export function RecipeCard({ r, brews = [], onBrew, onEdit, onDuplicate, onEditG
     ...(onEdit ? [{ label: "Edit", onClick: onEdit, testId: "recipe-edit" }] : []),
     ...(theirs ? [{ label: "Copy to my recipes", onClick: copy }] : []),
     ...(!theirs && onDuplicate ? [{ label: "Duplicate", onClick: onDuplicate, testId: "duplicate" }] : []),
-    ...(canAiden ? [{ label: aidenThere ? "Aiden and brew.link…" : r.aidenProfile?.deviceProfileId ? "Update on Aiden" : "Send to Aiden", onClick: () => setAiden(aidenThere ? "open" : "send"), testId: "recipe-aiden" }] : []),
+    ...(canAiden && !(onAiden(r.aidenProfile) && !r.aidenProfile?.oneOff && fellowsOwn(r.aidenProfile)) ? [{ label: aidenThere ? "Aiden and brew.link…" : !r.aidenProfile?.deviceProfileId || fellowsOwn(r.aidenProfile) ? "Send to Aiden" : onAiden(r.aidenProfile) && !aidenLink ? "Make a brew.link" : "Update on Aiden", onClick: () => setAiden(aidenThere ? "open" : "send"), testId: "recipe-aiden" }] : []),
     ...(canShare ? [{ label: r.shared ? "Stop sharing" : "Share with household", onClick: share, testId: "recipe-share" }] : []),
     { label: "Share as CoffeeJSON…", onClick: () => setSharingCj(true), testId: "recipe-coffeejson" },
     ...(canAsk ? [{ label: "Ask the assistant", onClick: () => askAssistant({ kind: "recipe", id: r.id, label: r.name }) }] : []),

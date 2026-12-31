@@ -87,7 +87,7 @@ try {
 
   // On the Aiden already: straight on. A changed profile: Update.
   await openBrew(recipe.id);
-  ok(await page.getByTestId("aiden-setup-send").count() === 0 && /was sent to Kitchen Aiden/.test(await page.getByTestId("aiden-setup").innerText()), "already on the Aiden: no need to send");
+  ok(await page.getByTestId("aiden-setup-send").count() === 0 && /is on Kitchen Aiden/.test(await page.getByTestId("aiden-setup").innerText()), "already on the Aiden: no need to send");
   await page.getByRole("button", { name: "Ready to brew" }).click();
   await brew.waitFor();
   ok(await page.getByRole("button", { name: /timer/i }).count() === 0, "no pour timer: the Aiden pours");

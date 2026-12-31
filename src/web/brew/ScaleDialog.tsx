@@ -36,6 +36,8 @@ import { WaterSelect } from "./Water";
 import { calendarDateForZone, dayKey } from "../../shared/insights";
 import { caffeineShareMg, drinkCups, type CaffeineDrink } from "../../shared/caffeine";
 import { AidenAmountFields, AidenBasketPick, AidenBrewScreen, AidenSendSheet, AidenSetupCard, aidenCold, onAiden, takesAidenProfile, useAidenBrewers, useFellowAccount, type AidenRun } from "./AidenProfile";
+import { fellowsOwn } from "../../shared/aidensync";
+import { useOnAidenNow } from "./AidenSync";
 import { aidenPours, aidenRatio, basketOf, basketTemp, BASKETS, BASKET_METHOD, bothBaskets, eitherBasket, type AidenBasket, type AidenProfile, programFor, pulseCount, pulsesLogged, sameProfile, shiftProfileTemp } from "../../shared/aiden";
 import { basketAt, coffeeFor, fitAidenWater } from "../../shared/aidenwater";
 import { aidenAmountsFor, asAidenRecipe, ratioRan } from "../../shared/aidenfit";
@@ -423,9 +425,14 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
   const asked = aidenBase && programFor(aidenBase, aidenBasket, { tempC: askedTemp, pulses, ratio: aidenSet });
   const program = asked && eitherBasket(aidenWater, aidenBasket) ? bothBaskets(asked, aidenBasket) : asked;
   const aidenAsks = !!program && !sameProfile(program, aidenUsual!);
-  const onIt = !!program && !!aidenSaved && onAiden(aidenSaved) && sameProfile(program, aidenSaved.profile);
+  // What's on the Aiden now, when it can be reached: a recipe changed or removed there isn't what this brew would run.
+  const onAidenNow = useOnAidenNow(aidenTheirs || cold ? null : aidenRecipe, fellow?.connected === true && !setup?.demo);
+  const aidenElse = onAidenNow.state === "aiden" || onAidenNow.state === "both" || onAidenNow.state === "gone";
+  const onIt = !!program && !!aidenSaved && onAiden(aidenSaved) && sameProfile(program, aidenSaved.profile) && !aidenElse;
   /** What the Aiden runs if this brew goes ahead now: the profile that's on it, else the program to enter by hand. */
   const runNow = (): AidenRun | null => !program ? null
+    : onAidenNow.state === "gone" ? { profile: program, ready: false, deviceName: aidenSaved?.deviceName ?? null }
+    : aidenElse && onAidenNow.there ? { profile: onAidenNow.there, ready: true, deviceName: aidenSaved?.deviceName ?? null }
     : aidenSaved && onAiden(aidenSaved) && (onIt || fellow?.connected !== false) ? { profile: aidenSaved.profile, ready: true, deviceName: aidenSaved.deviceName ?? null }
     : { profile: program, ready: false, deviceName: aidenSaved?.deviceName ?? null };
   /** Logged straight from setup: what setup shows, whatever is on the Aiden ("Brew with what's on it" is the way to log that). */
@@ -938,7 +945,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
           <div className="row">
             <button disabled={!valid} onClick={logOnly} data-testid="log-without-timer">Log brew</button>
             {aiden && mustSend
-              ? <button className="primary grow" disabled={!valid || !!amounts?.blocked} aria-describedby={amounts?.blocked ? "sd-aiden-amounts" : undefined} data-testid="aiden-setup-send" onClick={() => setAidenSheet("send")}>{aidenRecipe?.aidenProfile?.deviceProfileId ? "Update on Aiden" : "Send to Aiden"}</button>
+              ? <button className="primary grow" disabled={!valid || !!amounts?.blocked} aria-describedby={amounts?.blocked ? "sd-aiden-amounts" : undefined} data-testid="aiden-setup-send" onClick={() => setAidenSheet("send")}>{aidenRecipe?.aidenProfile?.deviceProfileId && !fellowsOwn(aidenRecipe.aidenProfile) && onAidenNow.state !== "gone" ? "Update on Aiden" : "Send to Aiden"}</button>
               : <button className="primary grow" disabled={!valid || !!amounts?.blocked} aria-describedby={amounts?.blocked ? "sd-aiden-amounts" : undefined} onClick={aiden ? () => toAiden() : () => ready()}>Ready to brew</button>}
           </div>
         ) : phase === "aiden" ? (
@@ -1014,6 +1021,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
           {target != null && <div className="field static-row" data-testid="sd-target"><span className="label">Target time</span><span className="muted">{fmtTarget(target)}{timeScale !== 1 ? <span className="small"> · Adjusted for dose</span> : null}</span></div>}
           </div>
           {aiden && <AidenSetupCard recipe={aidenRecipe} theirs={aidenTheirs} cold={cold} basket={aidenBasket} program={program} onIt={onIt} asks={aidenAsks} blocked={!valid || !!amounts?.blocked} connected={fellow?.connected !== false && !setup?.demo}
+            now={onAidenNow} onTake={(r) => { if (!dose || !water || Math.abs(r.waterG / r.doseG - water / dose) > 0.05) setBoth(r.doseG, r.waterG); }}
             onSend={() => setAidenSheet("send")} onSkip={() => toAiden()} />}
           {!aiden && !automatic && timingTooLong && <div className="note" role="alert">Adjusted step times exceed the supported limit. Reduce the timing percentage before starting.</div>}
           {!aiden && !automatic && timedSteps && dose !== plan.doseG && (
@@ -1228,7 +1236,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
         if (!problem) setStepEdit(null);
         return problem;
       }} />}
-    {aidenSheet && aidenRecipe && <AidenSendSheet recipe={aidenRecipe} auto onClose={() => setAidenSheet(null)} onSent={toAiden}
+    {aidenSheet && aidenRecipe && <AidenSendSheet recipe={aidenRecipe} auto seen={onAidenNow.state === "gone" ? null : onAidenNow.there} onClose={() => setAidenSheet(null)} onSent={toAiden}
       run={program && { profile: aidenSheet === "again" && aidenRun ? aidenRun.profile : program, usual: aidenUsual!, basket: aidenBasket }} />}
     </>
   );

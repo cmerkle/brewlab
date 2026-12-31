@@ -411,7 +411,7 @@ export function App() {
 function RecipesAddMenu() {
   const aiden = useAidenBrewers().length > 0;
   return <Menu label="New recipe" icon="plus" primary items={[{ label: "New recipe…", onClick: () => fireAction("new-recipe"), testId: "add-new" }, { label: "Recipe library…", onClick: () => fireAction("add-library-recipes"), testId: "add-library" }, { label: "Import CoffeeJSON…", onClick: () => fireAction("open-coffeejson"), testId: "add-coffeejson" }, { label: "Import Brewlab JSON…", onClick: importItems, testId: "add-import" },
-    ...(aiden ? [{ label: "Import a brew.link…", onClick: () => fireAction("import-brewlink"), testId: "add-brewlink" }] : [])]} />;
+    ...(aiden ? [{ label: "Sync with Aiden…", onClick: () => fireAction("sync-aiden"), testId: "add-aiden-sync" }, { label: "Import a brew.link…", onClick: () => fireAction("import-brewlink"), testId: "add-brewlink" }] : [])]} />;
 }
 
 function AssistantButton() {

@@ -5,6 +5,7 @@
 // Each person's Fellow email and password live in secrets.json ("fellowUsers", by user id; 0600, outside the
 // database, so never in exports or backups) and are never sent back to the browser. Sign-in tokens stay in memory.
 import { readSection, writeSection } from "./secrets.js";
+import { readMachineProfile, type MachineProfile } from "../shared/aidensync.js";
 import { cleanAidenProfile, readAidenProfile, brewLinkId, brewLinkUrl, type AidenProfile } from "../shared/aiden.js";
 
 const BASE = (process.env.FELLOW_API_URL || "https://l8qtmnc692.execute-api.us-west-2.amazonaws.com/v1").replace(/\/$/, "");
@@ -22,6 +23,7 @@ export function setFellowAccount(uid: number, a: FellowAccount | null) {
   const all = { ...(readSection<Record<string, FellowAccount>>("fellowUsers") ?? {}) };
   if (a) all[String(uid)] = a;
   else delete all[String(uid)];
+  listed.delete(uid);
   writeSection("fellowUsers", Object.keys(all).length ? all : null);
   tokens.delete(uid);
 }
@@ -88,6 +90,27 @@ export async function fellowDevices(uid: number, account?: FellowAccount, fresh 
   return r.json.filter((d: any) => d && typeof d.id === "string").map((d: any) => ({ id: d.id, name: typeof d.displayName === "string" && d.displayName.trim() ? d.displayName.trim().slice(0, 60) : "Aiden" }));
 }
 
+/** The profiles on one of the account's Aidens: yours, Fellow's own and its Drops. */
+async function profilesOn(uid: number, device: FellowDevice, account: FellowAccount): Promise<(MachineProfile & { deviceId: string; deviceName: string })[]> {
+  const r = await asPerson(uid, "GET", `/devices/${encodeURIComponent(device.id)}/profiles`, undefined, account);
+  if (r.status !== 200 || !Array.isArray(r.json)) throw failed("listing what's on your Aiden", r);
+  return r.json.map(readMachineProfile).filter((m) => m != null).map((m) => ({ ...m, deviceId: device.id, deviceName: device.name }));
+}
+/** Listed a moment ago, for the check Brew setup makes on its own (memory only; dropped by a send). */
+const listed = new Map<number, { email: string; at: number; all: Awaited<ReturnType<typeof profilesOn>> }>();
+const LISTED_MS = 60_000;
+/** Everything on the person's Aidens. Only reads. `fresh`: not the list from a moment ago. */
+export async function machineProfiles(uid: number, fresh = true) {
+  const account = fellowAccount(uid);
+  if (!account) throw new FellowError("Connect your Fellow account first (Settings → Brewing → Fellow Aiden).", 400);
+  const had = listed.get(uid);
+  if (!fresh && had && had.email === account.email && Date.now() - had.at < LISTED_MS) return had.all;
+  const all = [];
+  for (const d of await fellowDevices(uid, account, false)) all.push(...(await profilesOn(uid, d, account)));
+  listed.set(uid, { email: account.email, at: Date.now(), all });
+  return all;
+}
+
 /**
  * Saves the profile on the person's Aiden (updating the one it was saved as before, if it's still there) and asks
  * Fellow for its brew.link. Making a link needs the profile on an Aiden: that's how Fellow shares profiles.
@@ -108,6 +131,7 @@ export async function sendProfile(uid: number, profile: AidenProfile, before: { 
   // One account for the whole send, even if the person reconnects another meanwhile.
   const account = fellowAccount(uid);
   if (!account) throw new FellowError("Connect your Fellow account first (Settings → Brewing → Fellow Aiden).", 400);
+  listed.delete(uid);
   const as = (method: string, path: string, body?: unknown) => asPerson(uid, method, path, body, account);
   const devices = await fellowDevices(uid, account, false);
   if (!devices.length) throw new FellowError("There's no Aiden on your Fellow account yet. Set it up in Fellow's app first.", 400);

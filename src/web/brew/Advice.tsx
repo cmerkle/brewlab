@@ -444,7 +444,7 @@ export function BrewAdviceSettings({ demo }: { demo: boolean }) {
         {cfg.when === "off" && (
           <div className="pref-row">
             <span>Off when rated below</span>
-            <select aria-label="Something's off when rated below" value={cfg.belowRating} onChange={(e) => save({ belowRating: Number(e.target.value) })}>
+            <select className="pref-select" aria-label="Something's off when rated below" value={cfg.belowRating} onChange={(e) => save({ belowRating: Number(e.target.value) })}>
               {[3, 3.5, 4, 4.5, 5].map((r) => <option key={r} value={r}>{fmtRating(r)}★</option>)}
             </select>
           </div>

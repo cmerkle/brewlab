@@ -141,6 +141,19 @@ const PAGES = [
       if (!(await (await fetch("/api/gear")).json()).some((g) => g.profiles)) await fetch("/api/gear/from-catalog", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ catalogId: "fellow-aiden" }) });
     });
     await p.reload(); await p.locator("article").filter({ hasText: "Fellow Aiden" }).getByRole("button", { name: "Edit" }).click(); await p.getByTestId("ge-baskets").evaluate((e) => e.scrollIntoView()); } },
+  { name: "dialog: Sync with Aiden", after: true, hash: "brew/recipes", dialog: true, act: async (p) => {
+    const id = await p.evaluate(async () => {
+      if (!(await (await fetch("/api/gear")).json()).some((g) => g.profiles)) await fetch("/api/gear/from-catalog", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ catalogId: "fellow-aiden" }) });
+      return (await (await fetch("/api/recipes")).json())[0].id;
+    });
+    const at = { profileType: 0, title: "Morning Cup", ratio: 16, bloomEnabled: true, bloomRatio: 3, bloomDuration: 45, bloomTemperature: 94, ssPulsesEnabled: true, ssPulsesNumber: 2, ssPulsesInterval: 30, ssPulseTemperatures: [94, 94], batchPulsesEnabled: true, batchPulsesNumber: 2, batchPulsesInterval: 30, batchPulseTemperatures: [94, 94] };
+    const one = (id, name, group, more = {}) => ({ id, name, group, profile: at, cold: null, problem: null, deviceId: "dev-1", deviceName: "Kitchen Aiden", recipe: null, twin: false, state: null, was: null, ...more });
+    await p.route("**/api/aiden/account", (r) => r.fulfill({ json: { connected: true, email: "pat@example.com" } }));
+    await p.route("**/api/aiden/profiles*", (r) => r.fulfill({ json: { gone: [{ id, name: "Evening Batch" }], profiles: [
+      one("p1", "Morning Cup", "yours", { recipe: { id, name: "Morning Cup" }, state: "both", was: { ...at, ratio: 17, bloomDuration: 30 } }), one("p2", "Weekend Batch", "yours"),
+      one("d1", "Lantern Roasters, Hillside Washed Heirloom Selection", "drops"), one("f1", "Light Roast", "fellow"), one("f2", "Odd One", "fellow", { profile: null, problem: "Ratio must be 1:14–20 in steps of 0.5." })] } }));
+    await p.reload(); await p.getByRole("button", { name: "New recipe" }).first().click(); await p.getByTestId("add-aiden-sync").click();
+    await p.getByTestId("aiden-group-drops").getByRole("checkbox").first().check(); } },
   { name: "dialog: AeroPress caps", after: true, hash: "brew/gear/brewers", dialog: true, act: async (p) => {
     await p.locator("article").filter({ hasText: "AeroPress" }).first().getByRole("button", { name: "Edit" }).click(); await p.getByTestId("ge-baskets-add").click(); } },
   { name: "dialog: Brewer editor filters", hash: "brew/gear/brewers", dialog: true, act: async (p) => {

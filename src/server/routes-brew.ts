@@ -52,6 +52,7 @@ import { usedFilter } from "../shared/filtertime.js";
 import { keptProgram, type TrialRecipe, changedTrialFields, recipeEditsFromTrial, sameTrialPours, sameTrialSetup } from "../shared/brew-trial.js";
 import { asTrial, grinderOf, makeSuggestion, visibleSuggestionFor, pendingFor } from "./advice.js";
 import { AIDEN_LIMITS, AIDEN_PROFILES, PROFILE_FORMATS, aidenBrewText, aidenLimitsText, aidenProblems, BASKET_METHOD, basketOf, basketTemp, maxDose, checkAidenProfile, portableAiden, pulsesLogged, readAidenProfile, recipeFingerprint, sameProfile, shiftProfileTemp, usualProfile, type AidenProfile, type ProfileSource, type RecipeAiden } from "../shared/aiden.js";
+import { movedOn } from "../shared/aidensync.js";
 import { aidenAmountProblem, aidenBehind, aidenOf, CHANGED_ELSEWHERE, nextAiden, portableAidenJson, storeAiden } from "./aiden-store.js";
 
 const j = (v: unknown) => (v == null ? null : JSON.stringify(v));
@@ -915,7 +916,7 @@ export function brewRouter(db: DB) {
       else {
         // Saved without its Aiden settings (an older client): what's on the Aiden, and its link, are the recipe from before.
         const row = db.prepare("SELECT * FROM recipes WHERE id=?").get(id) as any, a = aidenOf(row);
-        if (a && !a.stale && aidenBehind(row, a)) storeAiden(db, id, { ...a, stale: true });
+        if (a && !a.stale && aidenBehind(row, a)) storeAiden(db, id, { ...a, ...movedOn(a) });
       }
       if (p.data.coffeejson !== undefined) db.prepare("UPDATE recipes SET coffeejson=? WHERE id=?").run(p.data.coffeejson ? JSON.stringify(p.data.coffeejson) : null, id);
       })();
@@ -1234,7 +1235,7 @@ export function brewRouter(db: DB) {
         .run({ id: rec.id, filters: next.filters == null ? null : JSON.stringify(next.filters), grindSetting: next.grindSetting, tempC: next.tempC, doseG: next.doseG, waterG: next.waterG, steps: JSON.stringify(next.steps), notes: next.notes ?? null, updatedAt: nowIso() });
       db.prepare("UPDATE brew_suggestions SET status='kept' WHERE brewId=? AND userId=?").run(f.fromBrewId, uid);
       // Tried as it now is: it's on the Aiden already. Else (put back meanwhile, or other changes) it has to be sent.
-      if (a && kept) storeAiden(db, rec.id, { ...a, profile: kept.profile, oneOff: undefined, fromRecipe: recipeFingerprint(next), ...(!sameProfile(kept.profile, a.profile) && (a.link || a.deviceProfileId) ? { stale: true } : {}) });
+      if (a && kept) storeAiden(db, rec.id, { ...a, profile: kept.profile, oneOff: undefined, fromRecipe: recipeFingerprint(next), ...(!sameProfile(kept.profile, a.profile) && (a.link || a.deviceProfileId) ? movedOn(a) : {}) });
       return { status: 200, edits };
     })();
     if (result.status !== 200) return res.status(result.status).json({ error: result.error, ...(result.edits ? { edits: result.edits } : {}) });

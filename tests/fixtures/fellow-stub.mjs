@@ -4,7 +4,7 @@
 import http from "node:http";
 
 export async function startFellowStub({ email = "pat@example.com", password = "correct horse", device = "Kitchen Aiden", port = 0 } = {}) {
-  const state = { tokens: new Set(), profiles: new Map(), shares: new Map(), requests: [], nextProfile: 0, nextShare: 1, expireTokens: false, shareLink: null, shareStatus: null, holdShare: null, sharedRaw: new Map(), devices: [{ id: "dev-1", displayName: device }] };
+  const state = { tokens: new Set(), profiles: new Map(), shares: new Map(), requests: [], machine: [], nextProfile: 0, nextShare: 1, expireTokens: false, shareLink: null, shareStatus: null, holdShare: null, sharedRaw: new Map(), devices: [{ id: "dev-1", displayName: device }] };
   const send = (res, status, body) => { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
   const server = http.createServer(async (req, res) => {
     let raw = "";
@@ -34,6 +34,9 @@ export async function startFellowStub({ email = "pat@example.com", password = "c
     const m = /^\/devices\/([^/]+)\/profiles(?:\/([^/]+))?(\/share)?$/.exec(p);
     if (!m || !state.devices.some((d) => d.id === m[1])) return send(res, 404, { message: "No route" });
     const [, , pid, share] = m;
+    // What the machine lists: your own, then whatever a test puts there (Fellow's own and its Drops: `machine`, can't be written to).
+    if (req.method === "GET" && !pid) return send(res, 200, [...[...state.profiles].map(([id, p]) => ({ folder: "Custom", isDefaultProfile: false, ...p, id })), ...state.machine]);
+    if (state.machine.some((x) => x.id === pid) && req.method === "PATCH") return send(res, 403, { message: "Not yours" });
     if (req.method === "POST" && !pid) {
       if ("id" in (body ?? {})) return send(res, 400, { message: "id not allowed" });
       const id = `p${state.nextProfile++}`;
