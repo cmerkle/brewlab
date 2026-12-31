@@ -239,14 +239,20 @@ try {
   await recipes();
   await page.getByTestId(`recipe-${second.id}`).getByRole("button", { name: /^More actions/ }).click();
   await page.getByRole("menuitem", { name: "Delete" }).dispatchEvent("click");
+  await page.getByTestId("aiden-delete-sheet").waitFor();
+  const alsoThere = page.getByTestId("aiden-delete-sheet").getByRole("switch");
+  ok(!(await alsoThere.isChecked()) && await page.getByTestId("aiden-delete").innerText() === "Delete", "deleting a recipe on the Aiden offers to delete it there too, off");
+  await checkSpacing(page, "delete, also from the Aiden");
+  await shot("6d-delete");
+  await page.getByTestId("aiden-delete").click();
   await page.getByTestId(`recipe-${second.id}`).waitFor({ state: "detached" });
-  ok(/It stays on your Aiden\./.test(asked[count]), "deleting a recipe says it stays on the Aiden");
+  ok(onIt("Light Roast (mine 2)").length === 1 && asked.length === count, "left off, it stays on the Aiden");
   answerYes = false;
   await edit(light.id);
   await page.fill("#ap-bdur", "0:30"); await page.locator("#ap-bdur").blur();
   await saveIt();
-  await askedTimes(count + 2);
-  ok(asked.length === count + 2 && /\(mine 3\)/.test(asked[count + 1]), "a copy's name isn't one that's still on the Aiden");
+  await askedTimes(count + 1);
+  ok(asked.length === count + 1 && /\(mine 3\)/.test(asked[count]), "a copy's name isn't one that's still on the Aiden");
   answerYes = true;
 
   // A better trial of one of Fellow's: kept as a recipe of your own.
@@ -270,6 +276,22 @@ try {
   await saveIt(); await closed();
   const kept2 = (await request("GET", "recipes")).filter((r) => /^Light Roast/.test(r.name));
   ok(kept2.some((r) => r.id !== light.id && r.id !== own.id && r.doseG === tip.to) && kept2.find((r) => r.id === light.id).doseG === light.doseG, "it's a new recipe, and Fellow's stays");
+
+  // Deleted on both, after it was changed on the Aiden.
+  const [pid] = [...stub.state.profiles].find(([, x]) => x.title === "Light Roast (mine)");
+  stub.state.profiles.set(pid, { ...stub.state.profiles.get(pid), ratio: 15 });
+  await recipes();
+  await page.getByTestId(`recipe-${own.id}`).getByRole("button", { name: /^More actions/ }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).dispatchEvent("click");
+  await alsoThere.click();
+  await page.getByTestId("aiden-delete").click();
+  await page.getByTestId("aiden-delete-changed").waitFor();
+  await checkSpacing(page, "delete, changed on the Aiden");
+  await shot("6e-delete-changed");
+  ok(stub.state.profiles.has(pid) && await named("Light Roast (mine)"), "changed there since: shown before anything is deleted");
+  await page.getByTestId("aiden-delete").click();
+  await page.getByTestId(`recipe-${own.id}`).waitFor({ state: "detached" });
+  ok(!stub.state.profiles.has(pid) && !(await named("Light Roast (mine)")), "then it's deleted on both");
 
   // One changed by an older app: added as your own under another name, and the original can be added again.
   const d = (await request("GET", "recipes")).find((r) => r.id === drop.id);

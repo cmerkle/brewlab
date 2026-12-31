@@ -53,7 +53,7 @@ import { keptProgram, type TrialRecipe, changedTrialFields, recipeEditsFromTrial
 import { asTrial, grinderOf, makeSuggestion, visibleSuggestionFor, pendingFor } from "./advice.js";
 import { AIDEN_LIMITS, AIDEN_PROFILES, PROFILE_FORMATS, aidenBrewText, aidenLimitsText, aidenProblems, BASKET_METHOD, basketOf, basketTemp, maxDose, checkAidenProfile, portableAiden, pulsesLogged, readAidenProfile, recipeFingerprint, sameProfile, shiftProfileTemp, usualProfile, type AidenProfile, type ProfileSource, type RecipeAiden } from "../shared/aiden.js";
 import { fellowsOwn, movedOn } from "../shared/aidensync.js";
-import { aidenAmountProblem, aidenBehind, aidenOf, CHANGED_ELSEWHERE, nextAiden, portableAidenJson, storeAiden } from "./aiden-store.js";
+import { aidenAmountProblem, aidenBehind, aidenOf, CHANGED_ELSEWHERE, deleteRecipe, nextAiden, portableAidenJson, storeAiden } from "./aiden-store.js";
 
 const j = (v: unknown) => (v == null ? null : JSON.stringify(v));
 const parseJ = (v: unknown) => {
@@ -934,10 +934,8 @@ export function brewRouter(db: DB) {
     res.json(recipeRow(db.prepare("SELECT * FROM recipes WHERE id=?").get(id)));
   });
   r.delete("/recipes/:id", (req, res) => {
-    // Brews keep their recorded recipe name.
     if (!db.prepare("SELECT 1 FROM recipes WHERE id=? AND userId=?").get(req.params.id, uidOf(req))) return bad(res, "Recipe not found", 404);
-    db.prepare("UPDATE brews SET recipeId=NULL WHERE recipeId=?").run(req.params.id);
-    db.prepare("DELETE FROM recipes WHERE id=?").run(req.params.id);
+    deleteRecipe(db, Number(req.params.id));
     res.json({ ok: true });
   });
   /** Copy Recipe: saves "<name> (Copy)" once; refuses an identical second copy. */

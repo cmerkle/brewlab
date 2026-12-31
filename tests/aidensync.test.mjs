@@ -191,6 +191,43 @@ test("API: a changed Drop goes on the Aiden as your own; Fellow's is never writt
   assert.equal((await list()).profiles.find((x) => x.id === "d1").recipe.id, d.id, "the Drop isn't offered again");
 });
 
+test("API: a recipe can be deleted from the Aiden too, never Fellow's own, unseen changes or half of it", async () => {
+  assert.ok(blocked("POST", "/api/aiden/recipes/1/delete"));
+  const del = (id, body = {}) => api("POST", `aiden/recipes/${id}/delete`, body), deletes = () => stub.state.requests.filter((r) => r.method === "DELETE").length;
+  const fellows = (await api("GET", "recipes")).body.find((r) => r.aidenProfile?.deviceProfileId === "plocal1");
+  assert.equal((await del(fellows.id)).status, 409);
+  const { id, pid } = await onIt("Short Lived");
+  // Another recipe linked to the same one.
+  const other = (await api("POST", "recipes", { name: "Also this", brewerId, method: "pourover", doseG: 20, waterG: 320, tempC: 94, steps: [] })).body;
+  db.prepare("UPDATE recipes SET aidenProfile=(SELECT aidenProfile FROM recipes WHERE id=?) WHERE id=?").run(id, other.id);
+  assert.equal((await del(id)).status, 409);
+  await api("DELETE", `recipes/${other.id}`);
+  assert.ok(stub.state.profiles.has(pid), "deleting a recipe alone leaves the Aiden as it is");
+  change(pid, { ratio: 15 });
+  const stop = await del(id);
+  assert.deepEqual([stop.status, stop.body.onAiden.ratio], [409, 15]);
+  assert.equal(deletes(), 0, "nothing was deleted so far");
+  stub.state.deleteStatus = 500;
+  assert.ok((await del(id, { seen: stop.body.onAiden })).status >= 500);
+  assert.ok(await recipe(id), "the Aiden couldn't: the recipe stays");
+  stub.state.deleteStatus = null;
+  assert.equal((await del(id, { seen: stop.body.onAiden })).status, 200);
+  assert.ok(!stub.state.profiles.has(pid) && !(await recipe(id)));
+  // Gone there already: only the recipe is left to delete.
+  const gone = await onIt("Gone Already"); stub.state.profiles.delete(gone.pid);
+  assert.equal((await del(gone.id)).status, 200);
+  assert.ok(!(await recipe(gone.id)));
+});
+
+test("API: a recipe renamed in Brewlab renames the same one on the Aiden", async () => {
+  const { id, pid } = await onIt("First Name"), n = stub.state.profiles.size, r = await recipe(id);
+  assert.equal((await api("PUT", `recipes/${id}`, { ...r, name: "Second Name", aiden: { profile: { ...r.aidenProfile.profile, title: "Second Name" } } })).status, 200);
+  assert.ok((await recipe(id)).aidenProfile.stale, "there's something to send");
+  assert.equal((await api("POST", `aiden/recipes/${id}/send`, {})).status, 200);
+  assert.deepEqual([stub.state.profiles.get(pid).title, stub.state.profiles.size, (await recipe(id)).aidenProfile.deviceProfileId], ["Second Name", n, pid]);
+  assert.equal((await api("POST", `aiden/recipes/${id}/delete`, {})).status, 200);
+});
+
 test("API: changed on the Aiden: said, taken over, and never written over unseen", async () => {
   const made = (await api("POST", "recipes", { name: "Café Evening", brewerId, method: "pourover", doseG: 20, waterG: 320, tempC: 94, notes: "Keep me", steps: [{ atSec: 0, label: "Bloom", targetWaterG: 60 }, { atSec: 45, label: "Pour", targetWaterG: 320 }],
     aiden: { profile: { ...A.readAidenProfile(program).profile, title: "Cafe Evening" } } })).body;

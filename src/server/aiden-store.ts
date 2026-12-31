@@ -15,6 +15,12 @@ export const aidenOf = (row: { aidenProfile?: string | null } | undefined): Reci
 export const storeAiden = (db: DB, id: number, a: RecipeAiden | null) =>
   db.prepare("UPDATE recipes SET aidenProfile=?, updatedAt=? WHERE id=?").run(a ? JSON.stringify(a) : null, nowIso(), id);
 
+/** Delete a recipe; its brews keep the name they recorded. */
+export const deleteRecipe = (db: DB, id: number) => db.transaction(() => {
+  db.prepare("UPDATE brews SET recipeId=NULL WHERE recipeId=?").run(id);
+  db.prepare("DELETE FROM recipes WHERE id=?").run(id);
+})();
+
 /** A stored profile as it goes into an export, or comes in from one (portableAiden). */
 export const portableAidenJson = (raw: string | null | undefined): string | null => {
   const a = aidenOf({ aidenProfile: raw });

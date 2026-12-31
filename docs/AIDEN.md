@@ -132,6 +132,11 @@ A recipe added this way is already on your Aiden: Brew setup has nothing to send
 changed, on the Aiden or in Brewlab: when you change how one brews (in the recipe editor, or for a brew in Brew setup), Brewlab asks and saves your version as a recipe of your own, “(mine)” after its name unless you
 renamed it. Its grind, amounts at the same ratio, coffee and notes are yours to change.
 
+**Rename.** Rename the recipe and choose *Save and send to Aiden*: the same one on your Aiden gets the new name. One renamed in Fellow's app is listed as changed here.
+
+**Delete.** Deleting a recipe that's on your Aiden (its ⋯ menu) can delete it there too: a switch, off to start with. If it was changed on the Aiden since, you see that first. If Fellow can't be reached, both stay. Fellow's own
+are never deleted from the Aiden.
+
 **Changed.** Recipes that no longer match what's on the Aiden are listed first, with what differs:
 
 | | You can |

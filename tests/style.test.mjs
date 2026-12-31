@@ -21,7 +21,7 @@ const DIALOGS = {
   "Setup.tsx": ["Filters for a new brewer: see library-recipes.mjs", "Recipes for a new brewer: see library-recipes.mjs"],
   "brew/Accessories.tsx": ["dialog: Accessory editor"],
   "brew/AidenProfile.tsx": ["Send to Aiden: see aiden.mjs", "Import a brew.link: see aiden.mjs"],
-  "brew/AidenSync.tsx": ["dialog: Sync with Aiden"],
+  "brew/AidenSync.tsx": ["dialog: Sync with Aiden", "dialog: Delete, also from the Aiden"],
   "brew/Assistant.tsx": ["dialog: Brewlab assistant"],
   "brew/BrewLog.tsx": ["Brew details", "dialog: Log a brew"],
   "brew/BrewPhotos.tsx": ["dialog: Brew photo"],

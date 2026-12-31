@@ -64,6 +64,46 @@ export function useOnAidenNow(recipe: Recipe | null, on: boolean | null): { stat
   return { ...(m ? { state: m.state, there: m.profile } : { state: "gone" as const, there: null }), checking: false };
 }
 
+/** Deleting a recipe that's on the Aiden: there too, when asked. The Aiden goes first, so when it can't be reached both stay. */
+export function AidenDeleteSheet({ recipe, onClose }: { recipe: Recipe; onClose: () => void }) {
+  const { reload, toast } = useData();
+  const { account } = useFellowAccount();
+  const [there, setThere] = useState(false), [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [seen, setSeen] = useState<AidenProfile | null>(null);
+  const a = recipe.aidenProfile!, name = a.deviceName ?? "your Aiden";
+  const del = async () => {
+    setBusy(true); setError(null);
+    try {
+      if (there) await api.post(`/api/aiden/recipes/${recipe.id}/delete`, seen ? { seen } : {});
+      else await api.del(`/api/recipes/${recipe.id}`);
+    } catch (e: any) {
+      setSeen(e instanceof ApiError ? e.body?.onAiden ?? null : null);
+      setError(!(e instanceof ApiError) ? UNREACHED : e.body?.onAiden ? null : `Nothing was deleted. ${e.message}`);
+      return setBusy(false);
+    }
+    toast(there ? `Deleted, also from ${name}` : "Recipe deleted");
+    onClose();
+    await reload(["recipes", "brews"]);
+  };
+  return (
+    <FullScreen title="Delete recipe" onClose={onClose}
+      footer={<div className="row"><button disabled={busy} onClick={onClose}>Cancel</button><button className="danger grow" disabled={busy} data-testid="aiden-delete" onClick={del}>{busy ? "Deleting…" : there ? "Delete both" : "Delete"}</button></div>}>
+      <div className="stack form grouped" data-testid="aiden-delete-sheet">
+        {error && <p className="error" role="alert">{error}</p>}
+        {seen && <section className="card stack" role="alert" data-testid="aiden-delete-changed"><h3>Changed on your Aiden since</h3><AidenChanges from={a.onMachine ?? a.profile} to={seen} /><p className="muted small">Nothing was deleted yet.</p></section>}
+        <section className="card stack">
+          <h3>{recipe.name}</h3>
+          <p className="muted small">Brews made with it keep their recipe name.</p>
+        </section>
+        {account?.connected ? <div className="group">
+          <Field label={`Also delete from ${name}`} htmlFor="ad-there"><Switch id="ad-there" checked={there} disabled={busy} onChange={(v) => { setThere(v); setSeen(null); setError(null); }} /></Field>
+        </div> : account && <p className="muted small">It stays on {name}. Connect your Fellow account to delete it there too.</p>}
+      </div>
+    </FullScreen>
+  );
+}
+
 export function AidenSyncSheet({ onClose, resume }: { onClose: () => void; /** As it was when the page reloaded (a phone folding). */ resume?: Record<string, any> }) {
   const { recipes, bags, reload, toast } = useData();
   const brewers = useAidenBrewers(), words = useProfileWords();

@@ -22,7 +22,7 @@ import { GrindInput } from "./GrindInput";
 import { FilterStackView, useStack } from "./FilterStack";
 import { askFellowsCopy, takenNames, AidenAmountFields, AidenBasketPick, AidenFitNotes, AidenProgramFields, AidenSendSheet, aidenCold, ImportBrewLink, onAiden, useAidenBrewers, takesAidenProfile } from "./AidenProfile";
 import { copyForChange, fellowsOwn, nothingToSend } from "../../shared/aidensync";
-import { AidenSyncSheet } from "./AidenSync";
+import { AidenDeleteSheet, AidenSyncSheet } from "./AidenSync";
 import { CoffeeJsonFlow, ShareCoffeeJson } from "./CoffeeJson";
 import { exportItem } from "../ItemsTransfer";
 import { AiDraftNote, AI_EDIT_NOTE, useReportEdits, type DraftProps } from "./AiDraft";
@@ -262,7 +262,9 @@ export function RecipeCard({ r, brews = [], onBrew, onEdit, onDuplicate, onEditG
       toast(e instanceof ApiError && e.status === 409 ? e.message : `Copy failed: ${e.message}`, e.status === 409 ? "ok" : "err");
     }
   };
+  const [deleting, setDeleting] = useState(false);
   const del = async () => {
+    if (canAiden && r.aidenProfile?.deviceProfileId && !fellowsOwn(r.aidenProfile)) return setDeleting(true);
     if (!confirm(`Delete "${r.name}"? Brews made with it keep their recipe name.${r.aidenProfile?.deviceProfileId ? " It stays on your Aiden." : ""}`)) return;
     await act(async () => {
       await api.del(`/api/recipes/${r.id}`);
@@ -348,6 +350,7 @@ export function RecipeCard({ r, brews = [], onBrew, onEdit, onDuplicate, onEditG
           </div>
         </div>
       )}
+      {deleting && <AidenDeleteSheet recipe={r} onClose={() => setDeleting(false)} />}
       {aiden && <AidenSendSheet recipe={r} auto={aiden === "send"} onClose={() => setAiden(null)} />}
       {sharingCj && <ShareCoffeeJson recipe={r} onClose={() => setSharingCj(false)} />}
     </article>

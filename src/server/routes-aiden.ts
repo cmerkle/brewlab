@@ -6,12 +6,12 @@ import { type DB, nowIso } from "./db.js";
 import { uidOf } from "./auth.js";
 import { recipeRow } from "./routes-brew.js";
 import { getSettings } from "./settings.js";
-import { aidenAmountProblem, aidenOf, storeAiden, nextAiden, takesAiden, aidenBehind, CHANGED_ELSEWHERE, NOT_AN_AIDEN } from "./aiden-store.js";
+import { aidenAmountProblem, deleteRecipe, aidenOf, storeAiden, nextAiden, takesAiden, aidenBehind, CHANGED_ELSEWHERE, NOT_AN_AIDEN } from "./aiden-store.js";
 import { aidenProblems, aidenTitle, basketOf, brewLinkId, profileBehind, readAidenProfile, recipeFingerprint, sameProfile, usualProfile, type AidenProfile, type RecipeAiden } from "../shared/aiden.js";
 import { fellowsOwn, movedOn, recipeFromMachine, recipeOnMachine, sameOnAiden, syncState } from "../shared/aidensync.js";
 import { asAidenRecipe } from "../shared/aidenfit.js";
 import { visibleRow } from "./sharing.js";
-import { FellowError, fellowAccount, setFellowAccount, fellowDevices, machineProfiles, profilesOnDevice, sendProfile, sharedProfile } from "./fellow.js";
+import { FellowError, fellowAccount, setFellowAccount, fellowDevices, machineProfiles, profilesOnDevice, removeProfile, sendProfile, sharedProfile } from "./fellow.js";
 
 export function aidenRouter(db: DB) {
   const r = express.Router();
@@ -246,6 +246,38 @@ export function aidenRouter(db: DB) {
       })();
       res.json(recipeOut(row.id));
     } catch (e) { fellowFail(res, e); }
+  });
+
+  /**
+   * Delete a recipe of yours and its profile on the Aiden (`seen`: what's there, when it was changed and that was looked at). The Aiden goes first:
+   * when that fails, both stay. Never Fellow's own, nor one another recipe is linked to.
+   */
+  r.post("/aiden/recipes/:id/delete", async (req, res) => {
+    const uid = uidOf(req), row = ownRecipe(req), a = aidenOf(row);
+    if (!row) return bad(res, "Recipe not found", 404);
+    if (!a?.deviceProfileId || !a.deviceId) return bad(res, "This recipe isn't on your Aiden.", 409);
+    if (fellowsOwn(a)) return bad(res, "Fellow's own can't be deleted from your Aiden.", 409);
+    if (!takesAiden(db, uid, row.brewerId)) return bad(res, NOT_AN_AIDEN, 409);
+    const shared = (db.prepare("SELECT id, aidenProfile FROM recipes WHERE id<>? AND aidenProfile IS NOT NULL").all(row.id) as { id: number; aidenProfile: string }[]).some((x) => { const o = aidenOf(x); return !!o && o.deviceProfileId === a.deviceProfileId && o.deviceId === a.deviceId; });
+    if (shared) return bad(res, "Another recipe uses the same one on your Aiden, so it wasn't deleted there.", 409);
+    const target = `${a.deviceId}|${a.deviceProfileId}`;
+    if (sending.has(uid) || writing.has(target)) return bad(res, "A recipe is being sent. Wait for it to finish.", 429);
+    sending.add(uid); writing.add(target);
+    try {
+      const all = await profilesOnDevice(uid, a.deviceId);
+      if (!all) return bad(res, "The Aiden it's on isn't on your Fellow account any more, so it can't be deleted there.", 409);
+      const at = all.find((m) => m.id === a.deviceProfileId);
+      if (at) {
+        if (at.group !== "yours") return bad(res, "Fellow's own can't be deleted from your Aiden.", 409);
+        if (!at.profile) return bad(res, "Brewlab can't read it as it is on your Aiden now. Delete it there in Fellow's app.", 409);
+        const known = a.onMachine ?? (a.stale ? null : a.profile), seen = req.body?.seen == null ? null : readAidenProfile(req.body.seen).profile;
+        if (!(known && sameOnAiden(known, at.profile)) && !(seen && sameOnAiden(seen, at.profile))) return res.status(409).json({ error: "It was changed on your Aiden since Brewlab last saw it.", onAiden: at.profile });
+        await removeProfile(uid, a.deviceId, a.deviceProfileId);
+      }
+      deleteRecipe(db, row.id);
+      res.json({ ok: true, deviceName: a.deviceName ?? null });
+    } catch (e) { fellowFail(res, e); }
+    finally { sending.delete(uid); writing.delete(target); }
   });
 
   /** A shared profile from a brew.link (to import as a recipe). */

@@ -38,7 +38,7 @@ export async function startFellowStub({ email = "pat@example.com", password = "c
     if (req.method === "GET" && !pid && state.holdList) await state.holdList();
     if (req.method === "GET" && !pid && state.listStatus) return send(res, state.listStatus, { message: "List failed" });
     if (req.method === "GET" && !pid) return send(res, 200, [...[...state.profiles].map(([id, p]) => ({ folder: "Custom", isDefaultProfile: false, ...p, id })), ...state.machine]);
-    if (state.machine.some((x) => x.id === pid) && req.method === "PATCH") return send(res, 403, { message: "Not yours" });
+    if (state.machine.some((x) => x.id === pid) && (req.method === "PATCH" || req.method === "DELETE")) return send(res, 403, { message: "Not yours" });
     // Names are unique on an Aiden, whoever's they are (`sameNames`: a test about something else).
     if (!state.sameNames && (req.method === "PATCH" || (req.method === "POST" && !pid)) && !share && [...[...state.profiles].map(([id, p]) => ({ ...p, id })), ...state.machine].some((x) => x.id !== pid && x.title === body?.title)) return send(res, 400, { message: `A profile with the name "${body.title}" already exists` });
     if (req.method === "POST" && !pid) {
@@ -49,6 +49,7 @@ export async function startFellowStub({ email = "pat@example.com", password = "c
       return send(res, 200, { ...body, id });
     }
     if (!state.profiles.has(pid)) return send(res, 404, { message: "No such profile" });
+    if (req.method === "DELETE" && !share) { if (state.deleteStatus) return send(res, state.deleteStatus, { message: "Delete failed" }); state.profiles.delete(pid); return send(res, 200, {}); }
     if (req.method === "PATCH" && !share) { state.profiles.set(pid, body); return send(res, 200, { ...body, id: pid }); }
     if (req.method === "POST" && share) {
       if (state.holdShare) await state.holdShare;

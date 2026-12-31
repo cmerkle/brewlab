@@ -154,6 +154,25 @@ const PAGES = [
       one("d1", "Lantern Roasters, Hillside Washed Heirloom Selection", "drops"), one("f1", "Light Roast", "fellow"), one("f2", "Odd One", "fellow", { profile: null, problem: "Ratio must be 1:14–20 in steps of 0.5." })] } }));
     await p.reload(); await p.getByRole("button", { name: "New recipe" }).first().click(); await p.getByTestId("add-aiden-sync").click();
     await p.getByTestId("aiden-group-drops").getByRole("checkbox").first().check(); } },
+  { name: "dialog: Delete, also from the Aiden", after: true, hash: "brew/recipes", dialog: true, act: async (p) => {
+    // A recipe as if it was sent.
+    const brewerId = await p.evaluate(async () => {
+      const aiden = async () => (await (await fetch("/api/gear")).json()).find((g) => g.profiles);
+      if (!(await aiden())) await fetch("/api/gear/from-catalog", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ catalogId: "fellow-aiden" }) });
+      return (await aiden()).id;
+    });
+    const profile = { profileType: 0, title: "Morning Cup", ratio: 16, bloomEnabled: true, bloomRatio: 3, bloomDuration: 45, bloomTemperature: 94, ssPulsesEnabled: true, ssPulsesNumber: 2, ssPulsesInterval: 30, ssPulseTemperatures: [94, 94], batchPulsesEnabled: true, batchPulsesNumber: 2, batchPulsesInterval: 30, batchPulseTemperatures: [94, 94] };
+    let id = null;
+    await p.route("**/api/aiden/account", (r) => r.fulfill({ json: { connected: true, email: "pat@example.com" } }));
+    await p.route("**/api/recipes", async (r) => {
+      const x = await r.fetch(), all = await x.json();
+      Object.assign(all[0], { name: "Morning Cup", brewerId, method: "pourover", aidenProfile: { profile, deviceId: "dev-1", deviceName: "Kitchen Aiden", deviceProfileId: "p1" } });
+      id = all[0].id;
+      await r.fulfill({ response: x, json: all });
+    });
+    await p.reload(); const card = p.locator("[data-testid^='recipe-']").filter({ has: p.getByTestId("recipe-toggle") }).filter({ hasText: "Morning Cup" }).first();
+    await card.waitFor(); await p.getByTestId(`recipe-${id}`).getByRole("button", { name: /^More actions/ }).click(); await p.getByRole("menuitem", { name: "Delete" }).dispatchEvent("click");
+    await p.getByTestId("aiden-delete-sheet").getByRole("switch").waitFor(); } },
   { name: "dialog: AeroPress caps", after: true, hash: "brew/gear/brewers", dialog: true, act: async (p) => {
     await p.locator("article").filter({ hasText: "AeroPress" }).first().getByRole("button", { name: "Edit" }).click(); await p.getByTestId("ge-baskets-add").click(); } },
   { name: "dialog: Brewer editor filters", hash: "brew/gear/brewers", dialog: true, act: async (p) => {

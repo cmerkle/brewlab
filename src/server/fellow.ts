@@ -108,6 +108,12 @@ export async function profilesOnDevice(uid: number, deviceId: string) {
   const device = (await fellowDevices(uid, account, false)).find((d) => d.id === deviceId);
   return device ? profilesOn(uid, device, account) : null;
 }
+/** Take one of the person's own profiles off their Aiden. Gone already is fine. The caller has looked at it first (never Fellow's own). */
+export async function removeProfile(uid: number, deviceId: string, id: string) {
+  listed.delete(uid);
+  const r = await asPerson(uid, "DELETE", `/devices/${encodeURIComponent(deviceId)}/profiles/${encodeURIComponent(id)}`);
+  if (r.status >= 400 && r.status !== 404) throw failed("deleting it from your Aiden", r);
+}
 /** Everything on the person's Aidens. Only reads. `fresh`: not the list from a moment ago. */
 export async function machineProfiles(uid: number, fresh = true) {
   const account = fellowAccount(uid);
