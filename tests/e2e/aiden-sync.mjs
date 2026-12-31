@@ -163,35 +163,67 @@ try {
   await page.getByTestId("aiden-done").waitFor();
   ok(stub.state.profiles.get("p70").ratio === 15 && stub.state.profiles.get("p70").bloomDuration === 60, "Update Aiden puts Brewlab's there");
 
-  // One of Fellow's, changed in Brewlab: added as your own under another name, and Fellow's stays.
-  const light = (await request("GET", "recipes")).find((r) => r.aidenProfile?.deviceProfileId === "plocal1");
-  await bloom(light.id, "1:00");
-  await openSync();
-  const give = page.getByTestId(`aiden-changed-${light.id}`).getByTestId("aiden-give");
-  ok(await give.innerText() === "Add as your own", "a changed one of Fellow's: Add as your own");
-  await give.click();
-  await page.getByTestId(`aiden-changed-${light.id}`).waitFor({ state: "detached" });
-  const added = [...stub.state.profiles.values()].filter((x) => /Light Roast/.test(x.title)), renamed = (await request("GET", "recipes")).find((r) => r.id === light.id);
-  ok(added.length === 1 && added[0].title === "Light Roast (mine)" && added[0].bloomDuration === 60 && renamed.name === "Light Roast (mine)" && !renamed.aidenProfile.stale, "it's on the Aiden once, as Light Roast (mine), and so is the recipe");
-  // Changed again, from its ⋯ menu: the same one is updated, and keeps its name.
-  await bloom(light.id, "0:50");
-  await recipes();
-  await page.getByTestId(`recipe-${light.id}`).getByRole("button", { name: /^More actions/ }).click();
-  await page.getByTestId("recipe-aiden").click();
-  await page.getByTestId("aiden-done").waitFor();
-  const after = [...stub.state.profiles.values()].filter((x) => /Light Roast/.test(x.title));
-  ok(after.length === 1 && after[0].bloomDuration === 50 && after[0].title === "Light Roast (mine)", "changed again, your copy is updated");
-  // A Drop from the ⋯ menu: the sheet says so, and ends on Done.
+  // One of Fellow's stays as it is. What the Aiden doesn't run saves on it as always; a change to its brew asks, and is a copy.
+  const named = async (n) => (await request("GET", "recipes")).find((r) => r.name === n), onIt = (n) => [...stub.state.profiles.values()].filter((x) => x.title === n);
+  const light = await named("Light Roast"), asked = [];
+  let answerYes = false;
+  page.on("dialog", (d) => { asked.push(d.message()); return answerYes ? d.accept() : d.dismiss(); });
+  const edit = async (id) => { await recipes(); const card = page.getByTestId(`recipe-${id}`); await card.getByTestId("recipe-toggle").click(); await card.getByRole("button", { name: "Edit", exact: true }).click(); await page.locator("#re-name").waitFor(); };
+  const saveIt = () => page.getByRole("button", { name: "Save recipe" }).click(), closed = () => page.locator("#re-name").waitFor({ state: "detached" });
+  await edit(light.id);
+  await page.fill("#re-notes", "Good in the morning");
+  await saveIt(); await closed();
+  ok(!asked.length && (await named("Light Roast")).notes === "Good in the morning" && !(await named("Light Roast")).aidenProfile.stale, "notes save on Fellow's own without asking");
+  await edit(light.id);
+  await page.fill("#ap-bdur", "1:00"); await page.locator("#ap-bdur").blur();
+  await saveIt();
+  await page.waitForTimeout(300);
+  ok(asked.length === 1 && /can't be changed/.test(asked[0]) && /Light Roast \(mine\)/.test(asked[0]) && await page.locator("#re-name").isVisible() && !(await named("Light Roast (mine)")), "changing how it brews asks; Cancel stays in the editor and saves nothing");
+  answerYes = true;
+  await saveIt(); await closed();
+  const own = await named("Light Roast (mine)"), orig = await named("Light Roast");
+  ok(own.id !== light.id && own.aidenProfile.profile.bloomDuration === 60 && own.aidenProfile.profile.title === "Light Roast (mine)" && !own.aidenProfile.deviceProfileId, "OK saves a copy, Light Roast (mine)");
+  ok(orig.id === light.id && orig.aidenProfile.deviceProfileId === "plocal1" && !orig.aidenProfile.stale && JSON.stringify(orig.aidenProfile.profile) === JSON.stringify(light.aidenProfile.profile), "and Fellow's stays as it was");
+  const sendIt = async (id) => { await recipes(); await page.getByTestId(`recipe-${id}`).getByRole("button", { name: /^More actions/ }).click(); await page.getByTestId("recipe-aiden").click(); await page.getByTestId("aiden-done").waitFor(); };
+  await sendIt(own.id);
+  await bloom(own.id, "0:50");
+  await sendIt(own.id);
+  ok(asked.length === 2 && onIt("Light Roast (mine)").length === 1 && onIt("Light Roast (mine)")[0].bloomDuration === 50, "your copy is changed and sent as any recipe, once on the Aiden");
+
+  // Changed for a brew, in Brew setup: the same, and the brew is the copy's.
+  await brew(light.id);
+  await page.getByText(/is on Kitchen Aiden/).waitFor();
+  await page.fill("#sd-temp", "90"); await page.locator("#sd-temp").blur();
+  answerYes = false;
+  await page.getByTestId("aiden-setup-send").click();
+  ok(asked.length === 3 && /mine 2/.test(asked[2]) && await page.getByTestId("aiden-setup").isVisible() && !(await named("Light Roast (mine 2)")), "a change in Brew setup asks before anything is sent");
+  answerYes = true;
+  await page.getByTestId("aiden-setup-send").click();
+  await page.getByTestId("aiden-log").click();
+  await page.getByRole("button", { name: /^Save/ }).last().click();
+  const second = await named("Light Roast (mine 2)");
+  await page.waitForFunction(async (id) => (await (await fetch("/api/brews")).json()).some((b) => b.recipeId === id && b.recipeName === "Light Roast (mine 2)"), second.id);
+  const after = await named("Light Roast");
+  ok(second.tempC === 90 && second.aidenProfile.deviceProfileId && !second.aidenProfile.oneOff && onIt("Light Roast (mine 2)").length === 1 && after.aidenProfile.deviceProfileId === "plocal1" && after.tempC === light.tempC, "it's brewed and logged as your copy, and Fellow's is still there");
+
+  // One changed by an older app: added as your own under another name, and the original can be added again.
   const d = (await request("GET", "recipes")).find((r) => r.id === drop.id);
-  await bloom(d.id, "1:00");
-  await recipes();
-  await page.getByTestId(`recipe-${d.id}`).getByRole("button", { name: /^More actions/ }).click();
-  await page.getByTestId("recipe-aiden").click();
+  await request("PUT", `recipes/${d.id}/aiden`, { profile: { ...d.aidenProfile.profile, bloomDuration: 60 } });
+  await openSync();
+  const give = page.getByTestId(`aiden-changed-${d.id}`).getByTestId("aiden-give");
+  ok(await give.innerText() === "Add as your own", "one changed before: Add as your own");
+  await give.click();
   await page.getByTestId("aiden-as-own").waitFor();
-  await page.getByTestId("aiden-done").waitFor();
   await checkSpacing(page, "added as your own");
+  await shot("6a-fit");
+  await page.getByTestId("aiden-send").click();
+  await page.getByTestId(`aiden-changed-${d.id}`).waitFor({ state: "detached" });
   await shot("6-own");
-  ok((await request("GET", "recipes")).find((r) => r.id === d.id).name.endsWith("(mine)"), "a changed Drop is added as your own too");
+  await page.getByTestId("aiden-group-drops").getByRole("checkbox", { name: /Hillside/ }).check();
+  await page.getByTestId("aiden-sync-add").click();
+  await page.getByTestId("aiden-sync").waitFor({ state: "detached" });
+  const drops = (await request("GET", "recipes")).filter((r) => /Hillside/.test(r.name));
+  ok(drops.length === 2 && drops.find((r) => r.id === d.id).name.endsWith("(mine)") && drops.find((r) => r.id !== d.id).aidenProfile.deviceProfileId === "d1", "and the Drop can be added again beside it");
 
   // A ratio the recipe's water doesn't suit: the new amount is listed before it's taken over.
   const big = (await request("GET", "recipes")).find((r) => r.id === mine.id);

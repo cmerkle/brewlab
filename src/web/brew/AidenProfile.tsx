@@ -18,7 +18,7 @@ import { RecipeEditor } from "./Recipes";
 import { Seg } from "../parts";
 import { useBasketNoun } from "./BasketSelect";
 import { useFilterCatalog } from "./Filters";
-import { fellowsOwn, ownName } from "../../shared/aidensync";
+import { fellowsOwn, mineName, ownName, recipeFromMachine } from "../../shared/aidensync";
 import { AidenChanges, usePull, type useOnAidenNow } from "./AidenSync";
 
 /** Brewers you can see that take Aiden profiles. */
@@ -514,24 +514,33 @@ function LinkPanel({ a, recipeName }: { a: RecipeAiden; recipeName: string }) {
   );
 }
 
+/** Fellow's own recipes stay as they are: a change is offered as a copy of the person's. */
+export const askFellowsCopy = (name: string) => confirm(`Fellow's own recipes can't be changed. Save your version as “${name}”?`);
+/** A brew that changes one of Fellow's. */
+export const changesFellows = (r: Recipe, run: { profile: AidenProfile; usual: AidenProfile }) => fellowsOwn(r.aidenProfile) && !sameProfile(run.usual, run.profile);
+
 /**
  * Puts a recipe on the Aiden and makes its brew.link. Nothing is edited here (that's the recipe): it starts by itself when it was asked
  * for (`auto`) and there's nothing to decide, and otherwise says what's needed: an account, which Aiden, or changes to look at first.
  */
-export function AidenSendSheet({ recipe, onClose, onSent, run = null, auto = false, seen = null }: { recipe: Recipe; onClose: () => void;
+export function AidenSendSheet({ recipe, onClose, onSent, run = null, auto = false, seen = null, onCopied }: { recipe: Recipe; onClose: () => void;
   /** Brew setup: this brew's program, and the recipe's own (kept, when they differ, to put back later). */ run?: { profile: AidenProfile; usual: AidenProfile; basket: AidenBasket } | null;
+  /** A changed one of Fellow's was saved as a copy: the brew goes on with that. */ onCopied?: (r: Recipe) => void;
   auto?: boolean; /** What was changed on the Aiden, seen before choosing to replace it. */ seen?: AidenProfile | null; /** Go on once it is on the Aiden, with what that is. */ onSent?: (r: Recipe, sent: AidenProfile) => void }) {
-  const { reload, toast, settings } = useData();
+  const { reload, toast, settings, recipes } = useData();
   const { account, setAccount, demo, unreached, retry } = useFellowAccount();
   const words = useProfileWords();
   const [saved, setSaved] = useState<RecipeAiden | null>(recipe.aidenProfile ?? null);
   // The recipe as the Aiden brews it, worked out once: sending saves it, and must not change what this says.
   // One of Fellow's, changed: added as the person's own, under its own name.
-  const [mine, setMine] = useState(() => ownName(recipe));
+  // Changed in Brew setup, it's a recipe of its own, and Fellow's stays in Brewlab too.
+  const [copyAs] = useState(() => (run && changesFellows(recipe, run) ? mineName(recipe.name, recipes.filter((x) => x.mine !== false).map((x) => x.name)) : null));
+  const id = useRef(recipe.id);
+  const [mine, setMine] = useState(() => copyAs ?? ownName(recipe));
   const [fit] = useState(() => asAidenRecipe({ ...recipe, name: mine ?? recipe.name }, recipe.aidenProfile, settings.aidenWater));
   const [asOwn] = useState(mine);
   const named = (x: AidenProfile) => (asOwn ? { ...x, title: aidenTitle(asOwn) } : x);
-  const usual = named(run?.usual ?? fit.profile!), p = named(run?.profile ?? usual), oneOff = !sameProfile(usual, p);
+  const usual = named((copyAs ? run!.profile : run?.usual) ?? fit.profile!), p = named(run?.profile ?? usual), oneOff = !sameProfile(usual, p);
   const [notes, setNotes] = useState(fit.notes);
   const [devices, setDevices] = useState<{ id: string; name: string }[] | null>(null);
   const [deviceId, setDeviceId] = useState<string>("");
@@ -555,10 +564,20 @@ export function AidenSendSheet({ recipe, onClose, onSent, run = null, auto = fal
   const rev = useRef(recipe.updatedAt), wrote = useRef(false);
   const save = async () => {
     if (same && !!saved.oneOff === oneOff) return;
+    if (copyAs && id.current === recipe.id) {
+      const x = recipeFromMachine({ name: copyAs, profile: p, cold: null }, run!.basket, settings.aidenWater, recipe);
+      if (!x) throw new ApiError("No amount on your Aiden's dial suits its ratio.", 400, null);
+      const body = { ...recipe, ...x, favorite: false };
+      const r = await api.post<Recipe>("/api/recipes", { ...body, aiden: { profile: p, fromRecipe: recipeFingerprint(body) } });
+      id.current = r.id; rev.current = r.updatedAt; wrote.current = true;
+      setSaved(r.aidenProfile ?? null); setNotes([]); setMine(null);
+      await reload(["recipes"]);
+      return onCopied?.(r);
+    }
     const body = { ...recipe, ...(asOwn ? { name: asOwn } : {}), ...(notes.length ? { doseG: fit.doseG, waterG: fit.waterG, tempC: fit.tempC, method: fit.method, steps: fit.steps } : {}) };
     const aiden = { profile: p, ...(oneOff ? { oneOff: usual } : {}), fromRecipe: recipeFingerprint(body) }, ifUpdatedAt = rev.current;
     // The recipe and what the Aiden runs are one thing: what had to change for it (listed above the button) is saved in the recipe too.
-    const r = notes.length || mine ? await api.put<Recipe>(`/api/recipes/${recipe.id}`, { ...body, aiden, ifUpdatedAt }) : await api.put<Recipe>(`/api/recipes/${recipe.id}/aiden`, { ...aiden, ifUpdatedAt });
+    const r = notes.length || mine ? await api.put<Recipe>(`/api/recipes/${id.current}`, { ...body, aiden, ifUpdatedAt }) : await api.put<Recipe>(`/api/recipes/${id.current}/aiden`, { ...aiden, ifUpdatedAt });
     rev.current = r.updatedAt; wrote.current = true;
     setSaved(r.aidenProfile ?? null); setNotes([]); setMine(null);
   };
@@ -569,7 +588,7 @@ export function AidenSendSheet({ recipe, onClose, onSent, run = null, auto = fal
     setBusy(true); setError(null); setConflict(null);
     try {
       await save();
-      const out = await api.post<{ recipe: Recipe; deviceName: string; sent: AidenProfile }>(`/api/aiden/recipes/${recipe.id}/send`, { expect: p, ...(deviceId ? { deviceId } : {}), ...(retryCreate ? { retryCreate } : {}), ...(replace ? { overwrite: replace } : {}) });
+      const out = await api.post<{ recipe: Recipe; deviceName: string; sent: AidenProfile }>(`/api/aiden/recipes/${id.current}/send`, { expect: p, ...(deviceId ? { deviceId } : {}), ...(retryCreate ? { retryCreate } : {}), ...(replace ? { overwrite: replace } : {}) });
       setSaved(out.recipe.aidenProfile ?? null); setDevices(null);
       await reload(["recipes"]);
       toast(`Sent to ${out.deviceName}; brew.link ready`);
@@ -619,7 +638,7 @@ export function AidenSendSheet({ recipe, onClose, onSent, run = null, auto = fal
             ? <button type="submit" form="ap-connect" className="primary grow" disabled={signingIn} data-testid="aiden-connect">{signingIn ? "Connecting…" : "Connect and send"}</button>
             : <button className="primary grow" onClick={openConnect}>Connect Fellow to send</button>)}
           {conflict && !busy && <>
-            <button className="grow" data-testid="aiden-keep-machine" disabled={pulling} onClick={async () => { const r = await pull({ id: recipe.id, updatedAt: rev.current }, conflict); if (typeof r === "string") { setConflict(null); setError(r); setReveal({ what: "error" }); } else onClose(); }}>Update recipe</button>
+            <button className="grow" data-testid="aiden-keep-machine" disabled={pulling} onClick={async () => { const r = await pull({ id: id.current, updatedAt: rev.current }, conflict); if (typeof r === "string") { setConflict(null); setError(r); setReveal({ what: "error" }); } else onClose(); }}>Update recipe</button>
             <button className="primary grow" data-testid="aiden-keep-brewlab" disabled={pulling} onClick={() => send(false, conflict)}>Update Aiden</button>
           </>}
           {!demo && unreached && <button className="primary grow" data-testid="aiden-retry" onClick={retry}>Try again</button>}

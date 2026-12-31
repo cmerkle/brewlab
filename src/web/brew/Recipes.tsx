@@ -15,13 +15,13 @@ import { FilterSelect } from "./FilterSelect";
 import { DrinkFields, drinkValue } from "./Drink";
 import { MetricCards, MetricIcon, StepList, grindMetric, type Metric } from "../cards";
 import { CoffeeField } from "./CoffeeField";
-import { AIDEN_START, BASKETS, BASKET_METHOD, recipeFingerprint, type AidenBasket, sameProfile, type AidenProfile } from "../../shared/aiden";
+import { AIDEN_START, aidenTitle, BASKETS, BASKET_METHOD, recipeFingerprint, type AidenBasket, sameProfile, type AidenProfile } from "../../shared/aiden";
 import { asAidenRecipe, withProgram } from "../../shared/aidenfit";
 import { httpUrl } from "../../shared/url";
 import { GrindInput } from "./GrindInput";
 import { FilterStackView, useStack } from "./FilterStack";
-import { AidenAmountFields, AidenBasketPick, AidenFitNotes, AidenProgramFields, AidenSendSheet, aidenCold, ImportBrewLink, onAiden, useAidenBrewers, takesAidenProfile } from "./AidenProfile";
-import { fellowsOwn } from "../../shared/aidensync";
+import { askFellowsCopy, AidenAmountFields, AidenBasketPick, AidenFitNotes, AidenProgramFields, AidenSendSheet, aidenCold, ImportBrewLink, onAiden, useAidenBrewers, takesAidenProfile } from "./AidenProfile";
+import { copyForChange, fellowsOwn } from "../../shared/aidensync";
 import { AidenSyncSheet } from "./AidenSync";
 import { CoffeeJsonFlow, ShareCoffeeJson } from "./CoffeeJson";
 import { exportItem } from "../ItemsTransfer";
@@ -576,17 +576,21 @@ export function RecipeEditor({ recipe, copyOf, onClose, draft, onBrew, initial, 
     const stepsOf = (steps: Step[] | undefined) => JSON.stringify((steps ?? []).map((x) => ({ ...x, detail: x.detail || null })));
     const aiSteps = !isAiden && aiEdit && recipe != null && stepsOf(f.steps) !== stepsOf(recipe.steps);
     if ((draft || initial || aiSteps) && !(cold && !out.steps.length)) { const problem = validateBrewPlan(out.name, out.doseG, out.waterG, finalSteps); if (problem) { showPlanError(problem); return; } }
+    // One of Fellow's stays as it is: a change to what the Aiden runs is saved as a copy.
+    const now = recipe && savedId === recipe.id ? allRecipes.find((x) => x.id === recipe.id) ?? recipe : null;
+    const copyAs = copyForChange(now, fitted?.profile ?? null, out.name, allRecipes.filter((x) => x.mine !== false).map((x) => x.name));
+    if (copyAs && !askFellowsCopy(copyAs)) return;
     setSaving(true);
     try {
-      const body = { ...out, ...finalTarget, coffee: f.coffee || null, notes: f.notes || null, basket: basketNow, puckPrep: prepPayload(f.puckPrep), accessories: accessoriesPayload(f.accessories),
+      const body = { ...out, ...(copyAs ? { name: copyAs } : {}), ...finalTarget, coffee: f.coffee || null, notes: f.notes || null, basket: basketNow, puckPrep: prepPayload(f.puckPrep), accessories: accessoriesPayload(f.accessories),
         steps: finalSteps.map((s) => ({ ...s, detail: s.detail || null })), ...(carried && savedId == null ? { coffeejson: carried } : {}) };
       // What the Aiden runs is saved with the recipe, in one go. Imported and unchanged, its brew.link still gives it.
-      const profile = fitted?.profile ?? null;
+      const profile = fitted?.profile ? { ...fitted.profile, ...(copyAs ? { title: aidenTitle(copyAs) } : {}) } : null;
       const aiden = profile ? { aiden: { profile, ...(aidenLink && aidenDraft && sameProfile(profile, aidenDraft) ? { link: aidenLink } : {}), fromRecipe: recipeFingerprint({ ...body, doseG: body.doseG ?? 0, waterG: body.waterG ?? 0 }) } } : {};
-      const saved = savedId != null ? await api.put<Recipe>(`/api/recipes/${savedId}`, { ...body, ...aiden }) : await api.post<Recipe>("/api/recipes", { ...body, ...aiden });
+      const saved = savedId != null && !copyAs ? await api.put<Recipe>(`/api/recipes/${savedId}`, { ...body, ...aiden }) : await api.post<Recipe>("/api/recipes", { ...body, ...aiden });
       setSavedId(saved.id); initialForm.current = JSON.stringify(f); savedTiming.current = timePct;
       await reload(["recipes", "water"]);
-      toast("Recipe saved");
+      toast(copyAs ? `Saved as “${copyAs}”` : "Recipe saved");
       onSaved?.(saved.id);
       // A recommendation stays open after saving, so Brew now is still one tap away.
       if (then === "brew") brewNow("timer", saved.id);

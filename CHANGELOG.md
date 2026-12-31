@@ -6,7 +6,7 @@
   they become recipes you can brew and log. They count as already on the Aiden, so there's nothing to send.
 - **Changes go both ways.** When a recipe was changed on the Aiden or in Fellow's app, Brewlab shows what differs and updates the recipe with one tap, in *Sync with Aiden* and in Brew setup.
   The recipe keeps its water, coffee, grind and notes. If both sides changed, you choose which one to keep, and sending never replaces a change you haven't seen.
-- Fellow's own profiles are never changed: if you change one and send it, it goes on your Aiden as your own, with “(mine)” after its name.
+- Fellow's own profiles are never changed: when you change how one brews, Brewlab asks and saves your version as a copy, with “(mine)” after its name. The original stays.
 - Messages at the bottom of the screen have the same glass look as the ⋯ menus, with a ✓ or a red ! in front.
 
 ## 0.29.0

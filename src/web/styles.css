@@ -468,6 +468,9 @@ input.invalid { border-color: var(--danger); }
 .import .row input { flex: 1; }
 .error { background: color-mix(in srgb, var(--danger) 12%, transparent); color: var(--danger); border-radius: var(--radius); padding: 10px 12px; font-weight: 500; }
 .note { background: var(--warn-soft); color: var(--warn); border-radius: var(--radius); padding: 10px 12px; font-size: var(--fs-secondary); display: block; }
+/* A list in a note: close under its line, even with the note's own edges. */
+.note > ul { margin: 4px 0 0; padding-left: 20px; }
+.note:has(> ul) > p { margin: 0; }
 .ok-box { background: var(--ok-soft); color: var(--text); border-radius: var(--radius); padding: 10px 12px; }
 pre { white-space: pre-wrap; font-size: var(--fs-small); max-height: 200px; overflow: auto; }
 code.whole { user-select: all; }

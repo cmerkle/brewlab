@@ -37,6 +37,7 @@ import { Photo, RemovablePhoto } from "./BrewPhotos";
 import { plainText } from "../../shared/assistant";
 import { grindFor, methodOf } from "../grindui";
 import { AIDEN_PROFILES, type AidenProfile } from "../../shared/aiden";
+import { fellowsOwn } from "../../shared/aidensync";
 import { useBrewVocab } from "./Advice";
 import { stepWord } from "../../shared/suggest";
 
@@ -544,6 +545,7 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
     if (kind === "filters" && f.material && f.material !== was.material && was.left != null) return "a counted filter's material";
     // How it's brewed on an Aiden has to be something the Aiden takes: the editor makes it so, and shows it.
     if (kind === "recipes" && (d.aidenProfile || ["doseG", "waterG", "tempC", "steps", "method", "brewerId"].some((k) => k in f)) && gear.some((g) => g.id === (f.brewerId ?? was.brewerId) && g.profiles === AIDEN_PROFILES)) return "how it's brewed on the Aiden";
+    if (kind === "recipes" && f.name && fellowsOwn(was.aidenProfile)) return "one of Fellow's own";
     if (kind === "recipes" && f.steps) return validateBrewPlan(f.name ?? was.name, f.doseG ?? was.doseG, f.waterG ?? was.waterG, f.steps);
     if (kind === "recipes" && stepsFollowWater(f, was) && hasUnscaledQuantities(was.steps ?? [])) return "steps with written quantities";
     return null;

@@ -85,6 +85,27 @@ test("a Stash bag is offered only when one clearly fits", () => {
   assert.equal(S.bagForProfile("Lantern Roasters, Hillside", [{ ...bags[0], finishedDate: "2026-01-01" }]), null);
 });
 
+test("once a changed one of Fellow's went on as your own, Fellow's can be added again", () => {
+  const m = { ...S.readMachineProfile(light), id: "plocal1", deviceId: "dev-1" }, p = m.profile;
+  const changed = { ...p, bloomDuration: 20 };
+  const r = (id, more) => ({ name: "Light Roast", aidenProfile: { profile: changed, onMachine: changed, ...more, deviceId: "dev-1", deviceProfileId: id, source: { deviceId: "dev-1", profileId: "plocal1", group: "fellow" } } });
+  assert.equal(S.recipeOnMachine(m, [r("plocal1")]).how, "linked");
+  assert.equal(S.recipeOnMachine(m, [r("p5")]), null);
+  assert.equal(S.recipeOnMachine(m, [r("p5", { oneOff: p })]).how, "linked", "changed for one brew only: still Fellow's");
+});
+
+test("changing how one of Fellow's brews asks for a copy; anything else, or a recipe of your own, doesn't", () => {
+  const p = S.readMachineProfile(light).profile, a = { profile: p, onMachine: p, deviceProfileId: "plocal1", source: { deviceId: "dev-1", profileId: "plocal1", group: "fellow" } }, r = { name: "Light Roast", aidenProfile: a };
+  const other = { ...p, bloomDuration: p.bloomDuration + 5 };
+  assert.equal(S.copyForChange(r, { ...p }, "Light Roast", []), null);
+  assert.equal(S.copyForChange(r, other, "Light Roast", ["Light Roast"]), "Light Roast (mine)");
+  assert.equal(S.copyForChange(r, other, "Light Roast", ["light roast (MINE)"]), "Light Roast (mine 2)");
+  assert.equal(S.copyForChange(r, { ...other, title: "Sunday" }, "Sunday", []), "Sunday");
+  assert.equal(S.copyForChange(r, null, "Light Roast", []), "Light Roast (mine)", "another brewer");
+  assert.equal(S.copyForChange({ ...r, aidenProfile: { ...a, deviceProfileId: "p5" } }, other, "Light Roast", []), null);
+  assert.equal(S.copyForChange(null, other, "New", []), null);
+});
+
 test("a changed one of Fellow's gets a name of its own, once", () => {
   const p = S.readMachineProfile(light).profile, a = { profile: p, onMachine: p, deviceProfileId: "plocal1", source: { deviceId: "dev-1", profileId: "plocal1", group: "fellow" } };
   assert.equal(S.ownName({ name: "Light Roast", aidenProfile: a }), "Light Roast (mine)");

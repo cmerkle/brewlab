@@ -49,8 +49,21 @@ export const fellowsOwn = (a: Pick<RecipeAiden, "source" | "deviceProfileId"> | 
 export function ownName(r: { name: string; aidenProfile?: RecipeAiden | null }): string | null {
   const a = r.aidenProfile;
   if (!fellowsOwn(a) || aidenTitle(r.name) !== a!.onMachine?.title) return null;
-  const tail = " (mine)";
-  return r.name.slice(0, AIDEN_LIMITS.titleMax - tail.length).trim() + tail;
+  return mineName(r.name);
+}
+/** "Light Roast (mine)", short enough for the Aiden; "(mine 2)" when that's taken. */
+export function mineName(name: string, taken: readonly string[] = []): string {
+  const used = new Set(taken.map((x) => x.toLowerCase()));
+  for (let n = 1; ; n++) {
+    const tail = n > 1 ? ` (mine ${n})` : " (mine)", to = name.slice(0, AIDEN_LIMITS.titleMax - tail.length).trim() + tail;
+    if (!used.has(to.toLowerCase())) return to;
+  }
+}
+/** The name for a copy when `next` would change a recipe that is one of Fellow's (their own are kept as they are); null when it can be saved as it is. */
+export function copyForChange(r: { name: string; aidenProfile?: RecipeAiden | null } | null | undefined, next: AidenProfile | null, name: string, taken: readonly string[]): string | null {
+  const a = r?.aidenProfile;
+  if (!a || !fellowsOwn(a) || (next && sameOnAiden(next, usualProfile(a)))) return null;
+  return name.trim() && name.trim() !== r!.name ? name.trim() : mineName(r!.name, taken);
 }
 
 /** Which side changed since they were the same. `both` also when that isn't known (sent before Brewlab kept it). */
@@ -123,7 +136,9 @@ export function recipeFromMachine(m: Pick<MachineProfile, "name" | "profile" | "
 /** How a recipe of yours goes with a profile on the Aiden: `linked` (one is the other), or `twin` (the same, but Brewlab doesn't know it's there). */
 export function recipeOnMachine<R extends { name: string; method?: string | null; aidenProfile?: RecipeAiden | null }>(m: MachineProfile & { deviceId: string }, recipes: readonly R[]): { recipe: R; how: "linked" | "twin" } | null {
   const at = (x: { deviceId?: string | null; profileId?: string | null } | null | undefined) => x?.deviceId === m.deviceId && x.profileId === m.id;
-  const linked = recipes.find((r) => at({ deviceId: r.aidenProfile?.deviceId, profileId: r.aidenProfile?.deviceProfileId })) ?? recipes.find((r) => at(r.aidenProfile?.source));
+  // Changed for one brew, a recipe made from one of Fellow's is still that one. Changed for good, it's your own, and Fellow's can be added again.
+  const still = (a: RecipeAiden | null | undefined) => at(a?.source) && !!m.profile && sameOnAiden(usualProfile(a!), m.profile);
+  const linked = recipes.find((r) => at({ deviceId: r.aidenProfile?.deviceId, profileId: r.aidenProfile?.deviceProfileId })) ?? recipes.find((r) => still(r.aidenProfile));
   if (linked) return { recipe: linked, how: "linked" };
   // Not known to be on it, or a send whose answer was lost: then this may be what it made.
   const maybeThere = (a: RecipeAiden) => (a.createPending ? a.createPending.deviceId === m.deviceId : !a.deviceProfileId);

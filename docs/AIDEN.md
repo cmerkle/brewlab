@@ -129,7 +129,8 @@ water, coffee or grind, so a recipe starts with a common amount for that basket 
 Stash, you can link the two. Fellow's Cold Brew becomes a cold brew recipe. A profile Brewlab can't take says why.
 
 A recipe added this way is already on your Aiden: Brew setup has nothing to send. It stays in Brewlab when a Drop leaves the Aiden, and Brew setup says it isn't there any more. Fellow's own profiles are never
-changed: if you change the recipe and send it, it goes on your Aiden as your own (**Add as your own**), and the recipe gets “(mine)” after its name unless you renamed it, so there aren't two alike.
+changed, on the Aiden or in Brewlab: when you change how one brews (in the recipe editor, or for a brew in Brew setup), Brewlab asks and saves your version as a recipe of your own, “(mine)” after its name unless you
+renamed it. Its grind, amounts at the same ratio, coffee and notes are yours to change.
 
 **Changed.** Recipes that no longer match what's on the Aiden are listed first, with what differs:
 

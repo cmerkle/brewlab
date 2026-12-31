@@ -52,7 +52,7 @@ import { usedFilter } from "../shared/filtertime.js";
 import { keptProgram, type TrialRecipe, changedTrialFields, recipeEditsFromTrial, sameTrialPours, sameTrialSetup } from "../shared/brew-trial.js";
 import { asTrial, grinderOf, makeSuggestion, visibleSuggestionFor, pendingFor } from "./advice.js";
 import { AIDEN_LIMITS, AIDEN_PROFILES, PROFILE_FORMATS, aidenBrewText, aidenLimitsText, aidenProblems, BASKET_METHOD, basketOf, basketTemp, maxDose, checkAidenProfile, portableAiden, pulsesLogged, readAidenProfile, recipeFingerprint, sameProfile, shiftProfileTemp, usualProfile, type AidenProfile, type ProfileSource, type RecipeAiden } from "../shared/aiden.js";
-import { movedOn } from "../shared/aidensync.js";
+import { fellowsOwn, movedOn } from "../shared/aidensync.js";
 import { aidenAmountProblem, aidenBehind, aidenOf, CHANGED_ELSEWHERE, nextAiden, portableAidenJson, storeAiden } from "./aiden-store.js";
 
 const j = (v: unknown) => (v == null ? null : JSON.stringify(v));
@@ -1221,6 +1221,7 @@ export function brewRouter(db: DB) {
       const recipe = recipeRow(rec) as TrialRecipe & ProfileSource; // numbers as the client has them (grind settings are stored as text)
       const { edits } = recipeEditsFromTrial(recipe, brew, f.changes, grinderOf(db, rec.grinderId));
       if (!edits.length) return { status: 409, error: "The recipe already has this change." };
+      if (fellowsOwn(aidenOf(rec)) && edits.some((e) => ["tempC", "doseG", "waterG", "pulses"].includes(e.field))) return { status: 409, error: "Fellow's own recipes can't be changed. Save it as a new recipe." };
       if (JSON.stringify(edits) !== JSON.stringify(shown)) return { status: 409, error: "The recipe changed since this was shown. Check the changes again.", edits };
       const next: any = { ...recipe };
       for (const e of edits) {
