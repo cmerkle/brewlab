@@ -526,7 +526,7 @@ function FreshnessSettingsCard() {
       {f.fromRatings && (
         <div className="pref-row">
           <label htmlFor="fr-good">Rated well from</label>
-          <select id="fr-good" value={f.goodRating} onChange={(e) => save({ goodRating: Number(e.target.value) })}>
+          <select id="fr-good" className="pref-select" value={f.goodRating} onChange={(e) => save({ goodRating: Number(e.target.value) })}>
             {[3, 3.5, 4, 4.5, 5].map((r) => <option key={r} value={r}>{fmtRating(r)}★</option>)}
           </select>
         </div>
@@ -854,7 +854,7 @@ function RoastNudgeSettings() {
           </details>
           <div className="pref-row">
             <label htmlFor="rn-baseline">Recipes without a roast are for</label>
-            <select id="rn-baseline" value={cfg.baseline} onChange={(e) => save({ baseline: e.target.value })}>
+            <select id="rn-baseline" className="pref-select" value={cfg.baseline} onChange={(e) => save({ baseline: e.target.value })}>
               {vocab.roastLevels.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
             </select>
           </div>

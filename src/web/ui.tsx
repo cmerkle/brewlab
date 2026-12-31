@@ -517,7 +517,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       {createPortal(
         <div className="toasts" role="status" aria-live="polite" data-dialog-exempt="">
           {toasts.map((t) => (
-            <div key={t.id} className={`toast ${t.kind}`} onClick={() => setToasts((l) => l.filter((x) => x.id !== t.id))}>{t.msg}{t.action && <button type="button" className="link" onClick={t.action.run}>{t.action.label}</button>}</div>
+            <div key={t.id} className={`toast ${t.kind}`} onClick={() => setToasts((l) => l.filter((x) => x.id !== t.id))}><span>{t.msg}</span>{t.action && <button type="button" className="link" onClick={t.action.run}>{t.action.label}</button>}</div>
           ))}
         </div>,
         document.body,
@@ -1309,7 +1309,7 @@ export function Menu({ items, label = "More actions", icon, primary }: { items: 
 
 /** Title-bar actions. The App renders the buttons for the current route itself (so they can't
     go missing); a button fires a named action and the visible page handles it. */
-export type PageAction = "new-recipe" | "open-coffeejson" | "add-library-recipes" | "add-bag" | "log-brew" | "use-coffee" | "add-caffeine" | "add-gear" | "add-custom-gear" | "add-water" | "add-own-water" | "import-brewlink";
+export type PageAction = "new-recipe" | "open-coffeejson" | "add-library-recipes" | "add-bag" | "log-brew" | "use-coffee" | "add-caffeine" | "add-gear" | "add-custom-gear" | "add-water" | "add-own-water" | "import-brewlink" | "sync-aiden";
 export const fireAction = (name: PageAction) => window.dispatchEvent(new CustomEvent("brewlab:action", { detail: name }));
 export function useAction(name: PageAction, fn: () => void) {
   const ref = useRef(fn);

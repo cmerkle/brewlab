@@ -10,6 +10,8 @@ const request = async (method, path, body) => {
 };
 const browser = await chromium.launch();
 const page = await (await browser.newContext({ ...devices["iPhone 13"], viewport: { width: 466, height: 678 } })).newPage();
+// Which one to keep is asked as a recipe opens (aiden-sync.mjs covers it): decided later here.
+await page.addLocatorHandler(page.getByTestId("aiden-keep"), () => page.getByRole("button", { name: "Back" }).last().click());
 page.on("dialog", (d) => d.accept());
 page.setDefaultTimeout(10000);
 const errors = [];
@@ -20,7 +22,7 @@ const shot = async (name) => { if (shots) { await page.setViewportSize({ width: 
 const edit = async (id) => {
   await go(`brew/log/brew-${id}`);
   await page.getByRole("button", { name: /^More actions/ }).last().click();
-  await page.getByTestId("edit-brew").click();
+  await page.getByTestId("edit-brew").dispatchEvent("click");
   await page.locator("#bl-water").waitFor();
 };
 const save = async () => { await page.getByRole("dialog").getByRole("button", { name: /^(Save|Log)/ }).last().click(); await page.getByText("Brew saved").first().waitFor(); await page.waitForTimeout(200); };

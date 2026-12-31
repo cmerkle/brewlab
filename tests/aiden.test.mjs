@@ -202,6 +202,7 @@ test("API: gear marks the Aiden, a recipe's profile goes to the Aiden as a brew.
     const copiedId = r.body.id;
     assert.ok(r.body.aidenProfile.gen);
     assert.notEqual(r.body.aidenProfile.gen, JSON.parse(db.prepare("SELECT aidenProfile FROM recipes WHERE id=?").get(recipe.id).aidenProfile).gen);
+    stub.state.sameNames = true;
     for (const legacy of [false, true]) {
       const id = legacy ? (await call("POST", "/api/recipes", { ...singleServe, name: "Legacy Cup", brewerId: aiden.id, method: "batch", aiden: { profile } })).body.id : copiedId;
       if (legacy) db.prepare("UPDATE recipes SET aidenProfile=? WHERE id=?").run(JSON.stringify({ profile }), id);

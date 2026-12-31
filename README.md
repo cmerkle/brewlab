@@ -219,6 +219,8 @@ A brewer set to **Brews by itself** in Gear (drip coffee makers are) has no pour
 
 ## Fellow Aiden recipes and brew.links
 
+**Sync with Aiden** brings the profiles on your Aiden into Brewlab, Fellow's Drops and built-in ones included, and keeps your recipes and the Aiden the same, whichever side you changed.
+
 With a **Fellow Aiden** in your gear, a recipe for it is its brew profile: Edit recipe offers only what the Aiden can do (the water on its dial, its ratios, the bloom, pulses and temperatures). **Save and send to Aiden** puts it on your Aiden and gives you its brew.link, to share or open in Fellow's app; change the recipe and send it again to update the same one. **Brew** offers to send it, moves the water to an amount the Aiden can be set to, and shows what to do at the machine instead of the timer. Going the other way, **Import a brew.link** (on the Aiden's recipes, or Settings → Brewing → Fellow Aiden) turns someone's link into a recipe. With an AI provider, the Brewlab assistant can write recipes for your Aiden, or change them, for you to review.
 
 Fellow only makes brew.links for profiles saved on an Aiden, so this asks for your Fellow account once (Settings → Brewing → Fellow Aiden). It uses Fellow's own app service, which isn't public or documented and can change at any time; *Copy settings as text* always works. Details: [docs/AIDEN.md](docs/AIDEN.md).

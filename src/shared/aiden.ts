@@ -58,6 +58,10 @@ export interface RecipeAiden {
    * setup offers to put it back. Cleared when the profile is saved as the recipe's own, or the trial is kept.
    */
   oneOff?: AidenProfile | null;
+  /** What the Aiden had when it and the recipe were last the same (sent, imported or updated from it): tells which side changed since. */
+  onMachine?: AidenProfile | null;
+  /** The profile on the Aiden this recipe was made from, and whose that was. Fellow's own are never written over (fellowsOwn). */
+  source?: { deviceId: string; profileId: string; group: "yours" | "drops" | "fellow" } | null;
 }
 
 type Range = { min: number; max: number; step: number };

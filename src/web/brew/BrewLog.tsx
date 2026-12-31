@@ -40,7 +40,8 @@ import { grindLabel } from "../grindui";
 import { METHOD_LABELS, type Method } from "../../shared/grind";
 import { BASKETS, AIDEN_LIMITS, AIDEN_PROFILES, AIDEN_START, BASKET_METHOD, aidenPours, aidenRatio, aidenTitle, basketOf, basketTemp, profileFromRecipe, programFor, pulsesLogged, usualProfile, type AidenBasket, type AidenProfile } from "../../shared/aiden";
 import { asAidenRecipe } from "../../shared/aidenfit";
-import { AidenAmountFields, AidenBasketPick, AidenProgramFields } from "./AidenProfile";
+import { AidenAmountFields, AidenBasketPick, AidenProgramFields, useAidenBrewers } from "./AidenProfile";
+import { AidenKeepCheck, looksAtAiden } from "./AidenSync";
 import { basketAt, type AidenWater } from "../../shared/aidenwater";
 import { WaterSelect } from "./Water";
 import { brewDate, dayKey } from "../../shared/insights";
@@ -616,6 +617,7 @@ export function BrewForm({ brew, copyOf, onClose, draft, onSaved, resume, onEdit
   // The same order as the server (`drinkValues`): the brew's method, its recipe's, its brewer's usual one. Unknown (no brewer
   // and no recipe left) keeps a recorded drink showing rather than dropping it.
   const pickedRecipe = recipes.find((r) => r.id === f.recipeId) ?? null;
+  const aidenBrewers = useAidenBrewers();
   const knownBrewer = gear.find((g) => g.id === f.brewerId);
   // Still the duplicated brew's recipe and brewer: its method, steps and target time go with it.
   const likeCopy = copyOf && f.recipeId === copyOf.recipeId && f.brewerId === copyOf.brewerId ? copyOf : null;
@@ -848,6 +850,12 @@ export function BrewForm({ brew, copyOf, onClose, draft, onSaved, resume, onEdit
         {savedBrew && <AdviceCard brew={savedBrew} offerAsk={settings.brewAdvice.enabled} unsaved={changed || saving} />}
         <ErrorBox error={error} />
       </div>
+      {looksAtAiden(pickedRecipe, aidenBrewers) && <AidenKeepCheck recipe={pickedRecipe} onTake={(r) => {
+        // A new log starts from the recipe; a brew keeps what it says.
+        if (brew || copyOf || draft) return;
+        if (!held.dose || !held.water || Math.abs(r.waterG / r.doseG - held.water / held.dose) > 0.05) held.setBoth(r.doseG, r.waterG);
+        setF((x) => ({ ...x, recipeName: r.name, tempC: null, aidenBasket: null, aidenProgram: null }));
+      }} />}
     </FullScreen>
   );
 }

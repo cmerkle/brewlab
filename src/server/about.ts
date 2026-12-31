@@ -26,6 +26,13 @@ function readVersion(): string {
 }
 export const VERSION = readVersion();
 
+/** The built app's script, named after its content: an app left open since an earlier build of the same version sees it isn't this one. */
+function readBuild(): string | null {
+  try { return /<script type="module"[^>]* src="(\/assets\/[^"]+)"/.exec(fs.readFileSync(path.join(here, "..", "public", "index.html"), "utf8"))?.[1] ?? null; }
+  catch { return null; }
+}
+const BUILD = readBuild();
+
 export interface UpdateStatus {
   checkedAt: string;
   /** Latest release's version ("0.2.0"), null if the repo has no releases yet. */
@@ -88,6 +95,7 @@ export function aboutInfo(db: DB) {
   const st = lastUpdateStatus(db);
   return {
     version: VERSION,
+    build: BUILD,
     repo,
     links: {
       releases: `${repo}/releases`,

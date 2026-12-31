@@ -1,6 +1,7 @@
 // How a brew tasted / went (tag fields) and "For next time" (brew improvement suggestions): the
 // card after a brew and on its Details page, the banner in Brew setup, and the follow-up that
 // offers to keep a change that worked in the recipe. Rules and words: catalog/brew-vocab.json.
+import { fellowsOwn, mineName } from "../../shared/aidensync";
 import { prepWords } from "../../shared/puckprep";
 import { basketWords } from "../../shared/basket";
 import { bladeWords } from "../../shared/blade";
@@ -339,6 +340,8 @@ export function FollowUpCard({ f, brew, onDone }: { f: FollowUp; brew: Brew; onD
   const mine = recipe != null && recipe.mine !== false;
   const { edits, skipped } = recipe ? recipeEditsFromTrial(recipe, brew, f.changes, recipeGrinder) : { edits: [], skipped: [] };
   const done = (status: string) => api.put(`/api/brews/${f.fromBrewId}/suggestion`, { status });
+  // One of Fellow's stays as it is: a change to what the Aiden runs is kept in a recipe of your own.
+  const fixed = recipe != null && fellowsOwn(recipe.aidenProfile) && edits.some((e) => ["tempC", "doseG", "waterG", "pulses"].includes(e.field));
   const label = { grindSetting: "Grind", tempC: "Water temperature", doseG: "Coffee", waterG: brew.method === "espresso" ? "Yield" : "Water", pulses: "Pulses", filters: "Filter", notes: "Notes" } as const;
   const show = (e: TrialRecipeEdit, n: TrialRecipeEdit["from"]) => n == null || n === "" ? "—" : e.field === "filters" ? filtersWords(readFilters(n)) : e.field === "notes" ? String(n).split("\n").at(-1)
     : e.field === "pulses" ? String(n) : e.field === "grindSetting" ? fmtGrind(Number(n), recipeGrinder) : e.field === "tempC" ? temp.fmt(Number(n))
@@ -356,7 +359,7 @@ export function FollowUpCard({ f, brew, onDone }: { f: FollowUp; brew: Brew; onD
   // A new recipe opens the editor with the brewed setup filled in (name it, check it, save); nothing is saved until then.
   const [drafting, setDrafting] = useState(false);
   const newRecipe: Partial<Recipe> = {
-    name: recipe ? `${recipe.name} (adjusted)` : `${brew.coffee ?? brew.brewerName ?? "Brew"} (trial)`,
+    name: recipe && fixed ? mineName(recipe.name, recipes.filter((r) => r.mine !== false).map((r) => r.name)) : recipe ? `${recipe.name} (adjusted)` : `${brew.coffee ?? brew.brewerName ?? "Brew"} (trial)`,
     brewerId: brew.brewerId, brewerName: brew.brewerName, method: brew.method, coffee: brew.coffee,
     doseG: brew.doseG, waterG: brew.waterG, tempC: brew.tempC, grindSetting: brew.grindSetting, preGround: brew.preGround || null, grindSize: brew.grindSize, grindTimeSec: brew.grindTimeSec,
     grinderId: brew.grinderId, grinderName: brew.grinderName, grindSecondary: brew.grindSecondary,
@@ -372,11 +375,12 @@ export function FollowUpCard({ f, brew, onDone }: { f: FollowUp; brew: Brew; onD
   return (
     <section className="card stack" data-testid="follow-up">
       <h3>Trial rated higher</h3>
-      <p className="small">{fmtRating(f.before!)}★ → {fmtRating(f.after!)}★{technique ? " after trying the suggested technique." : ""}{recipe && edits.length ? ` Keep ${edits.length === 1 ? "it" : "them"} in ${recipe.name}?` : ""}</p>
+      <p className="small">{fmtRating(f.before!)}★ → {fmtRating(f.after!)}★{technique ? " after trying the suggested technique." : ""}{recipe && edits.length && !fixed ? ` Keep ${edits.length === 1 ? "it" : "them"} in ${recipe.name}?` : ""}</p>
       {recipe && edits.length > 0 && <ul className="advice-changes small" data-testid="follow-up-edits">
         {edits.map((e) => <li key={e.field}>{label[e.field]}: {show(e, e.from)} → <strong>{show(e, e.to)}</strong></li>)}
       </ul>}
-      {recipe && edits.length > 0 && <p className="muted small">Only {edits.length === 1 ? "this field changes" : "these fields change"}{edits.some((e) => e.field === "waterG") ? " (the pour steps scale with the water)" : recipe.aidenProfile ? " (the recipe's pours follow)" : ""}; the rest of {recipe.name} stays as it is.</p>}
+      {fixed && <p className="muted small">Fellow's own recipes can't be changed. Keep it as a recipe of your own.</p>}
+      {recipe && edits.length > 0 && !fixed && <p className="muted small">Only {edits.length === 1 ? "this field changes" : "these fields change"}{edits.some((e) => e.field === "waterG") ? " (the pour steps scale with the water)" : recipe.aidenProfile ? " (the recipe's pours follow)" : ""}; the rest of {recipe.name} stays as it is.</p>}
       {recipe && !edits.length && !skipped.length && <p className="muted small">{recipe.name} already has this change.</p>}
       {skipped.includes("grind") && <p className="muted small">The grind change was on another grinder than the recipe's (or the recipe has no grind), so it isn't saved to the recipe.</p>}
       {!recipe && <p className="muted small">This brew has no recipe of yours; you can keep the whole setup as a new recipe.</p>}
@@ -384,8 +388,8 @@ export function FollowUpCard({ f, brew, onDone }: { f: FollowUp; brew: Brew; onD
         onSaved={() => { void done("kept").then(() => { setDrafting(false); onDone(); }); }} />}
       <p className="muted small">A new recipe keeps the whole setup you brewed: {setup}.</p>
       <div className="row wrap">
-        {mine && edits.length > 0 && <button className="primary" onClick={saveToRecipe} data-testid="follow-up-save">Save to recipe</button>}
-        <button onClick={() => setDrafting(true)} data-testid="follow-up-save-new">Save as a new recipe…</button>
+        {mine && edits.length > 0 && !fixed && <button className="primary" onClick={saveToRecipe} data-testid="follow-up-save">Save to recipe</button>}
+        <button className={fixed ? "primary" : undefined} onClick={() => setDrafting(true)} data-testid="follow-up-save-new">Save as a new recipe…</button>
         <button className="link" onClick={() => act(async () => { await done("declined"); onDone(); })}>No thanks</button>
       </div>
     </section>
@@ -444,7 +448,7 @@ export function BrewAdviceSettings({ demo }: { demo: boolean }) {
         {cfg.when === "off" && (
           <div className="pref-row">
             <span>Off when rated below</span>
-            <select aria-label="Something's off when rated below" value={cfg.belowRating} onChange={(e) => save({ belowRating: Number(e.target.value) })}>
+            <select className="pref-select" aria-label="Something's off when rated below" value={cfg.belowRating} onChange={(e) => save({ belowRating: Number(e.target.value) })}>
               {[3, 3.5, 4, 4.5, 5].map((r) => <option key={r} value={r}>{fmtRating(r)}★</option>)}
             </select>
           </div>

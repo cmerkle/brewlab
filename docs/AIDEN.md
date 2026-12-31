@@ -120,6 +120,41 @@ nearest one, with the coffee that keeps the ratio (40 g / 640 g becomes 40.6 g /
 
 Fellow doesn't publish these. Both were read off an Aiden (cups run from 1 to 10 in half cups); that single-serve stops at 3 cups comes from Fellow's guide. Change them if your Aiden shows others.
 
+## Sync with your Aiden
+
+**Recipes → + → Sync with Aiden** (or **Sync** next to the Aiden's heading) looks at what's on your Aiden. It needs your Fellow account and only reads.
+
+**Add recipes.** Profiles that aren't in Brewlab are listed as *Yours*, *Drops* and *Fellow's*. Tick the ones you want, pick the basket, and add them. A profile holds no
+water, coffee or grind, so a recipe starts with a common amount for that basket and an empty grind; change them in the recipe. If a Drop is named after a coffee in your
+Stash, you can link the two. Fellow's Cold Brew becomes a cold brew recipe. A profile Brewlab can't take says why.
+
+A recipe added this way is already on your Aiden: Brew setup has nothing to send. It stays in Brewlab when a Drop leaves the Aiden, and Brew setup says it isn't there any more. Fellow's own profiles are never
+changed, on the Aiden or in Brewlab: when you change how one brews (in the recipe editor, or for a brew in Brew setup), Brewlab asks and saves your version as a recipe of your own, “(mine)” after its name unless you
+renamed it. Its grind, amounts at the same ratio, coffee and notes are yours to change.
+
+**Rename.** Rename the recipe and choose *Save and send to Aiden*: the same one on your Aiden gets the new name. One renamed in Fellow's app is listed as changed here.
+
+**Delete.** Deleting a recipe that's on your Aiden (its ⋯ menu) can delete it there too: a switch, off to start with. If it was changed on the Aiden since, you see that first. If Fellow can't be reached, both stay. Fellow's own
+are never deleted from the Aiden.
+
+**Changed.** Recipes that no longer match what's on the Aiden are listed first, with what differs:
+
+| | You can |
+|---|---|
+| Changed on your Aiden (or in Fellow's app) | **Update recipe** |
+| Changed in Brewlab | **Update Aiden** |
+| Changed on both | either one |
+| Not on your Aiden any more | **Send to Aiden** |
+
+*Update recipe* takes the name, ratio, bloom, pulses and temperatures. The basket, bag, grind and notes stay, and the coffee follows the ratio. The water stays too, unless
+the Aiden can't brew that amount at the new ratio: then the new amount is listed with the other differences. An old brew.link is dropped, since it
+brews the old settings; *Make a brew.link* makes a new one.
+
+**When you open it.** Opening a recipe (its editor, Brew setup, or a log it's picked in) looks at the Aiden too. If the two differ, Brewlab asks at once which one to keep and updates the other. Back leaves both as they are. A brew you've already logged never changes.
+
+Nothing is ever taken over by itself, and sending a recipe that was also changed on the Aiden asks which one to keep first.
+If Brewlab can't see what's on the Aiden before it updates a recipe there, it sends nothing and says so.
+
 ## Importing a brew.link
 
 **Import a brew.link** asks for the link, shows what it brews, and asks which basket the recipe is for and how much

@@ -14,6 +14,8 @@ const request = async (method, path, body) => {
 };
 const browser = await chromium.launch();
 const page = await (await browser.newContext({ ...devices["iPhone 13"], viewport: { width: 466, height: 678 } })).newPage();
+// Which one to keep is asked as a recipe opens (aiden-sync.mjs covers it): decided later here.
+await page.addLocatorHandler(page.getByTestId("aiden-keep"), () => page.getByRole("button", { name: "Back" }).last().click());
 const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 let passed = 0;
@@ -87,7 +89,7 @@ try {
 
   // On the Aiden already: straight on. A changed profile: Update.
   await openBrew(recipe.id);
-  ok(await page.getByTestId("aiden-setup-send").count() === 0 && /was sent to Kitchen Aiden/.test(await page.getByTestId("aiden-setup").innerText()), "already on the Aiden: no need to send");
+  ok(await page.getByTestId("aiden-setup-send").count() === 0 && /is on Kitchen Aiden/.test(await page.getByTestId("aiden-setup").innerText()), "already on the Aiden: no need to send");
   await page.getByRole("button", { name: "Ready to brew" }).click();
   await brew.waitFor();
   ok(await page.getByRole("button", { name: /timer/i }).count() === 0, "no pour timer: the Aiden pours");

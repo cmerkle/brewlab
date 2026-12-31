@@ -49,6 +49,7 @@ test("about: version from package.json, links, update check off and on", async (
   try {
     let a = await call("GET", "/api/about");
     assert.equal(a.version, pkg.version);
+    assert.ok(a.build === null || /^\/assets\/[\w.-]+\.js$/.test(a.build), "the build the app compares itself with");
     assert.equal((await call("GET", "/api/health")).version, pkg.version);
     assert.match(a.links.bug, /\/issues\/new\?template=bug_report\.yml$/);
     assert.match(a.links.gear, /\/issues\/new\?template=gear\.yml$/);

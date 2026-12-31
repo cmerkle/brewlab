@@ -5,6 +5,7 @@
 // Each person's Fellow email and password live in secrets.json ("fellowUsers", by user id; 0600, outside the
 // database, so never in exports or backups) and are never sent back to the browser. Sign-in tokens stay in memory.
 import { readSection, writeSection } from "./secrets.js";
+import { readMachineProfile, type MachineProfile } from "../shared/aidensync.js";
 import { cleanAidenProfile, readAidenProfile, brewLinkId, brewLinkUrl, type AidenProfile } from "../shared/aiden.js";
 
 const BASE = (process.env.FELLOW_API_URL || "https://l8qtmnc692.execute-api.us-west-2.amazonaws.com/v1").replace(/\/$/, "");
@@ -22,6 +23,7 @@ export function setFellowAccount(uid: number, a: FellowAccount | null) {
   const all = { ...(readSection<Record<string, FellowAccount>>("fellowUsers") ?? {}) };
   if (a) all[String(uid)] = a;
   else delete all[String(uid)];
+  listed.delete(uid);
   writeSection("fellowUsers", Object.keys(all).length ? all : null);
   tokens.delete(uid);
 }
@@ -71,7 +73,9 @@ async function asPerson(uid: number, method: string, path: string, body?: unknow
   return r;
 }
 
-const failed = (what: string, r: { status: number; json: any }) =>
+const failed = (what: string, r: { status: number; json: any }, title = "") =>
+  // Names are unique on an Aiden.
+  title && r.status < 500 && /already exists/i.test(String(r.json?.message ?? "")) ? new FellowError(`There's already a “${title}” on your Aiden. Rename this recipe, or delete that one in Fellow's app, then send it again.`, 409) :
   new FellowError(r.status === 429 ? "Fellow is limiting requests right now. Try again in a few minutes." : r.status >= 500
     ? `Fellow's service had a problem ${what}. Try again later.`
     : `Fellow refused ${what}${typeof r.json?.message === "string" ? `: ${r.json.message.slice(0, 200)}` : "."} Fellow's service may have changed.`, r.status === 429 ? 429 : 502);
@@ -86,6 +90,40 @@ export async function fellowDevices(uid: number, account?: FellowAccount, fresh 
     : await asPerson(uid, "GET", path, undefined, account ?? fellowAccount(uid));
   if (r.status !== 200 || !Array.isArray(r.json)) throw failed("listing your Aidens", r);
   return r.json.filter((d: any) => d && typeof d.id === "string").map((d: any) => ({ id: d.id, name: typeof d.displayName === "string" && d.displayName.trim() ? d.displayName.trim().slice(0, 60) : "Aiden" }));
+}
+
+/** The profiles on one of the account's Aidens: yours, Fellow's own and its Drops. */
+async function profilesOn(uid: number, device: FellowDevice, account: FellowAccount): Promise<(MachineProfile & { deviceId: string; deviceName: string })[]> {
+  const r = await asPerson(uid, "GET", `/devices/${encodeURIComponent(device.id)}/profiles`, undefined, account);
+  if (r.status !== 200 || !Array.isArray(r.json)) throw failed("listing what's on your Aiden", r);
+  return r.json.map(readMachineProfile).filter((m) => m != null).map((m) => ({ ...m, deviceId: device.id, deviceName: device.name }));
+}
+/** Listed a moment ago, for the check Brew setup makes on its own (memory only; dropped by a send). */
+const listed = new Map<number, { email: string; at: number; all: Awaited<ReturnType<typeof profilesOn>> }>();
+const LISTED_MS = 10_000;
+/** What's on one Aiden right now, for the look before a send; null when that Aiden isn't on the account any more. */
+export async function profilesOnDevice(uid: number, deviceId: string) {
+  const account = fellowAccount(uid);
+  if (!account) throw new FellowError("Connect your Fellow account first (Settings → Brewing → Fellow Aiden).", 400);
+  const device = (await fellowDevices(uid, account, false)).find((d) => d.id === deviceId);
+  return device ? profilesOn(uid, device, account) : null;
+}
+/** Take one of the person's own profiles off their Aiden. Gone already is fine. The caller has looked at it first (never Fellow's own). */
+export async function removeProfile(uid: number, deviceId: string, id: string) {
+  listed.delete(uid);
+  const r = await asPerson(uid, "DELETE", `/devices/${encodeURIComponent(deviceId)}/profiles/${encodeURIComponent(id)}`);
+  if (r.status >= 400 && r.status !== 404) throw failed("deleting it from your Aiden", r);
+}
+/** Everything on the person's Aidens. Only reads. `fresh`: not the list from a moment ago. */
+export async function machineProfiles(uid: number, fresh = true) {
+  const account = fellowAccount(uid);
+  if (!account) throw new FellowError("Connect your Fellow account first (Settings → Brewing → Fellow Aiden).", 400);
+  const had = listed.get(uid);
+  if (!fresh && had && had.email === account.email && Date.now() - had.at < LISTED_MS) return had.all;
+  const all = [];
+  for (const d of await fellowDevices(uid, account, false)) all.push(...(await profilesOn(uid, d, account)));
+  listed.set(uid, { email: account.email, at: Date.now(), all });
+  return all;
 }
 
 /**
@@ -108,6 +146,7 @@ export async function sendProfile(uid: number, profile: AidenProfile, before: { 
   // One account for the whole send, even if the person reconnects another meanwhile.
   const account = fellowAccount(uid);
   if (!account) throw new FellowError("Connect your Fellow account first (Settings → Brewing → Fellow Aiden).", 400);
+  listed.delete(uid);
   const as = (method: string, path: string, body?: unknown) => asPerson(uid, method, path, body, account);
   const devices = await fellowDevices(uid, account, false);
   if (!devices.length) throw new FellowError("There's no Aiden on your Fellow account yet. Set it up in Fellow's app first.", 400);
@@ -124,7 +163,7 @@ export async function sendProfile(uid: number, profile: AidenProfile, before: { 
     const r = await as("POST", `/devices/${encodeURIComponent(device.id)}/profiles`, body);
     // An explicit client rejection means there was no write. A timeout, 5xx, or incomplete success may have saved it.
     if (r.status >= 400 && r.status < 500 && r.status !== 408) opts.onCreateRejected?.();
-    if (r.status >= 400 || typeof r.json?.id !== "string" || !r.json.id) throw failed("saving the profile on your Aiden", r);
+    if (r.status >= 400 || typeof r.json?.id !== "string" || !r.json.id) throw failed("saving the profile on your Aiden", r, body.title);
     return r.json.id as string;
   };
   let pid: string | null = null;
@@ -134,7 +173,7 @@ export async function sendProfile(uid: number, profile: AidenProfile, before: { 
   else if (before?.deviceProfileId && before.deviceId === device.id) {
     const r = await as("PATCH", `/devices/${encodeURIComponent(device.id)}/profiles/${encodeURIComponent(before.deviceProfileId)}`, body);
     if (r.status < 400) pid = before.deviceProfileId;
-    else if (r.status !== 404) throw failed("updating the profile on your Aiden", r);
+    else if (r.status !== 404) throw failed("updating the profile on your Aiden", r, body.title);
     // Deleted on the Aiden since: it's added again below.
   }
   if (!pid) pid = await create();

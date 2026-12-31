@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.30.0
+
+- **Sync with Aiden.** Recipes → + → *Sync with Aiden* shows what's on your Fellow Aiden: your own profiles, Fellow's Drops and its built-in ones. Tick the ones you want and
+  they become recipes you can brew and log. They count as already on the Aiden, so there's nothing to send.
+- **Changes go both ways.** When a recipe was changed on the Aiden or in Fellow's app, Brewlab shows what differs and updates the recipe with one tap, in *Sync with Aiden* and in Brew setup.
+  The recipe keeps its water, coffee, grind and notes. If both sides changed, you choose which one to keep, and sending never replaces a change you haven't seen.
+- Fellow's own profiles are never changed: when you change how one brews, Brewlab asks and saves your version as a copy, with “(mine)” after its name. The original stays.
+- Deleting a recipe that's on your Aiden can delete it there too.
+- Opening a recipe that differs from the one on your Aiden asks which one to keep, and updates the other.
+- An old copy of the app updates itself when it opens, also between builds of the same version.
+- Messages at the bottom of the screen have the same glass look as the ⋯ menus, with a ✓ or a red ! in front.
+
 ## 0.29.0
 
 - **Accessories used.** Recipes and brews can list the kettle, scale, server, milk pitcher and other accessories from your gear. Brew setup and the log start with the recipe's, or the last ones used

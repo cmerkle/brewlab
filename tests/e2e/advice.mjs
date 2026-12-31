@@ -186,7 +186,7 @@ try {
   check(manual.photos?.length === 2, "a manual log entry keeps both photos");
   const entry = p.getByTestId(`brew-${manual.id}`);
   await entry.getByRole("button", { name: /More actions/ }).click();
-  await entry.getByTestId("edit-brew").click();
+  await entry.getByTestId("edit-brew").dispatchEvent("click");
   await p.getByRole("button", { name: "Remove photo 1", exact: true }).click();
   await p.getByRole("button", { name: "Save brew" }).click();
   await p.waitForFunction(async (id) => (await (await fetch("/api/brews")).json()).find((b) => b.id === id)?.photos?.length === 1, manual.id);

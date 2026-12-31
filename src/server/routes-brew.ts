@@ -52,7 +52,8 @@ import { usedFilter } from "../shared/filtertime.js";
 import { keptProgram, type TrialRecipe, changedTrialFields, recipeEditsFromTrial, sameTrialPours, sameTrialSetup } from "../shared/brew-trial.js";
 import { asTrial, grinderOf, makeSuggestion, visibleSuggestionFor, pendingFor } from "./advice.js";
 import { AIDEN_LIMITS, AIDEN_PROFILES, PROFILE_FORMATS, aidenBrewText, aidenLimitsText, aidenProblems, BASKET_METHOD, basketOf, basketTemp, maxDose, checkAidenProfile, portableAiden, pulsesLogged, readAidenProfile, recipeFingerprint, sameProfile, shiftProfileTemp, usualProfile, type AidenProfile, type ProfileSource, type RecipeAiden } from "../shared/aiden.js";
-import { aidenAmountProblem, aidenBehind, aidenOf, CHANGED_ELSEWHERE, nextAiden, portableAidenJson, storeAiden } from "./aiden-store.js";
+import { fellowsOwn, movedOn } from "../shared/aidensync.js";
+import { aidenAmountProblem, aidenBehind, aidenOf, CHANGED_ELSEWHERE, deleteRecipe, nextAiden, portableAidenJson, storeAiden } from "./aiden-store.js";
 
 const j = (v: unknown) => (v == null ? null : JSON.stringify(v));
 const parseJ = (v: unknown) => {
@@ -915,7 +916,7 @@ export function brewRouter(db: DB) {
       else {
         // Saved without its Aiden settings (an older client): what's on the Aiden, and its link, are the recipe from before.
         const row = db.prepare("SELECT * FROM recipes WHERE id=?").get(id) as any, a = aidenOf(row);
-        if (a && !a.stale && aidenBehind(row, a)) storeAiden(db, id, { ...a, stale: true });
+        if (a && !a.stale && aidenBehind(row, a)) storeAiden(db, id, { ...a, ...movedOn(a) });
       }
       if (p.data.coffeejson !== undefined) db.prepare("UPDATE recipes SET coffeejson=? WHERE id=?").run(p.data.coffeejson ? JSON.stringify(p.data.coffeejson) : null, id);
       })();
@@ -933,10 +934,8 @@ export function brewRouter(db: DB) {
     res.json(recipeRow(db.prepare("SELECT * FROM recipes WHERE id=?").get(id)));
   });
   r.delete("/recipes/:id", (req, res) => {
-    // Brews keep their recorded recipe name.
     if (!db.prepare("SELECT 1 FROM recipes WHERE id=? AND userId=?").get(req.params.id, uidOf(req))) return bad(res, "Recipe not found", 404);
-    db.prepare("UPDATE brews SET recipeId=NULL WHERE recipeId=?").run(req.params.id);
-    db.prepare("DELETE FROM recipes WHERE id=?").run(req.params.id);
+    deleteRecipe(db, Number(req.params.id));
     res.json({ ok: true });
   });
   /** Copy Recipe: saves "<name> (Copy)" once; refuses an identical second copy. */
@@ -1220,6 +1219,7 @@ export function brewRouter(db: DB) {
       const recipe = recipeRow(rec) as TrialRecipe & ProfileSource; // numbers as the client has them (grind settings are stored as text)
       const { edits } = recipeEditsFromTrial(recipe, brew, f.changes, grinderOf(db, rec.grinderId));
       if (!edits.length) return { status: 409, error: "The recipe already has this change." };
+      if (fellowsOwn(aidenOf(rec)) && edits.some((e) => ["tempC", "doseG", "waterG", "pulses"].includes(e.field))) return { status: 409, error: "Fellow's own recipes can't be changed. Save it as a new recipe." };
       if (JSON.stringify(edits) !== JSON.stringify(shown)) return { status: 409, error: "The recipe changed since this was shown. Check the changes again.", edits };
       const next: any = { ...recipe };
       for (const e of edits) {
@@ -1234,7 +1234,7 @@ export function brewRouter(db: DB) {
         .run({ id: rec.id, filters: next.filters == null ? null : JSON.stringify(next.filters), grindSetting: next.grindSetting, tempC: next.tempC, doseG: next.doseG, waterG: next.waterG, steps: JSON.stringify(next.steps), notes: next.notes ?? null, updatedAt: nowIso() });
       db.prepare("UPDATE brew_suggestions SET status='kept' WHERE brewId=? AND userId=?").run(f.fromBrewId, uid);
       // Tried as it now is: it's on the Aiden already. Else (put back meanwhile, or other changes) it has to be sent.
-      if (a && kept) storeAiden(db, rec.id, { ...a, profile: kept.profile, oneOff: undefined, fromRecipe: recipeFingerprint(next), ...(!sameProfile(kept.profile, a.profile) && (a.link || a.deviceProfileId) ? { stale: true } : {}) });
+      if (a && kept) storeAiden(db, rec.id, { ...a, profile: kept.profile, oneOff: undefined, fromRecipe: recipeFingerprint(next), ...(!sameProfile(kept.profile, a.profile) && (a.link || a.deviceProfileId) ? movedOn(a) : {}) });
       return { status: 200, edits };
     })();
     if (result.status !== 200) return res.status(result.status).json({ error: result.error, ...(result.edits ? { edits: result.edits } : {}) });
