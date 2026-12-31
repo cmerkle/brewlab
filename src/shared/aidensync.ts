@@ -45,24 +45,30 @@ export const sameOnAiden = (a: AidenProfile, b: AidenProfile) => {
 /** The recipe's profile on the Aiden is Fellow's (built in, or a Drop): it's brewed as it is, and a changed one is sent as your own. */
 export const fellowsOwn = (a: Pick<RecipeAiden, "source" | "deviceProfileId"> | null | undefined) => !!a?.source && a.source.group !== "yours" && a.source.profileId === a.deviceProfileId;
 
+/** A recipe with this profile is what its Aiden has already (as last known): there's nothing to send. */
+export const nothingToSend = (a: RecipeAiden | null | undefined, now: AidenProfile | null | undefined): boolean => {
+  const there = a?.deviceProfileId && !a.createPending ? a.onMachine ?? (a.stale ? null : a.profile) : null;
+  return !!there && !!now && sameOnAiden(now, there);
+};
+
 /** The name a changed one of Fellow's goes on the Aiden with, so there aren't two alike; null when it isn't Fellow's, or was renamed already. */
-export function ownName(r: { name: string; aidenProfile?: RecipeAiden | null }): string | null {
+export function ownName(r: { name: string; aidenProfile?: RecipeAiden | null }, taken: readonly string[] = []): string | null {
   const a = r.aidenProfile;
   if (!fellowsOwn(a) || aidenTitle(r.name) !== a!.onMachine?.title) return null;
-  return mineName(r.name);
+  return mineName(r.name, taken);
 }
 /** "Light Roast (mine)", short enough for the Aiden; "(mine 2)" when that's taken. */
 export function mineName(name: string, taken: readonly string[] = []): string {
   const used = new Set(taken.map((x) => x.toLowerCase()));
   for (let n = 1; ; n++) {
     const tail = n > 1 ? ` (mine ${n})` : " (mine)", to = name.slice(0, AIDEN_LIMITS.titleMax - tail.length).trim() + tail;
-    if (!used.has(to.toLowerCase())) return to;
+    if (!used.has(to.toLowerCase()) && !used.has(aidenTitle(to).toLowerCase())) return to;
   }
 }
 /** The name for a copy when `next` would change a recipe that is one of Fellow's (their own are kept as they are); null when it can be saved as it is. */
 export function copyForChange(r: { name: string; aidenProfile?: RecipeAiden | null } | null | undefined, next: AidenProfile | null, name: string, taken: readonly string[]): string | null {
   const a = r?.aidenProfile;
-  if (!a || !fellowsOwn(a) || (next && sameOnAiden(next, usualProfile(a)))) return null;
+  if (!a || !fellowsOwn(a) || (next && sameOnAiden(next, usualProfile(a))) || nothingToSend(a, next)) return null;
   return name.trim() && name.trim() !== r!.name ? name.trim() : mineName(r!.name, taken);
 }
 

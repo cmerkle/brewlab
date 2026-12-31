@@ -73,7 +73,9 @@ async function asPerson(uid: number, method: string, path: string, body?: unknow
   return r;
 }
 
-const failed = (what: string, r: { status: number; json: any }) =>
+const failed = (what: string, r: { status: number; json: any }, title = "") =>
+  // Names are unique on an Aiden.
+  title && r.status < 500 && /already exists/i.test(String(r.json?.message ?? "")) ? new FellowError(`There's already a “${title}” on your Aiden. Rename this recipe, or delete that one in Fellow's app, then send it again.`, 409) :
   new FellowError(r.status === 429 ? "Fellow is limiting requests right now. Try again in a few minutes." : r.status >= 500
     ? `Fellow's service had a problem ${what}. Try again later.`
     : `Fellow refused ${what}${typeof r.json?.message === "string" ? `: ${r.json.message.slice(0, 200)}` : "."} Fellow's service may have changed.`, r.status === 429 ? 429 : 502);
@@ -155,7 +157,7 @@ export async function sendProfile(uid: number, profile: AidenProfile, before: { 
     const r = await as("POST", `/devices/${encodeURIComponent(device.id)}/profiles`, body);
     // An explicit client rejection means there was no write. A timeout, 5xx, or incomplete success may have saved it.
     if (r.status >= 400 && r.status < 500 && r.status !== 408) opts.onCreateRejected?.();
-    if (r.status >= 400 || typeof r.json?.id !== "string" || !r.json.id) throw failed("saving the profile on your Aiden", r);
+    if (r.status >= 400 || typeof r.json?.id !== "string" || !r.json.id) throw failed("saving the profile on your Aiden", r, body.title);
     return r.json.id as string;
   };
   let pid: string | null = null;
@@ -165,7 +167,7 @@ export async function sendProfile(uid: number, profile: AidenProfile, before: { 
   else if (before?.deviceProfileId && before.deviceId === device.id) {
     const r = await as("PATCH", `/devices/${encodeURIComponent(device.id)}/profiles/${encodeURIComponent(before.deviceProfileId)}`, body);
     if (r.status < 400) pid = before.deviceProfileId;
-    else if (r.status !== 404) throw failed("updating the profile on your Aiden", r);
+    else if (r.status !== 404) throw failed("updating the profile on your Aiden", r, body.title);
     // Deleted on the Aiden since: it's added again below.
   }
   if (!pid) pid = await create();

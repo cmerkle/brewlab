@@ -35,7 +35,7 @@ import { MachineBrewScreen, TargetNow } from "./MachineBrew";
 import { WaterSelect } from "./Water";
 import { calendarDateForZone, dayKey } from "../../shared/insights";
 import { caffeineShareMg, drinkCups, type CaffeineDrink } from "../../shared/caffeine";
-import { askFellowsCopy, changesFellows, AidenAmountFields, AidenBasketPick, AidenBrewScreen, AidenSendSheet, AidenSetupCard, aidenCold, onAiden, takesAidenProfile, useAidenBrewers, useFellowAccount, type AidenRun } from "./AidenProfile";
+import { askFellowsCopy, changesFellows, takenNames, AidenAmountFields, AidenBasketPick, AidenBrewScreen, AidenSendSheet, AidenSetupCard, aidenCold, onAiden, takesAidenProfile, useAidenBrewers, useFellowAccount, type AidenRun } from "./AidenProfile";
 import { fellowsOwn, mineName } from "../../shared/aidensync";
 import { useOnAidenNow } from "./AidenSync";
 import { aidenPours, aidenRatio, basketOf, basketTemp, BASKETS, BASKET_METHOD, bothBaskets, eitherBasket, type AidenBasket, type AidenProfile, programFor, pulseCount, pulsesLogged, sameProfile, shiftProfileTemp } from "../../shared/aiden";
@@ -668,8 +668,15 @@ export function ScaleDialog({ plan: given, onClose, onEditGrinder, resume, origi
   // Sending comes first while the Aiden doesn't have this brew's program: not sent, changed since, or another temperature or pulses here.
   // Without a Fellow account it's offered on the card instead: a profile can be entered on the Aiden by hand.
   const mustSend = !!aidenRecipe && !aidenTheirs && !cold && !setup?.demo && fellow?.connected !== false && !onIt;
-  const sendTap = () => {
-    if (aidenRecipe && program && changesFellows(aidenRecipe, { profile: program, usual: aidenUsual! }) && !askFellowsCopy(mineName(aidenRecipe.name, recipes.filter((r) => r.mine !== false).map((r) => r.name)))) return;
+  const [copyAs, setCopyAs] = useState<string | null>(null), [naming, setNaming] = useState(false);
+  const sendTap = async () => {
+    if (aidenRecipe && program && changesFellows(aidenRecipe, { profile: program, usual: aidenUsual! })) {
+      setNaming(true);
+      const name = mineName(aidenRecipe.name, await takenNames(recipes));
+      setNaming(false);
+      if (!askFellowsCopy(name)) return;
+      setCopyAs(name);
+    }
     setAidenSheet("send");
   };
   // Tapped before the Aiden has answered: a moment for that, so the log says what it runs. Changed or removed there, setup stays and says so.
@@ -961,7 +968,7 @@ export function ScaleDialog({ plan: given, onClose, onEditGrinder, resume, origi
           <div className="row">
             <button disabled={!valid} onClick={logOnly} data-testid="log-without-timer">Log brew</button>
             {aiden && mustSend
-              ? <button className="primary grow" disabled={!valid || !!amounts?.blocked} aria-describedby={amounts?.blocked ? "sd-aiden-amounts" : undefined} data-testid="aiden-setup-send" onClick={sendTap}>{aidenRecipe?.aidenProfile?.deviceProfileId && !fellowsOwn(aidenRecipe.aidenProfile) && onAidenNow.state !== "gone" ? "Update on Aiden" : "Send to Aiden"}</button>
+              ? <button className="primary grow" disabled={!valid || !!amounts?.blocked || naming} aria-describedby={amounts?.blocked ? "sd-aiden-amounts" : undefined} data-testid="aiden-setup-send" onClick={sendTap}>{naming ? "Checking your Aiden…" : aidenRecipe?.aidenProfile?.deviceProfileId && !fellowsOwn(aidenRecipe.aidenProfile) && onAidenNow.state !== "gone" ? "Update on Aiden" : "Send to Aiden"}</button>
               : <button className="primary grow" disabled={!valid || !!amounts?.blocked || goOn} aria-describedby={amounts?.blocked ? "sd-aiden-amounts" : undefined} onClick={aiden ? () => (onAidenNow.checking ? setGoOn(true) : toAiden()) : () => ready()}>{goOn ? "Checking your Aiden…" : "Ready to brew"}</button>}
           </div>
         ) : phase === "aiden" ? (
@@ -1036,7 +1043,7 @@ export function ScaleDialog({ plan: given, onClose, onEditGrinder, resume, origi
           {!(aiden && cold) && (!automatic || plan.tempC != null || tempC != null) && <Field label="Water temperature" htmlFor="sd-temp" hint={program && askedTemp != null && !onIt ? "Sent to the Aiden for this brew: see the Fellow Aiden card." : undefined}><TempInput id="sd-temp" value={shownTemp} onChange={(c) => { setTempC(c); setTempSet(true); }} /></Field>}
           {target != null && <div className="field static-row" data-testid="sd-target"><span className="label">Target time</span><span className="muted">{fmtTarget(target)}{timeScale !== 1 ? <span className="small"> · Adjusted for dose</span> : null}</span></div>}
           </div>
-          {aiden && <AidenSetupCard recipe={aidenRecipe} theirs={aidenTheirs} cold={cold} basket={aidenBasket} program={program} onIt={onIt} asks={aidenAsks} blocked={!valid || !!amounts?.blocked} connected={fellow?.connected !== false && !setup?.demo}
+          {aiden && <AidenSetupCard recipe={aidenRecipe} theirs={aidenTheirs} cold={cold} basket={aidenBasket} program={program} onIt={onIt} asks={aidenAsks} blocked={!valid || !!amounts?.blocked || naming} connected={fellow?.connected !== false && !setup?.demo}
             now={onAidenNow} onTake={(r) => { if (!dose || !water || Math.abs(r.waterG / r.doseG - water / dose) > 0.05) setBoth(r.doseG, r.waterG); }}
             onSend={sendTap} onSkip={() => toAiden()} />}
           {!aiden && !automatic && timingTooLong && <div className="note" role="alert">Adjusted step times exceed the supported limit. Reduce the timing percentage before starting.</div>}
@@ -1252,7 +1259,7 @@ export function ScaleDialog({ plan: given, onClose, onEditGrinder, resume, origi
         if (!problem) setStepEdit(null);
         return problem;
       }} />}
-    {aidenSheet && aidenRecipe && <AidenSendSheet recipe={aidenRecipe} auto seen={onAidenNow.state === "gone" ? null : onAidenNow.there} onClose={() => setAidenSheet(null)} onSent={toAiden} onCopied={(r) => setCopied({ recipeId: r.id, name: r.name })}
+    {aidenSheet && aidenRecipe && <AidenSendSheet recipe={aidenRecipe} auto seen={onAidenNow.state === "gone" ? null : onAidenNow.there} onClose={() => setAidenSheet(null)} onSent={toAiden} copyAs={copyAs} onCopied={(r) => setCopied({ recipeId: r.id, name: r.name })}
       run={program && { profile: aidenSheet === "again" && aidenRun ? aidenRun.profile : program, usual: aidenUsual!, basket: aidenBasket }} />}
     </>
   );

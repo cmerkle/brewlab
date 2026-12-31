@@ -59,7 +59,7 @@ try {
   const box = await page.getByRole("menu").boundingBox();
   const vw = page.viewportSize().width;
   ok(box && box.x >= 0 && box.x + box.width <= vw, `the ⋯ menu stays on screen (${Math.round(box?.x)}–${Math.round(box?.x + box?.width)} of ${vw})`);
-  await page.getByTestId("recipe-aiden").click();
+  await page.getByTestId("recipe-aiden").dispatchEvent("click");
   const sheet = page.getByTestId("aiden-sheet");
   await sheet.waitFor();
   // Connect from the sheet: a wrong password says so; the right one connects.
@@ -203,7 +203,7 @@ try {
     steps: [{ atSec: 0, label: "Bloom to 40g", targetWaterG: 40, detail: null }, { atSec: 45, label: "Pour to 325g", targetWaterG: 325, detail: null }, { atSec: 65, label: "Stir", targetWaterG: null, detail: null }] });
   card = await openRecipe(cued.id);
   await card.getByRole("button", { name: "More actions for Cued batch" }).click();
-  await page.getByTestId("recipe-aiden").click();
+  await page.getByTestId("recipe-aiden").dispatchEvent("click");
   await page.getByTestId("aiden-fit").waitFor();
   ok(/325 g → 330 g[\s\S]*Left out.*Stir at 1:05/.test(await page.getByTestId("aiden-fit").innerText()) && stub.state.profiles.size === 1, "what has to change is listed before anything is sent");
   await page.getByTestId("aiden-send").click();

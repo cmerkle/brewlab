@@ -39,6 +39,8 @@ export async function startFellowStub({ email = "pat@example.com", password = "c
     if (req.method === "GET" && !pid && state.listStatus) return send(res, state.listStatus, { message: "List failed" });
     if (req.method === "GET" && !pid) return send(res, 200, [...[...state.profiles].map(([id, p]) => ({ folder: "Custom", isDefaultProfile: false, ...p, id })), ...state.machine]);
     if (state.machine.some((x) => x.id === pid) && req.method === "PATCH") return send(res, 403, { message: "Not yours" });
+    // Names are unique on an Aiden, whoever's they are (`sameNames`: a test about something else).
+    if (!state.sameNames && (req.method === "PATCH" || (req.method === "POST" && !pid)) && !share && [...[...state.profiles].map(([id, p]) => ({ ...p, id })), ...state.machine].some((x) => x.id !== pid && x.title === body?.title)) return send(res, 400, { message: `A profile with the name "${body.title}" already exists` });
     if (req.method === "POST" && !pid) {
       if ("id" in (body ?? {})) return send(res, 400, { message: "id not allowed" });
       const id = `p${state.nextProfile++}`;

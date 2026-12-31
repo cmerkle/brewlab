@@ -20,8 +20,8 @@ import { asAidenRecipe, withProgram } from "../../shared/aidenfit";
 import { httpUrl } from "../../shared/url";
 import { GrindInput } from "./GrindInput";
 import { FilterStackView, useStack } from "./FilterStack";
-import { askFellowsCopy, AidenAmountFields, AidenBasketPick, AidenFitNotes, AidenProgramFields, AidenSendSheet, aidenCold, ImportBrewLink, onAiden, useAidenBrewers, takesAidenProfile } from "./AidenProfile";
-import { copyForChange, fellowsOwn } from "../../shared/aidensync";
+import { askFellowsCopy, takenNames, AidenAmountFields, AidenBasketPick, AidenFitNotes, AidenProgramFields, AidenSendSheet, aidenCold, ImportBrewLink, onAiden, useAidenBrewers, takesAidenProfile } from "./AidenProfile";
+import { copyForChange, fellowsOwn, nothingToSend } from "../../shared/aidensync";
 import { AidenSyncSheet } from "./AidenSync";
 import { CoffeeJsonFlow, ShareCoffeeJson } from "./CoffeeJson";
 import { exportItem } from "../ItemsTransfer";
@@ -263,7 +263,7 @@ export function RecipeCard({ r, brews = [], onBrew, onEdit, onDuplicate, onEditG
     }
   };
   const del = async () => {
-    if (!confirm(`Delete "${r.name}"? Brews made with it keep their recipe name.`)) return;
+    if (!confirm(`Delete "${r.name}"? Brews made with it keep their recipe name.${r.aidenProfile?.deviceProfileId ? " It stays on your Aiden." : ""}`)) return;
     await act(async () => {
       await api.del(`/api/recipes/${r.id}`);
       await reload(["recipes", "brews"]);
@@ -578,9 +578,9 @@ export function RecipeEditor({ recipe, copyOf, onClose, draft, onBrew, initial, 
     if ((draft || initial || aiSteps) && !(cold && !out.steps.length)) { const problem = validateBrewPlan(out.name, out.doseG, out.waterG, finalSteps); if (problem) { showPlanError(problem); return; } }
     // One of Fellow's stays as it is: a change to what the Aiden runs is saved as a copy.
     const now = recipe && savedId === recipe.id ? allRecipes.find((x) => x.id === recipe.id) ?? recipe : null;
-    const copyAs = copyForChange(now, fitted?.profile ?? null, out.name, allRecipes.filter((x) => x.mine !== false).map((x) => x.name));
-    if (copyAs && !askFellowsCopy(copyAs)) return;
     setSaving(true);
+    const freeName = (taken: string[]) => copyForChange(now, fitted?.profile ?? null, out.name, taken), copyAs = freeName([]) && freeName(demo ? allRecipes.map((x) => x.name) : await takenNames(allRecipes));
+    if (copyAs && !askFellowsCopy(copyAs)) { setSaving(false); return; }
     try {
       const body = { ...out, ...(copyAs ? { name: copyAs } : {}), ...finalTarget, coffee: f.coffee || null, notes: f.notes || null, basket: basketNow, puckPrep: prepPayload(f.puckPrep), accessories: accessoriesPayload(f.accessories),
         steps: finalSteps.map((s) => ({ ...s, detail: s.detail || null })), ...(carried && savedId == null ? { coffeejson: carried } : {}) };
@@ -604,7 +604,9 @@ export function RecipeEditor({ recipe, copyOf, onClose, draft, onBrew, initial, 
   };
 
   const saveFirst = savedId == null && isAiden && !cold;
-  const canSend = isAiden && !cold && !demo;
+  // Sending is offered when something the Aiden runs, or the name, isn't what's there already (a grind or a note isn't).
+  const itsAiden = savedId != null ? allRecipes.find((x) => x.id === savedId)?.aidenProfile : null;
+  const canSend = isAiden && !cold && !demo && !nothingToSend(itsAiden, fitted?.profile);
   const brewNow = (mode: "timer" | "log" = "timer", id = savedId) => {
     const problem = validateBrewPlan(out.name, out.doseG, out.waterG, finalSteps);
     if (problem) { showPlanError(problem); return; }

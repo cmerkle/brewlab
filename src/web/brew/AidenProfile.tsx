@@ -514,6 +514,15 @@ function LinkPanel({ a, recipeName }: { a: RecipeAiden; recipeName: string }) {
   );
 }
 
+/** Names a copy can't have: your recipes', and what's on the Aiden (names are unique there). Only your recipes' when it doesn't answer soon. */
+export async function takenNames(recipes: Recipe[]): Promise<string[]> {
+  const yours = recipes.filter((x) => x.mine !== false).map((x) => x.name);
+  const there = await Promise.race([
+    api.get<{ profiles: { name: string }[] }>("/api/aiden/profiles").then((l) => l.profiles.map((p) => p.name), () => []),
+    new Promise<string[]>((go) => setTimeout(() => go([]), 3000)),
+  ]);
+  return [...yours, ...there];
+}
 /** Fellow's own recipes stay as they are: a change is offered as a copy of the person's. */
 export const askFellowsCopy = (name: string) => confirm(`Fellow's own recipes can't be changed. Save your version as “${name}”?`);
 /** A brew that changes one of Fellow's. */
@@ -523,9 +532,10 @@ export const changesFellows = (r: Recipe, run: { profile: AidenProfile; usual: A
  * Puts a recipe on the Aiden and makes its brew.link. Nothing is edited here (that's the recipe): it starts by itself when it was asked
  * for (`auto`) and there's nothing to decide, and otherwise says what's needed: an account, which Aiden, or changes to look at first.
  */
-export function AidenSendSheet({ recipe, onClose, onSent, run = null, auto = false, seen = null, onCopied }: { recipe: Recipe; onClose: () => void;
+export function AidenSendSheet({ recipe, onClose, onSent, run = null, auto = false, seen = null, copyAs: asked = null, onCopied }: { recipe: Recipe; onClose: () => void;
   /** Brew setup: this brew's program, and the recipe's own (kept, when they differ, to put back later). */ run?: { profile: AidenProfile; usual: AidenProfile; basket: AidenBasket } | null;
-  /** A changed one of Fellow's was saved as a copy: the brew goes on with that. */ onCopied?: (r: Recipe) => void;
+  /** The name asked about for a copy of one of Fellow's, changed for this brew. */ copyAs?: string | null;
+  /** That copy was saved: the brew goes on with it. */ onCopied?: (r: Recipe) => void;
   auto?: boolean; /** What was changed on the Aiden, seen before choosing to replace it. */ seen?: AidenProfile | null; /** Go on once it is on the Aiden, with what that is. */ onSent?: (r: Recipe, sent: AidenProfile) => void }) {
   const { reload, toast, settings, recipes } = useData();
   const { account, setAccount, demo, unreached, retry } = useFellowAccount();
@@ -534,9 +544,10 @@ export function AidenSendSheet({ recipe, onClose, onSent, run = null, auto = fal
   // The recipe as the Aiden brews it, worked out once: sending saves it, and must not change what this says.
   // One of Fellow's, changed: added as the person's own, under its own name.
   // Changed in Brew setup, it's a recipe of its own, and Fellow's stays in Brewlab too.
-  const [copyAs] = useState(() => (run && changesFellows(recipe, run) ? mineName(recipe.name, recipes.filter((x) => x.mine !== false).map((x) => x.name)) : null));
+  const [taken] = useState(() => recipes.filter((x) => x.mine !== false && x.id !== recipe.id).map((x) => x.name));
+  const [copyAs] = useState(() => (run && changesFellows(recipe, run) ? asked ?? mineName(recipe.name, taken) : null));
   const id = useRef(recipe.id);
-  const [mine, setMine] = useState(() => copyAs ?? ownName(recipe));
+  const [mine, setMine] = useState(() => copyAs ?? ownName(recipe, taken));
   const [fit] = useState(() => asAidenRecipe({ ...recipe, name: mine ?? recipe.name }, recipe.aidenProfile, settings.aidenWater));
   const [asOwn] = useState(mine);
   const named = (x: AidenProfile) => (asOwn ? { ...x, title: aidenTitle(asOwn) } : x);

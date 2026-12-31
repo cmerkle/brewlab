@@ -104,6 +104,13 @@ test("changing how one of Fellow's brews asks for a copy; anything else, or a re
   assert.equal(S.copyForChange(r, null, "Light Roast", []), "Light Roast (mine)", "another brewer");
   assert.equal(S.copyForChange({ ...r, aidenProfile: { ...a, deviceProfileId: "p5" } }, other, "Light Roast", []), null);
   assert.equal(S.copyForChange(null, other, "New", []), null);
+  // Renamed by a send that failed: its own name back is no change to Fellow's.
+  const renamed = { name: "Light Roast (mine)", aidenProfile: { ...a, stale: true, profile: { ...p, title: "Light Roast (mine)" } } };
+  assert.equal(S.copyForChange(renamed, { ...p }, "Light Roast", []), null);
+  assert.equal(S.nothingToSend(a, { ...p }), true);
+  assert.equal(S.nothingToSend(a, other), false);
+  assert.equal(S.nothingToSend({ ...a, createPending: {} }, p), false);
+  assert.equal(S.nothingToSend({ profile: p }, p), false, "never sent");
 });
 
 test("a changed one of Fellow's gets a name of its own, once", () => {
@@ -167,9 +174,16 @@ test("API: profiles become recipes that are already on the Aiden, once", async (
 
 test("API: a changed Drop goes on the Aiden as your own; Fellow's is never written to", async () => {
   const d = (await api("GET", "recipes")).body.find((r) => r.name === drop.title);
-  const p = { ...d.aidenProfile.profile, ratio: 16 };
+  const p = { ...d.aidenProfile.profile, title: "Hillside (mine)", ratio: 16 };
   const put = await api("PUT", `recipes/${d.id}/aiden`, { profile: p, oneOff: d.aidenProfile.profile });
   assert.equal(put.body.aidenProfile.stale, true);
+  // A name that's on the Aiden already is said as such, and nothing was made.
+  stub.state.profiles.set("p99", { ...program, title: "Hillside (mine)" });
+  const clash = await api("POST", `aiden/recipes/${d.id}/send`, { expect: p });
+  assert.equal(clash.status, 409);
+  assert.match(clash.body.error, /There's already a “Hillside \(mine\)” on your Aiden/);
+  assert.ok(!(await api("GET", "recipes")).body.find((r) => r.id === d.id).aidenProfile.createPending);
+  stub.state.profiles.delete("p99");
   const sent = await api("POST", `aiden/recipes/${d.id}/send`, { expect: p });
   assert.equal(sent.status, 200, JSON.stringify(sent.body));
   assert.notEqual(sent.body.recipe.aidenProfile.deviceProfileId, "d1");
