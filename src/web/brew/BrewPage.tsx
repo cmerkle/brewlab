@@ -45,7 +45,7 @@ function BrewView({ b }: { b: Brew }) {
   const dialogs = useBrewDialogs();
   const bag = bags.find((x) => x.id === b.inventoryId) ?? null;
   const when = dateBits(b.brewedAt);
-  const own = b.mine !== false;
+  const own = b.mine !== false, notDrunk = own && b.brewerDrank === false; // made for others: nothing of yours to rate
   // Everyone who drank it, the brewer first (or "made it" when they made it for the others). Shown whenever the household has
   // other people, so a brew just you drank says so too.
   const household = me.signin && (me.household?.length ?? 0) > 1;
@@ -97,13 +97,13 @@ function BrewView({ b }: { b: Brew }) {
           </div>
           <Menu label={`More actions for this brew`} items={menu} />
         </div>
-        <div className="brew-rated">
+        {!notDrunk && <div className="brew-rated">
           {b.rating != null ? <Stars value={b.rating} /> : <span className="muted small">Not rated yet</span>}
-        </div>
+        </div>}
         {forOthers(b) && <p className="small muted">{peopleLine(b, me.user?.id)}</p>}
         <div className="row wrap">
           <button onClick={() => dialogs.rebrew(b)} data-testid="brew-rebrew">Re-brew</button>
-          <button className={b.rating == null ? "primary" : undefined} onClick={() => dialogs.view(b)} data-testid="brew-rate">{b.rating == null ? "Rate…" : "Rating & notes"}</button>
+          <button className={b.rating == null && !notDrunk ? "primary" : undefined} onClick={() => dialogs.view(b)} data-testid="brew-rate">{notDrunk ? "Notes" : b.rating == null ? "Rate…" : "Rating & notes"}</button>
           {canAsk && <button type="button" className="link small" data-testid="ask-brew" onClick={ask}>Ask the assistant</button>}
         </div>
       </section>

@@ -365,7 +365,7 @@ export function BrewEntry({ b, bag, meId, actions, readOnly = false, coffee = tr
         <div className="row wrap entry-actions">
           <button className="small-btn" onClick={() => actions.rebrew(b)}>Re-brew</button>
           {/* An unrated brew in your log gets a nudge to rate it. */}
-          {!readOnly && b.rating == null && <button className="small-btn" onClick={() => actions.view(b)}>Rate</button>}
+          {!readOnly && b.rating == null && !(b.mine !== false && b.brewerDrank === false) && <button className="small-btn" onClick={() => actions.view(b)}>Rate</button>}
         </div>
       </div>
     </li>
@@ -508,9 +508,9 @@ function BrewDetails({ brew: b, whose, readOnly, selfId, onClose, onEdit, onRebr
           </section>
         ) : (
           <div className="group">
-            {notMine && <p className="hint" data-testid="brew-not-drunk">You made this for {others.map((d) => d.name).join(" and ")} and didn't drink it, so there's no rating of yours. Edit brew changes who drank it.</p>}
+            {notMine && <p className="hint" data-testid="brew-not-drunk">You didn't drink this one, so there's no rating of yours. Edit brew changes who drank it.</p>}
             {!notMine && <Field label="Your rating"><Stars value={rating} onChange={setRating} /></Field>}
-            {!notMine && <DrankField idPrefix="bd" brew={b} value={drankMl} onChange={setDrankMl} shared={others.length > 0} others={others.reduce((a, d) => a + (d.drankMl ?? 0), 0)} />}
+            {!notMine && <DrankField idPrefix="bd" brew={b} value={drankMl} onChange={setDrankMl} shared={others.length > 0 || !!b.guests} others={others.reduce((a, d) => a + (d.drankMl ?? 0), b.guestMl ?? 0)} />}
             {!notMine && <>
               <SliderFields idPrefix="bd" value={sliders} onChange={setSliders} />
               <RoasterNoteFields notes={b.roasterNotes ?? bags.find((x) => x.id === b.inventoryId)?.tastingNotes ?? []}

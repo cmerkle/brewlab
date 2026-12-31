@@ -37,6 +37,9 @@ try {
   await page.goto(`${base}/#/brew/log/brew-${a.id}`);
   ok(/You[\s\S]*200 ml[\s\S]*2 guests[\s\S]*300 ml/.test(await page.getByTestId("brew-page-others").innerText()), "its page lists you and them");
   await page.getByTestId("brew-page-others").scrollIntoViewIfNeeded(); await shot("3-page");
+  await page.getByTestId("brew-rate").click(); await page.locator("#bd-drank").waitFor();
+  ok(!/wasn't drunk|you drank it all/.test(await page.getByRole("dialog").innerText()), "rating it: the guests' part isn't taken for coffee nobody drank");
+  await page.getByRole("button", { name: "Back", exact: true }).click(); await page.locator("#bd-drank").waitFor({ state: "detached" });
 
   // Only for them.
   await page.getByRole("button", { name: "More actions for this brew" }).click(); await page.getByTestId("edit-brew").dispatchEvent("click");
@@ -53,6 +56,12 @@ try {
   ok(b.id === a.id && b.guests === 1 && b.guestMl === null && b.brewerDrank === false && b.rating === null && b.usedShare === 1, "made for a guest");
   await page.goto(`${base}/#/brew/log`); await page.reload();
   ok(/Made for a guest/.test(await page.getByTestId(`brew-${a.id}`).innerText()), "and the log says so");
+  ok(await page.getByTestId(`brew-${a.id}`).getByRole("button", { name: "Rate", exact: true }).count() === 0, "with nothing to rate");
+  await page.goto(`${base}/#/brew/log/brew-${a.id}`);
+  ok(await page.getByTestId("brew-rate").innerText() === "Notes" && await page.getByText("Not rated yet").count() === 0, "nor on its page: Notes instead");
+  await page.getByTestId("brew-rate").click();
+  ok(/^You didn't drink this one, so there's no rating of yours/.test(await page.getByTestId("brew-not-drunk").innerText()), "and its notes say why"); await shot("6-notes");
+  await page.getByRole("button", { name: "Back", exact: true }).click(); await page.goto(`${base}/#/brew/log`); await page.reload();
 
   // A duplicate starts without them, with you ticked.
   await page.getByTestId(`brew-${a.id}`).getByRole("button", { name: /More actions/ }).click();
