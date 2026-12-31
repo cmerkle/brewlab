@@ -9,7 +9,6 @@ Ideas for later releases. Nothing here is promised or dated; what has shipped is
 ## Brewing
 
 - **Edit the water from Brew setup.** Open the brew's water recipe, change it and come back to the setup as you left it.
-- **Order the filters without dragging.** Up and down buttons in the filter stack, for anyone who finds dragging hard.
 - **Other brewers with profiles.** Machines that take a brew profile, set up from a recipe the way the Fellow Aiden is. Each needs someone who owns one to test it.
 
 ## Espresso
