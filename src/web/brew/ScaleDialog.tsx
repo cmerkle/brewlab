@@ -1345,6 +1345,7 @@ function StepDialog({ step, index, onSave, onClose, waterLocked, lastPour }: {
 
 /** Today's estimated caffeine, this brew included, against the person's daily limit (days in the server's time zone, like Insights). */
 function caffeineToday(saved: Brew, log: (Brew | { id?: undefined; brewedAt: string; caffeineMg: number })[], timeZone: string | undefined, limitMg: number): { text: string; over: boolean } | null {
+  if (!(caffeineShareMg(saved) > 0)) return null; // made for others: none of it was yours
   const dateOf = calendarDateForZone(timeZone);
   const today = dayKey(dateOf(saved.brewedAt));
   const total = caffeineShareMg(saved) + log.filter((x) => x.id !== saved.id && dayKey(dateOf(x.brewedAt)) === today)

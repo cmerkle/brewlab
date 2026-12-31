@@ -77,6 +77,13 @@ try {
   ok(await page.getByTestId("guests").innerText() === "1" && await page.inputValue("#lg-drank-guests") === "250", "a brew's log keeps them when the page reloads");
   await page.getByRole("button", { name: "Save brew" }).click(); await page.getByText(/Brew saved to the log/).waitFor();
   ok((await last()).guestMl === 250, "and saves them");
+  ok(await page.getByText(/mg of caffeine today/).count() === 1, "saying what your caffeine comes to today");
+  // One you didn't drink adds none, so it doesn't bring it up.
+  await page.goto(`${base}/#/brew/recipes`); await page.reload(); await page.getByTestId(`recipe-${recipe.id}`).getByTestId("recipe-brew").click();
+  await page.getByRole("button", { name: "Log brew", exact: true }).click(); await page.locator("#lg-dose").waitFor();
+  await page.getByTestId("guests-more").click(); await page.getByTestId("who-drank-me").uncheck();
+  await page.getByRole("button", { name: "Save brew" }).click(); await page.getByText(/Brew saved to the log/).waitFor();
+  ok(await page.getByText(/mg of caffeine/).count() === 0 && (await last()).brewerDrank === false, "a brew you didn't drink says nothing about your caffeine");
 
   // With a household: beside its people.
   await page.route("**/api/auth/me", async (route) => { const r = await route.fetch(), me = await r.json(); await route.fulfill({ response: r, json: { ...me, signin: true, household: [me.user, { id: 2, name: "Sam", avatar: null, role: "member" }] } }); });

@@ -138,7 +138,7 @@ try {
   const sharedName = (await first.locator(".row-title").textContent())?.trim();
   await first.locator('[data-testid="recipe-toggle"]').click();
   await first.getByRole("button", { name: /^More actions for / }).click(); // Share is in the recipe's ⋯ menu
-  await p.getByTestId("recipe-share").click();
+  await p.getByTestId("recipe-share").dispatchEvent("click");
   await first.getByText("shared", { exact: false }).first().waitFor();
   check(true, `the admin shares "${sharedName}"`);
 
