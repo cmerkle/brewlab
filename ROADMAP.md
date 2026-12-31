@@ -5,6 +5,7 @@ Ideas for later releases. Nothing here is promised or dated; what has shipped is
 ## Navigation
 
 - **Your own tab order.** Choose the order of the tabs, and which page Brewlab opens on, for each device.
+- **An iPhone app.** A small app around your own Brewlab server with Apple's own tab bar and title bar, which a web app can't use. It could also bring widgets and the brew timer on the Lock Screen.
 
 ## Brewing
 
