@@ -1,5 +1,5 @@
 import { MAX_ACCESSORIES } from "../shared/accessories.js";
-import { MAX_DRINK_MG } from "../shared/caffeine.js";
+import { MAX_DRINK_MG, MAX_GUESTS } from "../shared/caffeine.js";
 import { MAX_PREP } from "../shared/puckprep.js";
 import { MAX_BASKETS } from "../shared/basket.js";
 import { BREW_PHOTO_PATH, GEAR_PHOTO_PATH, MAX_BREW_PHOTOS } from "../shared/brew-photos.js";
@@ -210,7 +210,10 @@ export const BrewSchema = z.object({
   /** This brew followed the suggestion made for that earlier brew (its id). */
   suggestionFrom: z.number().int().nullable().optional(),
   techniqueTried: z.boolean().optional(),
-  /** false = you made it for the people in `drinkers` and didn't drink it yourself (default true). */
+  /** Guests who drank it too (company, not in the household: they can't rate it), and what they had together in ml (null = an even share). */
+  guests: z.number().int().min(0).max(MAX_GUESTS, `guests must be at most ${MAX_GUESTS}`).optional(),
+  guestMl: drankMl.nullable().optional(),
+  /** false = you made it for the people in `drinkers` (or guests) and didn't drink it yourself (default true). */
   brewerDrank: z.boolean().optional(),
   /** How much of the brew you drank, in ml (null = all of it, or an even share with the others who drank it). */
   drankMl: drankMl.nullable().optional(),

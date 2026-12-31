@@ -166,6 +166,17 @@ test("cost of your coffee: a cup is your share priced by its bag; taps count per
   assert.equal(I.pricePerGram({ price: 10, amountG: 0 }), null);
 });
 
+test("what guests had counts as coffee you used and paid for, never as your cup", () => {
+  const withGuest = brew({ userId: 1, share: 0.5, usedShare: 1, doseG: 30, inventoryId: 1, rating: 4 }), onlyGuests = brew({ userId: 1, brewerDrank: false, share: 0, usedShare: 1, doseG: 20, inventoryId: 1 });
+  const forSam = brew({ userId: 1, brewerDrank: false, share: 0, usedShare: 0, doseG: 18, inventoryId: 1 }), log = [withGuest, onlyGuests, forSam];
+  const drank = I.cupsDrank(log, 1), used = I.coffeeBrews(log, 1), bags = new Map([[1, { id: 1, price: 25, amountG: 250 }]]), r = I.periodRange("7d", now);
+  assert.deepEqual([drank, used], [[withGuest], [withGuest, onlyGuests]]);
+  assert.equal(I.kpis(log, [], r, [], drank, used).grams, 50);
+  assert.equal(I.costPerCup(drank, bags).avg, 1.5, "your half of 30 g at $0.10");
+  assert.equal(I.costTimeline(used, [], bags, r, "day").total, 5);
+  assert.deepEqual(I.coffeeBrews(log, "household"), log);
+});
+
 test("made and drank follow the person whose log was loaded, even when every row has mine false", () => {
   const shared = brew({ userId: 1, mine: false, rating: 4, share: 0.5 });
   const madeForOthers = brew({ userId: 2, mine: false, brewerDrank: false, share: 0 });

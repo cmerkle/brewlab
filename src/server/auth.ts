@@ -264,7 +264,7 @@ export function deleteUser(db: DB, id: number, heir = 1) {
       db.prepare("DELETE FROM brew_drinkers WHERE brewId=? AND userId=?").run(b.id, d.userId);
     }
     // Brews someone made only for them: with nobody else left who drank it, it counts as its brewer's again.
-    db.prepare(`UPDATE brews SET brewerDrank=1 WHERE brewerDrank=0 AND id IN (SELECT brewId FROM brew_drinkers WHERE userId=?)
+    db.prepare(`UPDATE brews SET brewerDrank=1 WHERE brewerDrank=0 AND guests=0 AND id IN (SELECT brewId FROM brew_drinkers WHERE userId=?)
       AND NOT EXISTS (SELECT 1 FROM brew_drinkers o WHERE o.brewId=brews.id AND o.userId<>?)`).run(id, id);
     for (const t of SHARED_TABLES) db.prepare(`UPDATE ${t} SET ownerId=? WHERE ownerId=?`).run(heir, id);
     for (const b of db.prepare("SELECT inventoryId, SUM(doseG) g FROM brews WHERE userId=? AND inventoryId IS NOT NULL GROUP BY inventoryId").all(id) as any[])

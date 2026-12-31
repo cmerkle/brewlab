@@ -555,6 +555,9 @@ function migrate(db: DB) {
   if (!has("brews", "brewerDrank")) db.exec("ALTER TABLE brews ADD COLUMN brewerDrank INTEGER NOT NULL DEFAULT 1");
   // How much of the brew this person drank, in ml (NULL = all of it, or an even share). Only their caffeine counts it.
   for (const t of ["brews", "brew_drinkers"]) if (!has(t, "drankMl")) db.exec(`ALTER TABLE ${t} ADD COLUMN drankMl REAL`);
+  // Guests who drank it too: how many (no accounts, no ratings), and what they had together, in ml (NULL = an even share).
+  if (!has("brews", "guests")) db.exec("ALTER TABLE brews ADD COLUMN guests INTEGER NOT NULL DEFAULT 0");
+  if (!has("brews", "guestMl")) db.exec("ALTER TABLE brews ADD COLUMN guestMl REAL");
   if (!has("brew_drinkers", "sliders")) db.exec("ALTER TABLE brew_drinkers ADD COLUMN sliders TEXT NOT NULL DEFAULT '{}'");
   // The coffee's advertised notes are saved with the brew. NULL marks a brew logged before this feature.
   // Whether the brew that applied a suggestion confirmed its technique ("I tried this technique").

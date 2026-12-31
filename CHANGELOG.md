@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Guests.** *Who drank this?* counts guests too, with or without a household. They get a part of the brew like anyone else, or untick yourself and it was just for them.
+  They can't rate it. Their coffee counts as yours in *Coffee used* and *Cost of your coffee*, not in your cost per cup or caffeine.
+- When the amounts entered come to less than the brew, it says about how much wasn't drunk.
+
 ## 0.30.0
 
 - **Sync with Aiden.** Recipes → + → *Sync with Aiden* shows what's on your Fellow Aiden: your own profiles, Fellow's Drops and its built-in ones. Tick the ones you want and

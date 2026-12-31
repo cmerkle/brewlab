@@ -7,6 +7,8 @@ import { httpUrl } from "../shared/url";
 import { clearReopen } from "./reopen";
 import { clearAssistantConversations } from "./brew/assistantStore";
 import { useInfo } from "./ui";
+import { HoldButton } from "./brew/GrindInput";
+import { MAX_GUESTS } from "../shared/caffeine";
 
 export interface Person { id: number; name: string; username: string | null; role: "admin" | "member"; avatar?: string | null }
 export interface Me {
@@ -255,12 +257,15 @@ function SignIn({ onDone, sso, ssoError }: { onDone: () => Promise<void>; sso: M
  * "Who drank this?": you (untick when you made it for someone else and didn't drink it) and the others in the
  * household. Hidden while you're the only person. With you unticked, someone else has to be ticked.
  */
-export function WhoDrank({ value, onChange, self = true, onSelf }: { value: number[]; onChange: (ids: number[]) => void; self?: boolean; onSelf?: (drank: boolean) => void }) {
+/** "a guest" / "2 guests" (none: null). */
+export const guestWords = (n: number | null | undefined) => (!n ? null : n === 1 ? "a guest" : `${n} guests`);
+
+/** Everyone a brew was for: you, the household's others (with sign-in on) and how many guests. */
+export function WhoDrank({ value, onChange, self, onSelf, guests, onGuests }: { value: number[]; onChange: (ids: number[]) => void; self: boolean; onSelf: (drank: boolean) => void; guests: number; onGuests: (n: number) => void }) {
   const { me } = useMe();
   const titleId = useId();
-  const help = useInfo("who drank this", "It goes in their brew log too, where they add their own rating and notes. The coffee counts once in the stash.");
+  const help = useInfo("who drank this", `${me.signin ? "It goes in the others' brew log too, where they add their own rating and notes. The coffee counts once in the stash. " : ""}Guests can't rate it. Their coffee counts as yours in Insights, their caffeine doesn't.`);
   const others = me.signin ? (me.household ?? []).filter((u) => u.id !== me.user?.id) : [];
-  if (!others.length) return null;
   const toggle = (id: number) => onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id]);
   return (
     // A group with a plain title line, not <fieldset>/<legend>: Safari draws a legend on the card's top edge whatever its CSS.
@@ -270,12 +275,18 @@ export function WhoDrank({ value, onChange, self = true, onSelf }: { value: numb
         {help.button}
         {help.panel}
       </div>
-      <label className="toggle-row"><input type="checkbox" checked={self} disabled={!onSelf} onChange={(e) => onSelf?.(e.target.checked)} data-testid="who-drank-me" /><span>{me.user?.name} (you)</span></label>
+      <label className="toggle-row"><input type="checkbox" checked={self} onChange={(e) => onSelf(e.target.checked)} data-testid="who-drank-me" /><span>{me.signin ? `${me.user?.name} (you)` : "You"}</span></label>
       {others.map((u) => (
         <label key={u.id} className="toggle-row"><input type="checkbox" checked={value.includes(u.id)} onChange={() => toggle(u.id)} /><span>{u.name}</span></label>
       ))}
-      {!self && !value.length && <p className="error small" role="alert" data-testid="who-drank-none">Tick who drank it.</p>}
-      {!self && value.length > 0 && <p className="hint" data-testid="who-drank-not-me">You made it for them: it stays in your log as a brew you made, without your rating, and the coffee counts toward theirs in Insights.</p>}
+      <div className="guest-row" role="group" aria-label="Guests">
+        <span>Guests</span>
+        <HoldButton className="step-btn" label="One guest fewer" testId="guests-less" disabled={guests <= 0} onStep={() => onGuests(Math.max(0, guests - 1))}>−</HoldButton>
+        <span className="guest-count" aria-live="polite" data-testid="guests">{guests}</span>
+        <HoldButton className="step-btn" label="One guest more" testId="guests-more" disabled={guests >= MAX_GUESTS} onStep={() => onGuests(Math.min(MAX_GUESTS, guests + 1))}>+</HoldButton>
+      </div>
+      {!self && !value.length && !guests && <p className="error small" role="alert" data-testid="who-drank-none">Tick who drank it.</p>}
+      {!self && (value.length > 0 || guests > 0) && <p className="hint" data-testid="who-drank-not-me">It stays in your log as a brew you made, without your rating.{value.length > 0 ? " The coffee they had counts as theirs in Insights." : ""}</p>}
     </div>
   );
 }

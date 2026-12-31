@@ -136,6 +136,7 @@ export function advicePrompt(db: DB, input: ReturnType<typeof adviceInput>, voca
   if (b.brewerDrank === 0) lines.push(`- The brewer made it for the others and didn't drink it; process: ${parseTags(b.processTags).join(", ") || "—"}${b.notes ? `; notes: ${b.notes}` : ""}`);
   else lines.push(`- The brewer: rating ${b.rating ?? "none"}/5; tasted: ${parseTags(b.tasteTags).join(", ") || "—"}; process: ${parseTags(b.processTags).join(", ") || "—"}${scales(b.sliders)}${b.notes ? `; notes: ${b.notes}` : ""}`);
   for (const d of drinkers) lines.push(`- ${d.name} ${b.brewerDrank === 0 ? "drank" : "also drank"} it: rating ${d.rating ?? "none"}/5; tasted: ${parseTags(d.tasteTags).join(", ") || "—"}${scales(d.sliders)}${d.notes ? `; notes: ${d.notes}` : ""}`);
+  if (b.guests) lines.push(`- ${b.guests === 1 ? "A guest" : `${b.guests} guests`} drank it too; no rating from them.`);
   // The last few brews of the same recipe (else the same bag), with what was suggested then.
   const key = b.recipeId != null ? ["recipeId", b.recipeId] : b.inventoryId != null ? ["inventoryId", b.inventoryId] : null;
   if (key) {

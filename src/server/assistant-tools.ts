@@ -41,7 +41,7 @@ import { freshnessAge } from "../shared/stash.js";
 import { fold } from "../shared/filters.js";
 import { METHODS, METHOD_LABELS, contactDial, convertSetting, fmtGrind, type Method } from "../shared/grind.js";
 import { ROASTER_NOTE_INTENSITY } from "../shared/roaster-notes.js";
-import { PERIODS, periodRange, inRange, gearSpendEvents, filterSpendEvents, spentIn, kpis, rankBy, bestRated, brewBag, brewDate, dayKey, gramsOf, brewsMade, cupsDrank, byValue, usesInRange, type InsightUse, type Period } from "../shared/insights.js";
+import { PERIODS, periodRange, inRange, gearSpendEvents, filterSpendEvents, spentIn, kpis, rankBy, bestRated, brewBag, brewDate, dayKey, gramsOf, brewsMade, cupsDrank, coffeeBrews, byValue, usesInRange, type InsightUse, type Period } from "../shared/insights.js";
 import { caffeineShareMg, drinkCups } from "../shared/caffeine.js";
 import { decafWords } from "../shared/decaffeination.js";
 import { timelineDiffs, timelineLines } from "../shared/timeline.js";
@@ -180,7 +180,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
     grinderName: b.grinderName, method: b.method, doseG: b.doseG, waterG: b.waterG, tempC: b.tempC, grindSetting: b.grindSetting, ...(b.preGround ? { preGround: true, grindSize: b.grindSize ?? null } : bladeFields(b)), rating: b.rating, tasteTags: b.tasteTags,
     ...(scaleWords(b.sliders) ? { scales: scaleWords(b.sliders) } : {}), processTags: b.processTags, notes: clip(b.notes, 300), totalTimeSec: b.totalTimeSec,
     ...(b.targetSec != null ? { targetSec: b.targetSec, ...(b.totalTimeSec != null ? { againstTarget: targetWords(b.totalTimeSec, b.targetSec, settings.targetMarginPct) } : {}) } : {}), waterName: b.waterName ?? null, ...usedFilters(b), ...(b.brewedBy ? { brewedBy: b.brewedBy } : {}),
-    ...(b.photos?.length ? { photoCount: b.photos.length } : {}), ...(b.drink || b.milkG != null || b.milkType ? { drink: b.drink ?? null, milkG: b.milkG ?? null, milkType: b.milkType ?? null } : {}), ...(b.drankMl != null ? { drankMl: b.drankMl } : {}),
+    ...(b.photos?.length ? { photoCount: b.photos.length } : {}), ...(b.drink || b.milkG != null || b.milkType ? { drink: b.drink ?? null, milkG: b.milkG ?? null, milkType: b.milkType ?? null } : {}), ...(b.drankMl != null ? { drankMl: b.drankMl } : {}), ...(b.guests ? { guests: b.guests, ...(b.guestMl != null ? { guestsDrankMl: b.guestMl } : {}) } : {}),
     // Steps that went differently from the plan (over/under-poured, started late/early); get_brew has every step.
     ...(timelineDiffs(b.timeline, b.steps).length ? { offPlan: timelineDiffs(b.timeline, b.steps) } : {}) });
   const recipeBrief = (r: any) => ({ id: r.id, name: r.name, brewerName: r.brewerName, grinderName: r.grinderName, method: r.method, coffee: r.coffee, bagId: r.inventoryId,
@@ -388,8 +388,8 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
           : periodRange(a.period, a.to ? new Date(`${a.to}T12:00:00`) : new Date(), first);
         // All time starts at the first brew, but gear is often older than that (as in Insights).
         const gearFrom = !a.from && a.period === "all" ? [...gearSpend, ...filterSpend].reduce((min, e) => (e.date < min ? e.date : min), r.from) : r.from;
-        const made = brewsMade(brews, uid), drank = cupsDrank(brews, uid);
-        const drankSet = new Set(drank);
+        const made = brewsMade(brews, uid), drank = cupsDrank(brews, uid), used = coffeeBrews(brews, uid);
+        const drankSet = new Set(drank), usedSet = new Set(used);
         const by = a.groupBy;
         const gearGroup = by === "brewer" || by === "grinder" || by === "recipe" || by === "method" || by === "basket" || by === "filter" || by === "prepTool" || by === "accessory";
         const several = by === "filter" || by === "prepTool" || by === "accessory", severalOf = (b: any) => by === "prepTool" ? prepToolNames(b.puckPrep) : by === "accessory" ? accessoryNames(b.accessories) : filterNames(b.filters);
@@ -398,7 +398,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
           bag: brewBag(b, byId as any),
           key: keyOf(b) as string | null, filters: severalOf(b),
           count: b.userId === uid ? 1 : 0,
-          grams: gearGroup ? b.doseG ?? 0 : drankSet.has(b) ? gramsOf(b) : 0,
+          grams: gearGroup ? b.doseG ?? 0 : usedSet.has(b) ? gramsOf(b) : 0,
           rating: drankSet.has(b) ? b.rating as number | null : null,
         }));
         const taps = gearGroup ? [] : usesInRange(uses, r).map((u) => {
@@ -412,7 +412,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
         const rated = inRange(drank, r).filter((b) => b.rating != null).map((b) => ({ bag: brewBag(b, byId as any), key: keyOf(b) as string | null, filters: severalOf(b), rating: b.rating as number }));
         const ratedItems: any[] = several ? perFilter(rated) : gearGroup || by === "coffee" ? rated.map((x) => ({ ...x, value: x.key })) : byValue(rated, by);
         const day = (d: Date) => localDayOf(d.toISOString());
-        return { label: "brew stats", result: { from: day(r.from), toExclusive: day(r.to), totals: { ...kpis(made, all as any, r, uses, drank), gearSpent: spentIn(gearSpend, { ...r, from: gearFrom }), filtersSpent: spentIn(filterSpend, { ...r, from: gearFrom }) },
+        return { label: "brew stats", result: { from: day(r.from), toExclusive: day(r.to), totals: { ...kpis(made, all as any, r, uses, drank, used), gearSpent: spentIn(gearSpend, { ...r, from: gearFrom }), filtersSpent: spentIn(filterSpend, { ...r, from: gearFrom }) },
           groupedBy: by, groups: rankBy(items, (x) => x.value, (x) => x.rating, 15, (x) => x.grams, (x) => x.count, (x) => x.src)
             .rows.map(({ label, count, value, avgRating, rated, other }) => ({ label, count, grams: Math.round(value * 10) / 10, avgRating, rated, other })),
           bestRated: bestRated(ratedItems, (x) => x.value, (x) => x.rating, 2, 5).map((x) => ({ label: x.label, avgRating: x.avgRating, rated: x.rated })) } };

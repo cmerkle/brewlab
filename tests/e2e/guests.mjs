@@ -1,0 +1,79 @@
+// Guests in "Who drank this?": with and without a household, a part each, only for them, what wasn't drunk, and what Insights counts.
+//   BASE=http://localhost:3103 node guests.mjs (an install with demo data; SHOTS=<folder> keeps pictures)
+import assert from "node:assert/strict";
+import { chromium, devices } from "playwright";
+const base = process.env.BASE ?? "http://127.0.0.1:3175";
+const api = async (method, path, body) => (await fetch(`${base}/api/${path}`, { method, headers: { "content-type": "application/json" }, body: body && JSON.stringify(body) })).json();
+const browser = await chromium.launch(), page = await (await browser.newContext({ ...devices["iPhone 13"], viewport: { width: 466, height: 678 } })).newPage();
+let n = 0; const ok = (yes, what) => { assert.ok(yes, what); console.log("✓", what); n++; };
+const shot = async (name) => { if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}.png` }); };
+const last = async () => (await api("GET", "brews")).sort((a, b) => b.id - a.id)[0];
+const save = async () => { await page.getByRole("button", { name: "Save brew" }).click(); await page.waitForFunction(() => !document.querySelector("[role=dialog]")); };
+const fill = async (id, v) => { await page.fill(id, v); await page.locator(id).blur(); };
+const even = async () => { await page.getByTestId("drank-even").click(); await page.waitForFunction(() => document.querySelector("#bl-drank").value && document.querySelector("#bl-drank-guests").value); await page.waitForTimeout(50); };
+const newLog = async () => {
+  await page.goto(`${base}/#/brew/log`); await page.reload();
+  await page.getByRole("button", { name: "Add to your log" }).click(); await page.getByTestId("add-new").dispatchEvent("click");
+  await fill("#bl-dose", "60"); await fill("#bl-water", "1000");
+};
+try {
+  const recipe = await api("POST", "recipes", { name: "Party Pot", method: "batch", doseG: 60, waterG: 1000, steps: [] });
+  await newLog();
+  const who = page.getByTestId("who-drank");
+  ok(/You/.test(await who.innerText()) && await page.getByTestId("guests").innerText() === "0" && await page.getByTestId("guests-less").isDisabled(), "without a household: you, and no guests");
+  await page.getByTestId("guests-more").click(); await page.getByTestId("guests-more").click();
+  ok(await page.getByTestId("guests").innerText() === "2" && await page.getByText("2 guests together").isVisible(), "two guests, one amount for both");
+  await even();
+  const [mine, theirs] = [await page.inputValue("#bl-drank"), await page.inputValue("#bl-drank-guests")].map(Number);
+  ok(theirs === mine * 2 && !/wasn't drunk/.test(await page.getByTestId("drank-hint").innerText()), `split evenly: a third each (${mine} and ${theirs} ml)`);
+  await fill("#bl-drank", "200"); await fill("#bl-drank-guests", "300");
+  ok(/wasn't drunk/.test(await page.getByTestId("drank-hint").innerText()), "less than it makes: it says about how much wasn't drunk");
+  await who.scrollIntoViewIfNeeded(); await shot("1-form");
+  await save();
+  const a = await last();
+  ok(a.guests === 2 && a.guestMl === 300 && a.drankMl === 200 && a.usedShare === 1 && Math.abs(a.share - 1 / 3) < 1e-9, "saved: your cup a third, the coffee all yours");
+  ok(/For you and 2 guests/.test(await page.getByTestId(`brew-${a.id}`).innerText()), "the log says who it was for");
+  await shot("2-log");
+  await page.goto(`${base}/#/brew/log/brew-${a.id}`);
+  ok(/You[\s\S]*200 ml[\s\S]*2 guests[\s\S]*300 ml/.test(await page.getByTestId("brew-page-others").innerText()), "its page lists you and them");
+  await page.getByTestId("brew-page-others").scrollIntoViewIfNeeded(); await shot("3-page");
+
+  // Only for them.
+  await page.getByRole("button", { name: "More actions for this brew" }).click(); await page.getByTestId("edit-brew").dispatchEvent("click");
+  await page.locator("#bl-dose").waitFor();
+  ok(await page.getByTestId("guests").innerText() === "2" && await page.inputValue("#bl-drank-guests") === "300", "Edit brew has them");
+  await page.getByTestId("who-drank-me").uncheck();
+  ok(await page.getByText("Rating", { exact: true }).count() === 0 && await page.getByRole("button", { name: "Save brew" }).isEnabled(), "unticked: nothing of yours to rate");
+  await page.getByTestId("guests-less").click();
+  await page.getByTestId("guests-less").click();
+  ok(await page.getByRole("button", { name: "Save brew" }).isDisabled() && await page.getByTestId("who-drank-none").isVisible(), "nobody at all can't be saved");
+  await page.getByTestId("guests-more").click(); await shot("4-only-guest");
+  await page.getByRole("button", { name: "Save brew" }).click(); await page.getByText("Brew saved").waitFor();
+  const b = await last();
+  ok(b.id === a.id && b.guests === 1 && b.guestMl === null && b.brewerDrank === false && b.rating === null && b.usedShare === 1, "made for a guest");
+  await page.goto(`${base}/#/brew/log`); await page.reload();
+  ok(/Made for a guest/.test(await page.getByTestId(`brew-${a.id}`).innerText()), "and the log says so");
+
+  // A duplicate starts without them, with you ticked.
+  await page.getByTestId(`brew-${a.id}`).getByRole("button", { name: /More actions/ }).click();
+  await page.getByRole("menuitem", { name: /Duplicate/ }).dispatchEvent("click"); await page.locator("#bl-dose").waitFor();
+  ok(await page.getByTestId("guests").innerText() === "0" && await page.getByTestId("who-drank-me").isChecked(), "a duplicate starts with just you");
+  page.once("dialog", (d) => d.accept()); await page.getByRole("button", { name: "Cancel" }).click();
+
+  // After brewing, kept through a reload.
+  await page.goto(`${base}/#/brew/recipes`); await page.getByTestId(`recipe-${recipe.id}`).getByTestId("recipe-brew").click();
+  await page.getByRole("button", { name: "Log brew", exact: true }).click(); await page.locator("#lg-dose").waitFor();
+  await page.getByTestId("guests-more").click(); await fill("#lg-drank-guests", "250");
+  await page.waitForTimeout(200); await page.reload(); await page.locator("#lg-dose").waitFor();
+  ok(await page.getByTestId("guests").innerText() === "1" && await page.inputValue("#lg-drank-guests") === "250", "a brew's log keeps them when the page reloads");
+  await page.getByRole("button", { name: "Save brew" }).click(); await page.getByText(/Brew saved to the log/).waitFor();
+  ok((await last()).guestMl === 250, "and saves them");
+
+  // With a household: beside its people.
+  await page.route("**/api/auth/me", async (route) => { const r = await route.fetch(), me = await r.json(); await route.fulfill({ response: r, json: { ...me, signin: true, household: [me.user, { id: 2, name: "Sam", avatar: null, role: "member" }] } }); });
+  await newLog(); await who.getByLabel("Sam").check(); await page.getByTestId("guests-more").click();
+  await even();
+  ok(await page.locator("#bl-drank-2").inputValue() === await page.locator("#bl-drank-guests").inputValue(), "you, Sam and a guest: the same each");
+  await who.scrollIntoViewIfNeeded(); await shot("5-household");
+  console.log(`\nAll ${n} checks passed.`);
+} catch (e) { await shot("failed"); throw e; } finally { await browser.close(); }

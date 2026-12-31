@@ -149,7 +149,7 @@ export interface ActiveBrew {
   /** Brew setup's own steps (edited for this brew) and the water they were made at. */
   own?: { steps: Step[]; water: number; targetSec?: number | null } | null;
   /** Save to Brew Log as filled in so far. */
-  log?: { rating: number | null; notes: string; drinkers: number[]; brewerDrank?: boolean; drankMl?: number | null; drinkerMl?: Record<number, number | null>; tasteTags: string[]; processTags: string[]; sliders: Record<string, number>;
+  log?: { rating: number | null; notes: string; drinkers: number[]; guests?: number; guestMl?: number | null; brewerDrank?: boolean; drankMl?: number | null; drinkerMl?: Record<number, number | null>; tasteTags: string[]; processTags: string[]; sliders: Record<string, number>;
     dose: number | null; water: number | null; time: number | null; tempC: number | null; timeline?: Timeline | null; photos?: string[]; roasterNoteScores?: RoasterNoteScore[] };
   endAt: number | null;
   /** "Next step now" moves (older versions: none). */
@@ -606,6 +606,7 @@ export function ScaleDialog({ plan: given, onClose, onEditGrinder, resume, origi
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [notes, setNotes] = useState(kept?.notes ?? "");
   const [drinkers, setDrinkers] = useState<number[]>(kept?.drinkers ?? []);
+  const [guests, setGuests] = useState(kept?.guests ?? 0), [guestMl, setGuestMl] = useState<number | null>(kept?.guestMl ?? null);
   const [brewerDrank, setBrewerDrank] = useState(kept?.brewerDrank !== false);
   const [drankMl, setDrankMl] = useState<number | null>(kept?.drankMl ?? null);
   const [drinkerMl, setDrinkerMl] = useState<Record<number, number | null>>(kept?.drinkerMl ?? {});
@@ -639,13 +640,13 @@ export function ScaleDialog({ plan: given, onClose, onEditGrinder, resume, origi
   const uid = useMe().me.user?.id ?? 1;
   useEffect(() => {
     if (savedToLog.current || phase === "done") { persisted.current = false; return; }
-    const log = phase === "log" ? { rating, notes, photos, drinkers, brewerDrank, drankMl, drinkerMl, tasteTags, processTags, sliders, roasterNoteScores, dose: logDose, water: logWater, time: logTime, tempC: logTemp, timeline: logTl } : undefined;
+    const log = phase === "log" ? { rating, notes, photos, drinkers, guests, guestMl, brewerDrank, drankMl, drinkerMl, tasteTags, processTags, sliders, roasterNoteScores, dose: logDose, water: logWater, time: logTime, tempC: logTemp, timeline: logTl } : undefined;
     const snap = { opId, uid, firstSave, origin: origin ?? resume?.origin, drink, plan, dose, water, grinderId, grind, bladePick, groundPick, grindSecondary, tempC, inventoryId, waterId, filterPick, basketPick, prepPick, extrasPick, suggestionFrom, trialUndo, trialWaterName, techniqueTip, techniqueTried, pulses, aidenRun, aidenPick, aidenRatio: ratioPick, tempSet, aidenBasis, grindUnitVersion: 3, grindMigrationMarker, planGrindMigrationMarker, timePct, log, own };
     if (startAt) setPref(ACTIVE_KEY, { ...snap, phase, startAt, endAt, shifts, waitFor, pours } satisfies ActiveBrew);
     else setPref(ACTIVE_KEY, { ...snap, phase, notStarted: true, startAt: setupSavedAt.current, endAt: null, shifts: [], waitFor: null, pours: {} } satisfies ActiveBrew);
     persisted.current = true;
   }, [phase, startAt, endAt, shifts, waitFor, pours, drink, plan, dose, water, grinderId, grind, bladePick, groundPick, grindSecondary, tempC, inventoryId, waterId, filterPick, basketPick, prepPick, extrasPick, suggestionFrom, trialUndo, trialWaterName, techniqueTip, techniqueTried, pulses, aidenRun, aidenPick, ratioPick, tempSet, aidenBasis, grindMigrationMarker, planGrindMigrationMarker, timePct,
-    rating, notes, photos, drinkers, brewerDrank, drankMl, drinkerMl, tasteTags, processTags, sliders, roasterNoteScores, logDose, logWater, logTime, logTemp, logTl, own, firstSave]);
+    rating, notes, photos, drinkers, guests, guestMl, brewerDrank, drankMl, drinkerMl, tasteTags, processTags, sliders, roasterNoteScores, logDose, logWater, logTime, logTemp, logTl, own, firstSave]);
 
   /** Setup done: show the timer, not running yet — Start begins it when you pour. At a brewer that brews by itself: what to do there. */
   const ready = () => {
@@ -789,7 +790,7 @@ export function ScaleDialog({ plan: given, onClose, onEditGrinder, resume, origi
         // The steps as brewed; rescaled only when the log's water was changed from what the timer ended with.
         // The steps as planned when there's a record (the water's difference is the last pour's); else rescaled to a changed water.
         photos, steps: aiden && !startAt ? aidenSteps() : timeline || !logWater || (startAt && logWater === timerWater) ? steps : scaleStepTimes(scaleSteps(baseSteps, baseW, logWater), timeScale), inventoryId, rating, notes: notes || null,
-        totalTimeSec: logTime, targetSec: target, waterId, waterName: waterId == null ? keptWater : undefined, filters: filtersNow, basket: basketNow, puckPrep: prepPayload(prepNow), accessories: accessoriesPayload(extrasNow), drinkers, brewerDrank, drankMl: brewerDrank ? drankMl : null, drinkerMl: pickKeys(drinkerMl, drinkers),
+        totalTimeSec: logTime, targetSec: target, waterId, waterName: waterId == null ? keptWater : undefined, filters: filtersNow, basket: basketNow, puckPrep: prepPayload(prepNow), accessories: accessoriesPayload(extrasNow), drinkers, guests, guestMl, brewerDrank, drankMl: brewerDrank ? drankMl : null, drinkerMl: pickKeys(drinkerMl, drinkers),
         tasteTags, processTags, sliders, roasterNoteScores, timeline, suggestionFrom, techniqueTried, ...drinkPayload(drink), // Timed by hand (startAt), the Aiden ran nothing.
         ...(aiden && !cold && !startAt ? { aidenProgram: aidenRan() } : {}),
       };
@@ -995,7 +996,7 @@ export function ScaleDialog({ plan: given, onClose, onEditGrinder, resume, origi
         ) : (
           <div className="row">
             <button onClick={() => { if (!mayDiscard()) return; clearActiveBrew(); onClose(); }}>Discard</button>
-            <button className="primary grow" disabled={saving || uploadingPhoto || (!brewerDrank && !drinkers.length)} onClick={save}>{saving ? "Saving…" : "Save brew"}</button>
+            <button className="primary grow" disabled={saving || uploadingPhoto || (!brewerDrank && !drinkers.length && !guests)} onClick={save}>{saving ? "Saving…" : "Save brew"}</button>
           </div>
         )
       }
@@ -1234,8 +1235,8 @@ export function ScaleDialog({ plan: given, onClose, onEditGrinder, resume, origi
           {techniqueTip && <div className="card stack"><p>{techniqueTip}</p>
             <label className="check"><Switch checked={techniqueTried} onChange={(v) => setTechniqueTried(v)} />I tried this technique</label>
           </div>}
-          <WhoDrank value={drinkers} onChange={setDrinkers} self={brewerDrank} onSelf={setBrewerDrank} />
-          <DrankAmounts idPrefix="lg" brew={{ waterG: logWater, doseG: logDose, method }} self={brewerDrank} mine={drankMl} onMine={setDrankMl} drinkers={drinkers} theirs={drinkerMl} onTheirs={setDrinkerMl} />
+          <WhoDrank value={drinkers} onChange={setDrinkers} self={brewerDrank} onSelf={setBrewerDrank} guests={guests} onGuests={(n) => { setGuests(n); if (!n) setGuestMl(null); }} />
+          <DrankAmounts idPrefix="lg" brew={{ waterG: logWater, doseG: logDose, method }} self={brewerDrank} mine={drankMl} onMine={setDrankMl} drinkers={drinkers} theirs={drinkerMl} onTheirs={setDrinkerMl} guests={guests} guestMl={guestMl} onGuestMl={setGuestMl} />
           <div className="group">
           {brewerDrank && <Field label={drinkers.length ? "Your rating" : "Rating"}><Stars value={rating} onChange={setRating} /></Field>}
           {brewerDrank && <>

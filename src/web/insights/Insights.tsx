@@ -22,7 +22,7 @@ import { useMe } from "../Auth";
 import { METHOD_LABELS, type Method } from "../../shared/grind";
 import {
   PERIODS, periodRange, previousRange, inRange, autoUnit, timeline, rankBy, bestRated, weekHours, WEEKDAYS, HOURS,
-  ratingCounts, ratioCounts, gramsOf, brewsMade, cupsDrank, eventTimeline, RATIO_BINS, cumulative, gramsEvents, spendEvents, gearSpendEvents, filterSpendEvents, gearCost, streak, kpis, costPerCup, costTimeline, COFFEE_FIELDS, brewBag, brewDate, byValue, coffeeValues,
+  ratingCounts, ratioCounts, gramsOf, brewsMade, cupsDrank, coffeeBrews, eventTimeline, RATIO_BINS, cumulative, gramsEvents, spendEvents, gearSpendEvents, filterSpendEvents, gearCost, streak, kpis, costPerCup, costTimeline, COFFEE_FIELDS, brewBag, brewDate, byValue, coffeeValues,
   pct, usesInRange, dailyCaffeine, householdCaffeine, dayKey, calendarDateForZone, type InsightUse, type Period, type Unit, type InsightBag, type CoffeeField, type Ranked, type CoffeeUse, type InsightEvent,
 } from "../../shared/insights";
 import { StashTable } from "./StashTable";
@@ -213,15 +213,17 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
     const prev = previousRange(p, range);
     const made = brewsMade(brews, subject);
     const drank = cupsDrank(brews, subject);
+    const usedFrom = coffeeBrews(brews, subject); // what your guests had counts as coffee you used
     const madeInP = inRange(made, range);
     const drankInP = inRange(drank, range);
+    const usedInP = inRange(usedFrom, range);
     const taps = usesInRange(uses, range);
     const bagMap = new Map<number, InsightBag>(bags.map((b) => [b.id, b]));
-    const k = kpis(made, bags, range, uses, drank);
-    const kPrev = prev ? kpis(made, bags, prev, uses, drank) : null;
+    const k = kpis(made, bags, range, uses, drank, usedFrom);
+    const kPrev = prev ? kpis(made, bags, prev, uses, drank, usedFrom) : null;
     const coffeeItems: { bag: InsightBag | null; rating: number | null; doseG: number; brew?: Brew; use?: InsightUse }[] =
       fromBrews ? [
-        ...drankInP.map((brew) => ({ bag: brewBag(brew, bagMap), rating: brew.rating, doseG: gramsOf(brew), brew })),
+        ...(scope === "grams" ? usedInP : drankInP).map((brew) => ({ bag: brewBag(brew, bagMap), rating: brew.rating, doseG: gramsOf(brew), brew })),
         ...(scope === "grams" ? taps.map((use) => ({ bag: use.inventoryId != null ? bagMap.get(use.inventoryId) ?? null : null, rating: null, doseG: use.grams, use })) : []),
       ]
         : bags.filter((b) => scope === "all" || b.status !== "finished").map((b) => ({ bag: b, rating: b.rating ?? null, doseG: 0 }));
@@ -231,7 +233,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
     }));
     const cost = costPerCup(drankInP, bagMap);
     const costPrev = prev ? costPerCup(inRange(drank, prev), bagMap) : null;
-    return { range, made, madeInP, drank, drankInP, taps, k, kPrev, coffeeItems, ratedWithBag, bagMap, cost, costPrev };
+    return { range, made, madeInP, drank, drankInP, usedInP, taps, k, kPrev, coffeeItems, ratedWithBag, bagMap, cost, costPrev };
   }, [brews, subject, bags, p, scope, uses, day]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const unit = unitPick ?? autoUnit(d.range);
@@ -240,7 +242,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
   const hours = useMemo(() => weekHours(d.madeInP), [d]);
   const ratings = useMemo(() => ratingCounts(d.drankInP), [d]);
   const ratios = useMemo(() => ratioCounts(d.madeInP), [d]);
-  const used = useMemo(() => gramsEvents(d.drankInP, d.taps), [d]);
+  const used = useMemo(() => gramsEvents(d.usedInP, d.taps), [d]);
   const spend = useMemo(() => spendEvents(bags), [bags]);
   // Spending on coffee, gear or both: offered once some gear has a price (one without a date says so).
   const gearSpend = useMemo(() => gearSpendEvents(gear), [gear]);
@@ -277,7 +279,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
     [caffeineCups, who, tab, caffeineRange, unit, caffeineDate]);
   // The same limit the caffeine chart shows (another person's is fetched; none for the household).
   const caffeineLimit = useCaffeineLimit(person?.id, settings.dailyCaffeineLimitMg);
-  const costTl = useMemo(() => costTimeline(d.drankInP, d.taps, d.bagMap, d.range, unit), [d, unit]);
+  const costTl = useMemo(() => costTimeline(d.usedInP, d.taps, d.bagMap, d.range, unit), [d, unit]);
   const nBrews = d.madeInP.length;
   const brewStreak = streak(d.made, now);
   const madeWords = who === "me" ? "brews you made" : person ? `brews ${person.name} made` : "household brews";

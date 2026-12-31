@@ -305,13 +305,18 @@ export interface Brew {
   brewedBy?: string | null;
   /** Who drank it ("Who drank this?"), the brewer first. */
   drinkers?: { id: number; name: string; rating?: number | null; tasteTags?: string[]; /** false: the brewer (first) made it for the others. */ drank?: boolean; /** What they drank, in ml, when said. */ drankMl?: number | null }[];
+  /** Guests who drank it too (they can't rate it), and what they had together in ml, when said. */
+  guests?: number;
+  guestMl?: number | null;
   /** false: its brewer made it for the others in `drinkers` and didn't drink it. */
   brewerDrank?: boolean;
   /** How much of the brew you said you drank, in ml (null = all of it, or an even share), and what that comes to (0–1). */
   drankMl?: number | null;
   drankShare?: number;
-  /** Your share of its coffee (1 ÷ drinkers; 1 in the household's view) — Insights' grams. */
+  /** Your cup's share of it (1 ÷ everyone who drank it, guests too; in the household's view all but the guests'). */
   share?: number;
+  /** The part of its coffee that counts as yours, with your guests' (Insights' grams). */
+  usedShare?: number;
   /** Taste sliders, 1–5 by slider id (yours, like tasteTags). */
   sliders?: Record<string, number>;
   /** Advertised tasting notes captured with the brew and the viewer's own answers. */

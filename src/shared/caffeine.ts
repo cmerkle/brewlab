@@ -93,6 +93,9 @@ export function beverageMl(brew: CaffeineBrew, model: CaffeineModel | undefined)
   return Math.max(brew.waterG / 2, brew.waterG - (brew.doseG ?? 0) * (model?.keptWaterPerGram ?? 0));
 }
 
+/** The most guests one brew can have. */
+export const MAX_GUESTS = 20;
+
 /**
  * How much of a brew each of its drinkers had (0–1, in the order given), from the ml they said and what the brew came to. The others
  * share evenly, but never more than what's left. Answers adding up to more than the brew are scaled down to it. This is only what was

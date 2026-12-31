@@ -19,13 +19,13 @@ import { FilterStackView, useStack } from "./FilterStack";
 import { basketAt } from "../../shared/aidenwater";
 import { useData, useVocab, Stars, Menu, fmtDate, fmtTime, fmtRating } from "../ui";
 import { METHOD_LABELS } from "../../shared/grind";
-import { useMe } from "../Auth";
+import { guestWords, useMe } from "../Auth";
 import { BrewNumbers, BrewSteps, FreshnessBar } from "../cards";
 import { agesAt, effectiveWindow } from "../../shared/coffee";
 import { askAssistant, useAssistantAvailable } from "./askAssistant";
 import { AdviceCard, SliderDots } from "./Advice";
 import { FlavourRadar } from "./FlavourRadar";
-import { dateBits, peopleLine, nameList as list, useBrewDialogs } from "./BrewLog";
+import { dateBits, forOthers, peopleLine, nameList as list, useBrewDialogs } from "./BrewLog";
 
 const days = (n: number) => `${Math.floor(n)} day${Math.floor(n) === 1 ? "" : "s"}`;
 
@@ -81,7 +81,8 @@ function BrewView({ b }: { b: Brew }) {
   const hasCupScales = hasTastingScales || hasRoasterNotes;
   const hasCupDetails = b.notes || hasCupScales || b.tasteTags?.length || b.processTags?.length;
   // Just you drank it: the hero's stars already say it all.
-  const others = household && !(people.length === 1 && people[0].you);
+  const guests = guestWords(b.guests), others = Boolean(guests) || (household && !(people.length === 1 && people[0].you));
+  const madeFor = [...people.slice(1).map((x) => (x.you ? "you" : x.name)), ...(guests ? [guests] : [])];
   return (
     <div className="stack coffee-page brew-page" data-testid={`brew-page-${b.id}`}>
       <section className="card coffee-hero brew-hero">
@@ -99,7 +100,7 @@ function BrewView({ b }: { b: Brew }) {
         <div className="brew-rated">
           {b.rating != null ? <Stars value={b.rating} /> : <span className="muted small">Not rated yet</span>}
         </div>
-        {(b.brewedBy || (b.drinkers?.length ?? 0) > 1) && <p className="small muted">{peopleLine(b, me.user?.id)}</p>}
+        {forOthers(b) && <p className="small muted">{peopleLine(b, me.user?.id)}</p>}
         <div className="row wrap">
           <button onClick={() => dialogs.rebrew(b)} data-testid="brew-rebrew">Re-brew</button>
           <button className={b.rating == null ? "primary" : undefined} onClick={() => dialogs.view(b)} data-testid="brew-rate">{b.rating == null ? "Rate…" : "Rating & notes"}</button>
@@ -135,11 +136,12 @@ function BrewView({ b }: { b: Brew }) {
           <ul className="plain rows">
             {people.map((d) => (
               <li key={d.id}>
-                <span>{d.you ? `${d.name} (you)` : d.name}</span>
-                {d.drank === false ? <span className="muted small">made it for {list(people.slice(1).map((x) => (x.you ? "you" : x.name)))}, didn't drink it</span>
+                <span>{!d.you ? d.name : me.signin ? `${d.name} (you)` : "You"}</span>
+                {d.drank === false ? <span className="muted small">made it for {list(madeFor)}, didn't drink it</span>
                   : <span className="nobr">{d.drankMl != null && <span className="muted" data-testid="brew-page-drank">{drank.exact(d.drankMl)} · </span>}{d.rating != null ? `${fmtRating(d.rating)}★` : <span className="muted small">not rated yet</span>}{"tasteTags" in d && d.tasteTags?.length ? <span className="muted small"> · {d.tasteTags.join(", ")}</span> : null}</span>}
               </li>
             ))}
+            {guests && <li data-testid="brew-page-guests"><span>{b.guests === 1 ? "Guest" : `${b.guests} guests`}</span>{b.guestMl != null && <span className="muted nobr">{drank.exact(b.guestMl)}</span>}</li>}
           </ul>
         </section>
       )}
@@ -198,7 +200,7 @@ function BrewGear({ b }: { b: Brew }) {
     ["Filter", stacked ? null : filtersWords(b.filters), null],
     ["Drink", drinkWords(b) || null, null],
     // Shared: beside each name under Who drank it.
-    ["You drank", (b.drinkers?.length ?? 0) < 2 && b.drankMl != null ? drank.exact(b.drankMl) : null, null],
+    ["You drank", (b.drinkers?.length ?? 0) < 2 && !b.guests && b.drankMl != null ? drank.exact(b.drankMl) : null, null],
     ...(b.grindSetting == null && !bladeWords(b) ? [["Grinder", grinder, null] as [string, string | null, string | null]] : []),
   ];
   const shown = rows.filter(([, v]) => v);
