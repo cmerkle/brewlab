@@ -24,7 +24,7 @@ export interface NextBag {
   /** Pre-ground: its size, which only suits some methods. */
   grindSize?: string | null;
 }
-export interface NextBrew { inventoryId: number | null; recipeId: number | null; rating: number | null; doseG: number; brewedAt: string; mine?: boolean; share?: number }
+export interface NextBrew { inventoryId: number | null; recipeId: number | null; rating: number | null; doseG: number; brewedAt: string; mine?: boolean; share?: number; usedShare?: number; }
 export interface NextRecipe { id: number; name: string; method?: Method | null; doseG: number; inventoryId: number | null; mine?: boolean }
 
 export interface BrewPick { bagId: number; recipeId: number | null; /** Why this bag, in words. */ why: string; /** Why this recipe. */ recipeWhy: string | null; cupsLeft: number | null }
@@ -124,7 +124,7 @@ export function stashLow(bags: { status: string; remainingG: number | null }[], 
   if (recent.length < 3) return null;
   const first = Math.min(...brews.map((b) => Date.parse(b.brewedAt)).filter(Number.isFinite));
   const span = Math.min(28, Math.max(7, (t - first) / DAY));
-  const perDay = recent.reduce((a, b) => a + b.doseG * (b.share ?? 1), 0) / span;
+  const perDay = recent.reduce((a, b) => a + b.doseG * (b.usedShare ?? b.share ?? 1), 0) / span;
   if (perDay <= 0) return null;
   const grams = current.reduce((a, b) => a + Math.max(0, b.remainingG!), 0);
   const left = Math.floor(grams / perDay);

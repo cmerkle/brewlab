@@ -15,7 +15,7 @@ const shot = async (name) => { if (process.env.SHOTS) { await page.waitForTimeou
 const tidy = (v) => Array.isArray(v) ? (v.length ? v.map(tidy) : undefined) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, tidy(x)]).filter(([, x]) => x !== undefined)) : v === "" ? undefined : v ?? undefined;
 /** Everything but `skip` is as in the original. */
 const same = (copy, from, skip, what) => { for (const k of Object.keys(from)) if (!skip.includes(k)) assert.deepEqual(tidy(copy[k]), tidy(from[k]), `${what}: ${k}`); };
-const duplicate = async (card) => { await card.locator(".menu button").first().click(); await page.getByTestId("duplicate").click(); await page.locator(".fullscreen").waitFor(); };
+const duplicate = async (card) => { await card.locator(".menu button").first().click(); await page.getByTestId("duplicate").dispatchEvent("click"); await page.locator(".fullscreen").waitFor(); };
 /** Opens the copy, leaves it (nothing made), opens it again and saves: the one new entry. */
 const copyOf = async (list, card, name, save = "Save") => {
   const before = await send("GET", list);

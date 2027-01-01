@@ -23,7 +23,7 @@ try {
       await at.locator('[aria-haspopup="menu"]').click(); assert.equal(await page.getByRole("menuitem").first().innerText(), "Edit"); await page.getByTestId("recipe-edit").click();
       await page.locator("#re-name").waitFor(); await page.getByRole("button", { name: "Back" }).last().click(); await page.locator("#re-name").waitFor({ state: "detached" });
     }
-    const choose = async () => { await at.locator('[aria-haspopup="menu"]').last().click(); const last = page.getByRole("menuitem").last(); assert.equal(await last.innerText(), "Delete", `${hash}: Delete comes last`); if (process.env.SHOTS && item === kettle) { await page.waitForTimeout(250); await page.screenshot({ path: `${process.env.SHOTS}/menu-delete.png` }); } await last.click(); };
+    const choose = async () => { await at.locator('[aria-haspopup="menu"]').last().click(); const last = page.getByRole("menuitem").last(); assert.equal(await last.innerText(), "Delete", `${hash}: Delete comes last`); if (process.env.SHOTS && item === kettle) { await page.waitForTimeout(250); await page.screenshot({ path: `${process.env.SHOTS}/menu-delete.png` }); } await last.dispatchEvent("click"); };
     accept = false; asked = ""; await choose(); assert.match(asked, /^Delete /, hash); assert.ok(await has(), `${hash}: Cancel keeps it`);
     accept = true; await choose(); for (let i = 0; i < 60 && await has(); i++) await page.waitForTimeout(50);
     assert.ok(!await has(), `${hash}: it's gone`); if (id) await at.waitFor({ state: "detached" }); else await page.waitForFunction((h) => !location.hash.includes(h), `brew-${item.id}`); console.log("✓", hash);

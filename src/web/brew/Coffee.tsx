@@ -162,17 +162,18 @@ function CoffeeView({ bag: b }: { bag: Bag }) {
         <Remaining b={b} act={actions} />
       </div>
 
-      <DialIn key={b.id} bag={b} brews={brews} win={win} dialogs={dialogs} />
+      {/* Only ever made for others: no cup of yours to rate. */}
+      {!(brews.length && brews.every((x) => x.share === 0)) && <DialIn key={b.id} bag={b} brews={brews} win={win} dialogs={dialogs} />}
       <RoasterNotesFound cups={brews} notes={b.tastingNotes} />
 
       {(brews.length > 0 || uses.length > 0) && (
         <MetricCards label="Coffee stats" className="coffee-stats" testId="coffee-stats" tiles={[
-          { key: "dose", label: "Used", value: String(Math.round(stats.usedG)), unit: "g", sub: plural(stats.cups, "cup"), testId: "coffee-used" },
+          { key: "dose", label: "Used", value: String(Math.round(stats.usedG)), unit: "g", sub: plural(stats.cups, "brew"), testId: "coffee-used" },
           ...(stats.cupsLeft != null ? [{ key: "cup" as const, label: "Cups left", value: String(stats.cupsLeft), sub: `Est. at ${Math.round(stats.serving! * 10) / 10} g/cup`, testId: "coffee-cups-left" }] : []),
           ...(speed ? [{ key: "ratio" as const, label: "Pace", value: speed.perDay.toFixed(1), unit: "g/day", sub: `Empty about ${fmtDate(speed.emptyOn)}`, testId: "coffee-pace" }] : []),
           ...(stats.costPerCup != null ? [{ key: "cost" as const, label: "Cost per cup", value: money.fmt(stats.costPerCup), sub: `At ${Math.round(stats.serving! * 10) / 10} g`, testId: "coffee-cost" }] : []),
           ...(stats.lastBrewed ? [{ key: "time" as const, label: "Last brewed", value: relativeDayLabel(stats.lastBrewed), sub: fmtDate(stats.lastBrewed), testId: "coffee-last" }] : []),
-          ...(stats.usualRecipe ? [{ key: "recipe" as const, label: "Usual recipe", value: stats.usualRecipe.name, sub: `${stats.usualRecipe.n} of ${plural(stats.cups, "cup")}`, testId: "coffee-usual" }] : []),
+          ...(stats.usualRecipe ? [{ key: "recipe" as const, label: "Usual recipe", value: stats.usualRecipe.name, sub: `${stats.usualRecipe.n} of ${plural(stats.cups, "brew")}`, testId: "coffee-usual" }] : []),
         ]} />
       )}
 
@@ -215,7 +216,7 @@ function BrewsCard({ bag, brews, dialogs, meId }: { bag: Bag; brews: Brew[]; dia
   return (
     <section className="card stack tight" data-testid="coffee-brews">
       <header className="row between">
-        <h3 className="eyebrow">Brews <span className="muted small">{brews.length ? plural(brews.length, "cup") : ""}</span></h3>
+        <h3 className="eyebrow">Brews <span className="muted small">{brews.length || ""}</span></h3>
         {brews.length > 0 && <a className="link small" href={`#/brew/log/bag-${bag.id}`}>In the Brew Log ›</a>}
       </header>
       {brews.length === 0 ? <p className="muted small">No brews yet.</p> : (

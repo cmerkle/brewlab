@@ -6,21 +6,28 @@ import { groupText } from "./filters.js";
 import { coffeesIn } from "./taste.js";
 import { caffeineShareMg } from "./caffeine.js";
 
-/** The coffee a brew counts for: its dose, or your share of it when it was for several people. */
-export const gramsOf = (b: { doseG: number | null; share?: number }) => (b.doseG ?? 0) * (b.share ?? 1);
+/** The coffee a brew counts for: its dose, or your share of it when it was for several people, with what your guests had. */
+export const gramsOf = (b: { doseG: number | null; share?: number; usedShare?: number }) => (b.doseG ?? 0) * (b.usedShare ?? b.share ?? 1);
 
 /** The input is a person's decorated log, or the household log (which already has one row per brew). */
-type BrewParticipation = { userId: number; brewerDrank?: boolean | number; share?: number };
+type BrewParticipation = { userId: number; brewerDrank?: boolean | number; share?: number; usedShare?: number };
 export const brewsMade = <T extends BrewParticipation>(log: T[], who: number | "household"): T[] =>
   who === "household" ? log : log.filter((b) => b.userId === who);
 export const cupsDrank = <T extends BrewParticipation>(log: T[], who: number | "household"): T[] =>
   who === "household" ? log : log.filter((b) => b.userId !== who || (b.brewerDrank !== false && b.brewerDrank !== 0 && b.share !== 0));
+/** The brews whose coffee counts as someone's: the cups they drank, and what they made only for guests. */
+export const coffeeBrews = <T extends BrewParticipation>(log: T[], who: number | "household"): T[] => {
+  const cups = new Set(cupsDrank(log, who));
+  return log.filter((b) => cups.has(b) || (b.usedShare ?? 0) > 0);
+};
 
 export interface InsightBrew {
   brewedAt: string;
   doseG: number | null;
-  /** Households: your share of a brew made for several people (1 ÷ drinkers); missing = all of it. */
+  /** Your share of a brew made for several people (1 ÷ drinkers, guests too); missing = all of it. */
   share?: number;
+  /** …and the part of its coffee that counts as yours: with your guests' (missing = `share`). */
+  usedShare?: number;
   waterG: number | null;
   rating: number | null;
   totalTimeSec?: number | null;
@@ -275,10 +282,10 @@ export function streak(brews: InsightBrew[], now: Date): number {
 /** `grams` = coffee used: brews plus Use coffee taps; `brewGrams` = brews only. */
 export interface Kpis { brews: number; grams: number; brewGrams: number; avgRating: number | null; avgRatio: number | null; bagsFinished: number; spent: number | null; coffees: number }
 const inDay = (iso: string | null, r: { from: Date; to: Date }) => { if (!iso) return false; const d = brewDate(iso); return d >= r.from && d < r.to; };
-export function kpis(brews: InsightBrew[], bags: InsightBag[], r: { from: Date; to: Date }, uses: InsightUse[] = [], drank = brews): Kpis {
+export function kpis(brews: InsightBrew[], bags: InsightBag[], r: { from: Date; to: Date }, uses: InsightUse[] = [], drank = brews, used = drank): Kpis {
   const made = inRange(brews, r);
   const bs = inRange(drank, r);
-  const brewGrams = bs.reduce((a, b) => a + gramsOf(b), 0);
+  const brewGrams = inRange(used, r).reduce((a, b) => a + gramsOf(b), 0);
   const rated = bs.filter((b) => b.rating != null);
   const ratios = made.filter((b) => b.doseG && b.waterG && b.waterG / b.doseG >= 4); // filter-style ratios only
   const bought = bags.filter((b) => b.price != null && inDay(b.purchaseDate, r));
@@ -397,15 +404,17 @@ export const pricePerGram = (bag: { price: number | null; amountG: number | null
 /**
  * Cost per cup over the period's brews: your share of each brew's coffee priced by its bag (a brew you made for someone
  * else costs you nothing and isn't your cup). `avg` = total ÷ priced cups; cups without a bag, price or size are
- * `unpriced` (left out and counted, never guessed). Use coffee taps aren't cups and don't count here.
+ * `unpriced` (left out and counted, never guessed). Use coffee taps aren't cups and don't count here. `whole`: the
+ * household's cost per brew, each at its full dose, with what guests had.
  */
-export function costPerCup(brews: InsightBrew[], bags: Map<number, InsightBag>): { avg: number | null; total: number; priced: number; unpriced: number } {
+export function costPerCup(brews: InsightBrew[], bags: Map<number, InsightBag>, whole = false): { avg: number | null; total: number; priced: number; unpriced: number } {
   let total = 0, priced = 0, unpriced = 0;
   for (const b of brews) {
-    if ((b.share ?? 1) <= 0 || !b.doseG) continue;
+    const share = whole ? 1 : b.share ?? 1;
+    if (share <= 0 || !b.doseG) continue;
     const ppg = pricePerGram(brewBag(b, bags));
     if (ppg == null) { unpriced++; continue; }
-    total += gramsOf(b) * ppg;
+    total += b.doseG * share * ppg;
     priced++;
   }
   return { avg: priced ? total / priced : null, total, priced, unpriced };

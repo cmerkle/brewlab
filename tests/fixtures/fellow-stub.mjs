@@ -49,7 +49,7 @@ export async function startFellowStub({ email = "pat@example.com", password = "c
       return send(res, 200, { ...body, id });
     }
     if (!state.profiles.has(pid)) return send(res, 404, { message: "No such profile" });
-    if (req.method === "DELETE" && !share) { if (state.deleteStatus) return send(res, state.deleteStatus, { message: "Delete failed" }); state.profiles.delete(pid); return send(res, 200, {}); }
+    if (req.method === "DELETE" && !share) { if (state.holdDelete) await state.holdDelete(); if (state.deleteStatus) return send(res, state.deleteStatus, { message: "Delete failed" }); state.profiles.delete(pid); return send(res, 200, {}); }
     if (req.method === "PATCH" && !share) { state.profiles.set(pid, body); return send(res, 200, { ...body, id: pid }); }
     if (req.method === "POST" && share) {
       if (state.holdShare) await state.holdShare;

@@ -22,7 +22,7 @@ import { useMe } from "../Auth";
 import { METHOD_LABELS, type Method } from "../../shared/grind";
 import {
   PERIODS, periodRange, previousRange, inRange, autoUnit, timeline, rankBy, bestRated, weekHours, WEEKDAYS, HOURS,
-  ratingCounts, ratioCounts, gramsOf, brewsMade, cupsDrank, eventTimeline, RATIO_BINS, cumulative, gramsEvents, spendEvents, gearSpendEvents, filterSpendEvents, gearCost, streak, kpis, costPerCup, costTimeline, COFFEE_FIELDS, brewBag, brewDate, byValue, coffeeValues,
+  ratingCounts, ratioCounts, gramsOf, brewsMade, cupsDrank, coffeeBrews, eventTimeline, RATIO_BINS, cumulative, gramsEvents, spendEvents, gearSpendEvents, filterSpendEvents, gearCost, streak, kpis, costPerCup, costTimeline, COFFEE_FIELDS, brewBag, brewDate, byValue, coffeeValues,
   pct, usesInRange, dailyCaffeine, householdCaffeine, dayKey, calendarDateForZone, type InsightUse, type Period, type Unit, type InsightBag, type CoffeeField, type Ranked, type CoffeeUse, type InsightEvent,
 } from "../../shared/insights";
 import { StashTable } from "./StashTable";
@@ -59,7 +59,7 @@ type Scope = "brewed" | "grams" | "stash" | "all";
 /** What the "Your coffee" charts count. Only those charts; brews and grams follow the period, bags don't. */
 const SCOPES: Record<Scope, { label: string; hint: string }> = {
   brewed: { label: "Cups in this period", hint: "Cups drunk in the period, grouped by their Stash bags." },
-  grams: { label: "Coffee used in this period", hint: "Coffee from cups drunk in the period and Use coffee taps, grouped by Stash bag." },
+  grams: { label: "Coffee used in this period", hint: "Coffee from cups drunk in the period, guests' included, and Use coffee taps, grouped by Stash bag." },
   stash: { label: "Bags in your stash now", hint: "Open and unopened bags today (the period doesn't apply)." },
   all: { label: "Every bag you've had", hint: "All bags, finished ones included (the period doesn't apply)." },
 };
@@ -78,10 +78,10 @@ function ChartKind({ value, onChange, label }: { value: "bars" | "donut"; onChan
 }
 
 /** Under the cost chart: what Cost per cup averages, and what wasn't counted for want of a price. */
-function CostFoot({ priced, unpricedCups, unpricedG, household }: { priced: number; unpricedCups: number; unpricedG: number; household: boolean }) {
+function CostFoot({ priced, unpricedCups, unpricedG, household, guests }: { priced: number; unpricedCups: number; unpricedG: number; household: boolean; guests: boolean }) {
   const parts = [
-    priced ? `The average uses ${priced} ${household ? (priced === 1 ? "brew" : "brews") : (priced === 1 ? "cup" : "cups")}. ${household ? "Each brew uses its full dose." : "Shared brews use the selected drinker’s share."} Use coffee contributes to the chart total.` : null,
-    unpricedG > 0 ? `${Math.round(unpricedG)} g from bags without a price or size isn't counted${unpricedCups ? ` (${unpricedCups} cup${unpricedCups === 1 ? "" : "s"})` : ""}.` : null,
+    priced ? `The average uses ${priced} ${household ? (priced === 1 ? "brew" : "brews") : (priced === 1 ? "cup" : "cups")}. ${household ? "Each brew uses its full dose." : "Shared brews use the selected drinker’s share."} ${guests ? "Guests' coffee and Use coffee count" : "Use coffee counts"} only in the chart.` : null,
+    unpricedG > 0 ? `${Math.round(unpricedG)} g from bags without a price or size isn't counted${unpricedCups && !guests ? ` (${unpricedCups} cup${unpricedCups === 1 ? "" : "s"})` : ""}.` : null,
   ].filter(Boolean);
   return parts.length ? <p className="muted small insight-foot" data-testid="cost-foot">{parts.join(" ")}</p> : null;
 }
@@ -213,15 +213,17 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
     const prev = previousRange(p, range);
     const made = brewsMade(brews, subject);
     const drank = cupsDrank(brews, subject);
+    const usedFrom = coffeeBrews(brews, subject); // what your guests had counts as coffee you used
     const madeInP = inRange(made, range);
     const drankInP = inRange(drank, range);
+    const usedInP = inRange(usedFrom, range);
     const taps = usesInRange(uses, range);
     const bagMap = new Map<number, InsightBag>(bags.map((b) => [b.id, b]));
-    const k = kpis(made, bags, range, uses, drank);
-    const kPrev = prev ? kpis(made, bags, prev, uses, drank) : null;
+    const k = kpis(made, bags, range, uses, drank, usedFrom);
+    const kPrev = prev ? kpis(made, bags, prev, uses, drank, usedFrom) : null;
     const coffeeItems: { bag: InsightBag | null; rating: number | null; doseG: number; brew?: Brew; use?: InsightUse }[] =
       fromBrews ? [
-        ...drankInP.map((brew) => ({ bag: brewBag(brew, bagMap), rating: brew.rating, doseG: gramsOf(brew), brew })),
+        ...(scope === "grams" ? usedInP : drankInP).map((brew) => ({ bag: brewBag(brew, bagMap), rating: brew.rating, doseG: gramsOf(brew), brew })),
         ...(scope === "grams" ? taps.map((use) => ({ bag: use.inventoryId != null ? bagMap.get(use.inventoryId) ?? null : null, rating: null, doseG: use.grams, use })) : []),
       ]
         : bags.filter((b) => scope === "all" || b.status !== "finished").map((b) => ({ bag: b, rating: b.rating ?? null, doseG: 0 }));
@@ -229,9 +231,9 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
       bag: brewBag(b, bagMap), rating: b.rating, recipe: b.recipeName, coffee: b.coffee, water: b.waterName ?? null, basket: basketWords(b.basket), filters: filterNames(b.filters) ?? [],
       brewer: b.brewerName, grinder: groundWith(b), brew: b,
     }));
-    const cost = costPerCup(drankInP, bagMap);
-    const costPrev = prev ? costPerCup(inRange(drank, prev), bagMap) : null;
-    return { range, made, madeInP, drank, drankInP, taps, k, kPrev, coffeeItems, ratedWithBag, bagMap, cost, costPrev };
+    const cost = costPerCup(drankInP, bagMap, who === "household");
+    const costPrev = prev ? costPerCup(inRange(drank, prev), bagMap, who === "household") : null;
+    return { range, made, madeInP, drank, drankInP, usedInP, taps, k, kPrev, coffeeItems, ratedWithBag, bagMap, cost, costPrev };
   }, [brews, subject, bags, p, scope, uses, day]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const unit = unitPick ?? autoUnit(d.range);
@@ -240,7 +242,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
   const hours = useMemo(() => weekHours(d.madeInP), [d]);
   const ratings = useMemo(() => ratingCounts(d.drankInP), [d]);
   const ratios = useMemo(() => ratioCounts(d.madeInP), [d]);
-  const used = useMemo(() => gramsEvents(d.drankInP, d.taps), [d]);
+  const used = useMemo(() => gramsEvents(d.usedInP, d.taps), [d]);
   const spend = useMemo(() => spendEvents(bags), [bags]);
   // Spending on coffee, gear or both: offered once some gear has a price (one without a date says so).
   const gearSpend = useMemo(() => gearSpendEvents(gear), [gear]);
@@ -277,11 +279,13 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
     [caffeineCups, who, tab, caffeineRange, unit, caffeineDate]);
   // The same limit the caffeine chart shows (another person's is fetched; none for the household).
   const caffeineLimit = useCaffeineLimit(person?.id, settings.dailyCaffeineLimitMg);
-  const costTl = useMemo(() => costTimeline(d.drankInP, d.taps, d.bagMap, d.range, unit), [d, unit]);
+  const costTl = useMemo(() => costTimeline(d.usedInP, d.taps, d.bagMap, d.range, unit), [d, unit]);
   const nBrews = d.madeInP.length;
   const brewStreak = streak(d.made, now);
   const madeWords = who === "me" ? "brews you made" : person ? `brews ${person.name} made` : "household brews";
   const drankWords = who === "me" ? "cups you drank" : person ? `cups ${person.name} drank` : "household brews";
+  // Guests' coffee counts as the brewer's in Coffee used and the cost chart (never in cost per cup): say so when there is some.
+  const guestsIn = who !== "household" && d.usedInP.some((b) => (b.usedShare ?? 0) > (b.share ?? 1));
   const cupNoun = who === "household" ? "brew" : "cup";
   const cupWord: [string, string] = [cupNoun, `${cupNoun}s`];
   const coffeeWord: [string, string] = fromBrews ? cupWord : ["bag", "bags"];
@@ -299,7 +303,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
     return () => setDrill({ title: value, testId: "insights-drill", period: periodLabel, cups, noun: "brew", groups: together.length ? groups : undefined });
   };
   const openCoffee = (title: string, value: string, items: CoffeeUse<Brew>[]) => openDrill(title, value, {
-    cups: items.flatMap((x) => x.brew ? [x.brew] : []), uses: items.flatMap((x) => x.use ? [x.use] : []), noun: cupNoun, coffeeGrams: true,
+    cups: items.flatMap((x) => x.brew ? [x.brew] : []), uses: items.flatMap((x) => x.use ? [x.use] : []), noun: "brew", coffeeGrams: true,
   });
 
   const rankRows = (r: { rows: Ranked[] }, word: [string, string]) =>
@@ -456,7 +460,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
         </ChartCard>
 
         <EventChart testId="chart-cum-grams" title="Coffee used" events={used} range={d.range} unit={unit}
-          format={(g) => grams(wholeGrams(g))} sub={who === "household" ? "Full household brew doses" : person ? `${person.name}’s share of brew doses` : me.signin ? "Your share of brew doses" : undefined} onDay={openCoffee}>
+          format={(g) => grams(wholeGrams(g))} sub={who === "household" ? "Full household brew doses" : person ? `${person.name}’s share of brew doses${guestsIn ? " and their guests’" : ""}` : guestsIn ? "Your share of brew doses and your guests’" : me.signin ? "Your share of brew doses" : undefined} onDay={openCoffee}>
           {d.taps.length > 0 && <p className="muted small insight-foot" data-testid="cum-grams-uses">Includes {grams(wholeGrams(d.taps.reduce((sum, u) => sum + u.grams, 0)))} taken with Use coffee.</p>}
         </EventChart>
 
@@ -470,12 +474,12 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
         </EventChart>
 
         <ChartCard testId="chart-cost" title={who === "me" ? `Cost of your coffee per ${unit}` : `Coffee cost per ${unit}`}
-          sub={`${money(costTl.total)} · priced coffee from ${drankWords} and Use coffee taps`}
+          sub={`${money(costTl.total)} · priced coffee from ${drankWords}${guestsIn ? ", guests' cups," : ""} and Use coffee taps`}
           table={{ head: [unit, "Cost", "Coffee (g)", "No price (g)"], rows: costTl.buckets.filter((b) => b.grams || b.unpricedG).map((b) => [b.label, money(b.cost), b.grams, b.unpricedG || "—"]) }}>
           <ColumnChart data={costTl.buckets.map((b) => ({ label: b.label, value: b.cost, detail: b.grams ? `${b.grams} g${b.unpricedG ? `, ${b.unpricedG} g without a price` : ""}` : b.unpricedG ? `${b.unpricedG} g without a price` : undefined,
             open: b.items.length ? () => openCoffee(`Cost of your coffee per ${unit}`, b.label, b.items) : undefined }))}
             unit={["", ""]} format={money} tickFormat={tick} ariaLabel={`Cost of your coffee per ${unit}`} height={190} />
-          <CostFoot priced={d.cost.priced} unpricedCups={d.cost.unpriced} unpricedG={costTl.unpricedG} household={who === "household"} />
+          <CostFoot priced={d.cost.priced} unpricedCups={d.cost.unpriced} unpricedG={costTl.unpricedG} household={who === "household"} guests={guestsIn} />
         </ChartCard>
 
         <ChartCard testId="chart-rating-trend" title={`Average rating per ${unit}`} sub={`Ratings for ${drankWords} · 1★ red to 5★ green`}
@@ -551,7 +555,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
       {!viewingLoading && tab === "coffee" && <>
       <div className="insight-section-head">
         <div>
-          <h2 className="insight-section">{fromBrews ? (person ? `Coffee ${person.name} drank` : who === "household" ? "Household coffee" : "Your coffee") : sharedStash ? "Shared stash" : "Your stash"}</h2>
+          <h2 className="insight-section">{fromBrews ? (person ? (scope === "grams" ? `${person.name}’s coffee` : `Coffee ${person.name} drank`) : who === "household" ? "Household coffee" : "Your coffee") : sharedStash ? "Shared stash" : "Your stash"}</h2>
           <div className="muted small" data-testid="coffee-scope-hint">{fromBrews && who === "household"
             ? scope === "grams" ? "Full brew doses and Use coffee taps, grouped by Stash bag." : "One entry per household brew, grouped by Stash bag."
             : SCOPES[scope].hint}{fromBrews && who !== "me" && !sharedStash && " Only bags visible to you are used for coffee attributes."}</div>
@@ -582,12 +586,12 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
           const show = showAllOf(`coffee-${f.field}`, full.rows.length, r.rows.length - 1, full.rows.length > r.rows.length);
           const shown = show?.open ? full : r;
           const shareUnit = byGrams ? "coffee used" : coffeeWord[1];
-          const rowsOf = (x: typeof r) => (byGrams ? gramRows(x, cupWord) : rankRows(x, coffeeWord)).map((row, i) => {
+          const rowsOf = (x: typeof r) => (byGrams ? gramRows(x) : rankRows(x, coffeeWord)).map((row, i) => {
             const group = x.rows[i];
             const coverage = split ? `${pct(group.share)} of ${shareUnit}` : undefined;
             return { ...row, sliceValue: group.foldedValue, coverage,
               open: () => openDrill(f.label, row.label, fromBrews ? {
-                coverage, noun: cupNoun, coffeeGrams: byGrams, cups: group.items.flatMap((x) => x.brew ? [{ ...x.brew, bag: x.bag }] : []),
+                coverage, noun: byGrams ? "brew" : cupNoun, coffeeGrams: byGrams, cups: group.items.flatMap((x) => x.brew ? [{ ...x.brew, bag: x.bag }] : []),
                 uses: group.items.flatMap((x) => x.use ? [x.use] : []),
               } : {
                 coverage, bags: group.items.flatMap((x) => x.bag ? [x.bag] : []),
@@ -599,7 +603,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
           const shareHeading = split ? `Share of ${shareUnit}` : "Share";
           const noBag = fromBrews ? d.coffeeItems.filter((x) => !x.bag && !x.use).length : 0;
           const what = f.label.replace(/s$/, "");
-          const countLabel = fromBrews ? who === "household" ? "Brews" : "Cups" : "Bags";
+          const countLabel = fromBrews ? who === "household" || byGrams ? "Brews" : "Cups" : "Bags";
           return (
             // An odd card out takes the full width, like the Setup tab's, so the grid has no gap.
             <ChartCard key={f.field} wide={COFFEE_FIELDS.length % 2 === 1 && i === COFFEE_FIELDS.length - 1} testId={`chart-coffee-${f.field}`} title={f.label}

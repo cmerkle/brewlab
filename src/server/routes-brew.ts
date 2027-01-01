@@ -392,7 +392,7 @@ function householdOutcome(drinkers: BrewTasting[]) {
  * Brews as one person sees them: who made it (`brewedBy`, null = you), who drank it (`drinkers`,
  * the brewer first, `drank: false` when they made it for the others) and your `share` of its coffee
  * (1 ÷ the people who drank it; 0 for a brewer who didn't) for Insights' grams. `whole`:
- * the household's view, where each brew counts once and its outcome combines its drinkers' answers.
+ * the household's view (your share: everyone's but the guests'), where each brew counts once and its outcome combines its drinkers' answers.
  */
 export function decorateBrews(db: DB, rows: any[], uid: number, whole = false) {
   const names = namesOf(db);
@@ -433,10 +433,13 @@ export function decorateBrews(db: DB, rows: any[], uid: number, whole = false) {
   return rows.map((b) => {
     const people = [{ id: b.userId, ...(brewerRating.get(b.id) ?? { drankMl: null, rating: null, tasteTags: [], sliders: {}, roasterNoteScore: null }) }, ...(others.get(b.id) ?? [])];
     // A brew made for others (brewerDrank 0) still lists its brewer first, marked as not having drunk it.
-    const drank = b.brewerDrank !== 0 || people.length < 2;
+    const guests = b.guests ?? 0, drank = b.brewerDrank !== 0 || (people.length < 2 && !guests), drinking = people.length - (drank ? 0 : 1);
     // Of the whole brew: each drinker's part (0 for a brewer who had none), and the viewer's (everyone's in the household view).
-    const parts = drankShares((drank ? people : people.slice(1)).map((p) => p.drankMl), beverageMl({ ...b, method: b.method || brewerMethods.get(b.brewerId) }, caffeineModel));
+    // Guests share in it too, but nothing of theirs is anyone's here.
+    const parts = drankShares([...(drank ? people : people.slice(1)).map((p) => p.drankMl), ...Array<number | null>(guests).fill(b.guestMl == null ? null : b.guestMl / guests)], beverageMl({ ...b, method: b.method || brewerMethods.get(b.brewerId) }, caffeineModel));
+    parts.length = drinking;
     if (!drank) parts.unshift(0);
+    const share = whole ? drinking / (drinking + guests) : b.userId === uid && !drank ? 0 : 1 / Math.max(1, drinking + guests);
     const at = people.findIndex((p) => p.id === uid);
     return {
       ...brewRow(b), drankMl: whole ? null : people[at]?.drankMl ?? null, drankShare: whole ? parts.reduce((x, y) => x + y, 0) : parts[at] ?? parts[0] ?? 1, ...(whole ? householdOutcome(drank ? people : people.slice(1)) : {}),
@@ -444,7 +447,9 @@ export function decorateBrews(db: DB, rows: any[], uid: number, whole = false) {
       ...(b.userId === uid && trialSources.has(b.id) ? { trialFrom: trialSources.get(b.id) } : {}),
       mine: b.userId === uid, brewedBy: b.userId === uid ? null : names.get(b.userId) ?? null,
       drinkers: people.map((p, i) => ({ id: p.id, name: names.get(p.id) ?? "?", rating: p.rating, tasteTags: p.tasteTags, drankMl: p.drankMl, drankShare: parts[i], ...(i === 0 && !drank ? { drank: false } : {}) })),
-      share: whole ? 1 : b.userId === uid && !drank ? 0 : 1 / Math.max(1, people.length - (drank ? 0 : 1)),
+      share, brewerDrank: drank,
+      // The coffee that counts as yours: also what the brewer's guests had, which is in nobody else's log.
+      usedShare: whole ? 1 : b.userId === uid ? share + guests / Math.max(1, drinking + guests) : share,
     };
   });
 }
@@ -1123,7 +1128,7 @@ export function brewRouter(db: DB) {
       doseG: d.doseG, waterG: d.waterG, tempC: d.tempC ?? null, grinderId,
       grinderName: preGround ? null : (grinderId && names.get(grinderId)) || d.grinderName || null, grindSecondary: preGround || isBladeId(grinderId) ? null : d.grindSecondary?.trim() || null, preGround: preGround ? 1 : 0,
       ...(preGround ? { grindSetting: null, grindSize: d.grindSize !== undefined ? d.grindSize : bag?.grindSize ?? null, grindTimeSec: null } : bladeValues(d, bladeKind(grinderId))),
-      steps: d.steps ? JSON.stringify(d.steps) : null, photos: JSON.stringify([...new Set(d.photos ?? [])]), inventoryId, rating: drank ? d.rating ?? null : null, brewerDrank: drank ? 1 : 0, drankMl: drank ? d.drankMl ?? null : null,
+      steps: d.steps ? JSON.stringify(d.steps) : null, photos: JSON.stringify([...new Set(d.photos ?? [])]), inventoryId, rating: drank ? d.rating ?? null : null, brewerDrank: drank ? 1 : 0, guests: d.guests ?? 0, guestMl: d.guests ? d.guestMl ?? null : null, drankMl: drank ? d.drankMl ?? null : null,
       notes: d.notes ?? null, totalTimeSec: d.totalTimeSec == null ? null : Math.round(d.totalTimeSec), brewedAt: d.brewedAt || nowIso(),
       waterId, waterName: waterId == null ? d.waterName ?? null : waterNameFor(db, waterId, d.waterName, userId), userId,
       filters: filterValues(db, userId, d.filters, d.method ?? null, keptFilters), basket: basketValue(d.basket, brewerId, keptBasket), puckPrep: prepValue(d.puckPrep, userId, methodSaved({ ...d, recipeId }), keptPrep), accessories: accessoriesValue(d.accessories, userId, keptAccessories), ...targetValues(d), ...drinkValues({ ...d, recipeId }),
@@ -1134,7 +1139,7 @@ export function brewRouter(db: DB) {
       aidenProgram: ranProgram(d, brewerId),
     };
   };
-  const NOBODY_DRANK = "Tick who drank it: a brew you didn't drink was made for someone in the household.";
+  const NOBODY_DRANK = "Tick who drank it: a brew you didn't drink was made for someone else.";
   /** "Who drank this?": the other people in the household it was for (ids), checked. */
   const drinkerIds = (raw: unknown, brewer: number): number[] | string => {
     if (raw === undefined) return [];
@@ -1328,12 +1333,15 @@ export function brewRouter(db: DB) {
     const id = ex.id as number;
     const drinkers = body.drinkers === undefined ? null : drinkerIds(body.drinkers, uid);
     if (typeof drinkers === "string") return { error: drinkers, status: 400 };
-    const p = BrewSchema.safeParse({ ...brewRow(ex), ...body, ...groundAfter(ex, body), ...(body.grindSecondary === undefined && body.grinderId !== undefined && body.grinderId !== ex.grinderId ? { grindSecondary: null } : {}),
+    const has = (db.prepare("SELECT userId FROM brew_drinkers WHERE brewId=?").all(id) as { userId: number }[]).map((x) => x.userId);
+    // Left without anyone who drank it (its only drinker took it out of their log, before that made it the brewer's again).
+    const nobody = ex.brewerDrank === 0 && !ex.guests && !has.length && body.brewerDrank === undefined;
+    const p = BrewSchema.safeParse({ ...brewRow(ex), ...(nobody ? { brewerDrank: true } : {}), ...body, ...groundAfter(ex, body), ...(body.grindSecondary === undefined && body.grinderId !== undefined && body.grinderId !== ex.grinderId ? { grindSecondary: null } : {}),
       ...(body.basket === undefined && body.brewerId !== undefined && body.brewerId !== ex.brewerId ? { basket: null } : {}) });
     if (!p.success) return { error: firstError(p.error), status: 400 };
     if (!mayAttachBrewPhotos(uid, p.data.photos, brewPhotos(ex.photos))) return { error: "Attach photos uploaded from your account.", status: 403 };
-    const stillDrinking = drinkers ?? (db.prepare("SELECT userId FROM brew_drinkers WHERE brewId=?").all(id) as { userId: number }[]).map((x) => x.userId);
-    if (p.data.brewerDrank === false && !stillDrinking.length) return { error: NOBODY_DRANK, status: 400 };
+    const stillDrinking = drinkers ?? has;
+    if (p.data.brewerDrank === false && !stillDrinking.length && !p.data.guests) return { error: NOBODY_DRANK, status: 400 };
     try {
       p.data.grindSetting = readThirds(db, p.data.grinderId, p.data.grindSetting, ex.grindSetting);
       // Another amount, brewer or basket; an edit to anything else (its notes) leaves the brew as it was made.
@@ -1354,7 +1362,7 @@ export function brewRouter(db: DB) {
             `UPDATE brews SET recipeId=@recipeId, recipeName=@recipeName, brewerId=@brewerId, brewerName=@brewerName, method=@method, coffee=@coffee,
            doseG=@doseG, waterG=@waterG, tempC=@tempC, grinderId=@grinderId, grinderName=@grinderName, grindSetting=@grindSetting, grindSecondary=@grindSecondary, preGround=@preGround, grindSize=@grindSize, grindTimeSec=@grindTimeSec, steps=@steps, photos=@photos,
            inventoryId=@inventoryId, rating=@rating, notes=@notes, totalTimeSec=@totalTimeSec, brewedAt=@brewedAt, waterId=@waterId, waterName=@waterName, filters=@filters, basket=@basket, puckPrep=@puckPrep, accessories=@accessories, caffeineCoffee=@caffeineSnapshot,
-           tasteTags=@tasteTags, processTags=@processTags, sliders=@sliders, roasterNotes=@roasterNotes, roasterNoteScores=@roasterNoteScores, timeline=@timeline, aidenProgram=@aidenProgram, brewerDrank=@brewerDrank, drankMl=@drankMl, targetSec=@targetSec, drink=@drink, milkG=@milkG, milkType=@milkType WHERE id=@id`,
+           tasteTags=@tasteTags, processTags=@processTags, sliders=@sliders, roasterNotes=@roasterNotes, roasterNoteScores=@roasterNoteScores, timeline=@timeline, aidenProgram=@aidenProgram, brewerDrank=@brewerDrank, guests=@guests, guestMl=@guestMl, drankMl=@drankMl, targetSec=@targetSec, drink=@drink, milkG=@milkG, milkType=@milkType WHERE id=@id`,
         ).run({ ...v, id, caffeineSnapshot });
         if (bagChanged) db.prepare("UPDATE brew_drinkers SET roasterNoteScores='[]' WHERE brewId=?").run(id);
         if (drinkers) setDrinkers(id, drinkers);
@@ -1375,7 +1383,7 @@ export function brewRouter(db: DB) {
     if (Array.isArray(b.photos)) b.photos = b.photos.filter((x: unknown) => typeof x === "string" && mayAttachBrewPhotos(uid, [x]));
     if (Array.isArray(b.drinkers)) {
       b.drinkers = b.drinkers.filter((id: unknown) => Number.isInteger(id) && db.prepare("SELECT 1 FROM users WHERE id=?").get(id));
-      if (!b.drinkers.length && b.brewerDrank === false) b.brewerDrank = true; // like a brew whose last drinker left the household
+      if (!b.drinkers.length && !b.guests && b.brewerDrank === false) b.brewerDrank = true; // like a brew whose last drinker left the household
     }
     return b;
   };
@@ -1424,7 +1432,7 @@ export function brewRouter(db: DB) {
     const p = BrewSchema.safeParse(body);
     if (!p.success) return bad(res, firstError(p.error));
     if (!mayAttachBrewPhotos(uid, p.data.photos)) return bad(res, "Attach photos uploaded from your account.", 403);
-    if (p.data.brewerDrank === false && !drinkers.length) return bad(res, NOBODY_DRANK);
+    if (p.data.brewerDrank === false && !drinkers.length && !p.data.guests) return bad(res, NOBODY_DRANK);
     try {
       const saved = db.transaction(() => {
       p.data.method = aidenMethod(p.data, uid);
@@ -1432,8 +1440,8 @@ export function brewRouter(db: DB) {
       const v = brewValues(p.data, uidOf(req));
       const info = db
         .prepare(
-          `INSERT INTO brews (recipeId, recipeName, brewerId, brewerName, method, coffee, doseG, waterG, tempC, grinderId, grinderName, grindSetting, grindSecondary, preGround, grindSize, grindTimeSec, steps, photos, inventoryId, rating, notes, totalTimeSec, brewedAt, waterId, waterName, filters, basket, puckPrep, accessories, userId, tasteTags, processTags, sliders, roasterNotes, roasterNoteScores, timeline, aidenProgram, brewerDrank, drankMl, targetSec, drink, milkG, milkType)
-           VALUES (@recipeId, @recipeName, @brewerId, @brewerName, @method, @coffee, @doseG, @waterG, @tempC, @grinderId, @grinderName, @grindSetting, @grindSecondary, @preGround, @grindSize, @grindTimeSec, @steps, @photos, @inventoryId, @rating, @notes, @totalTimeSec, @brewedAt, @waterId, @waterName, @filters, @basket, @puckPrep, @accessories, @userId, @tasteTags, @processTags, @sliders, @roasterNotes, @roasterNoteScores, @timeline, @aidenProgram, @brewerDrank, @drankMl, @targetSec, @drink, @milkG, @milkType)`,
+          `INSERT INTO brews (recipeId, recipeName, brewerId, brewerName, method, coffee, doseG, waterG, tempC, grinderId, grinderName, grindSetting, grindSecondary, preGround, grindSize, grindTimeSec, steps, photos, inventoryId, rating, notes, totalTimeSec, brewedAt, waterId, waterName, filters, basket, puckPrep, accessories, userId, tasteTags, processTags, sliders, roasterNotes, roasterNoteScores, timeline, aidenProgram, guests, guestMl, brewerDrank, drankMl, targetSec, drink, milkG, milkType)
+           VALUES (@recipeId, @recipeName, @brewerId, @brewerName, @method, @coffee, @doseG, @waterG, @tempC, @grinderId, @grinderName, @grindSetting, @grindSecondary, @preGround, @grindSize, @grindTimeSec, @steps, @photos, @inventoryId, @rating, @notes, @totalTimeSec, @brewedAt, @waterId, @waterName, @filters, @basket, @puckPrep, @accessories, @userId, @tasteTags, @processTags, @sliders, @roasterNotes, @roasterNoteScores, @timeline, @aidenProgram, @guests, @guestMl, @brewerDrank, @drankMl, @targetSec, @drink, @milkG, @milkType)`,
         )
         .run(v);
       setDrinkers(Number(info.lastInsertRowid), drinkers);
@@ -1499,7 +1507,12 @@ export function brewRouter(db: DB) {
   /** Yours: deleted for everyone who drank it. Someone else's: taken out of your log. */
   r.delete("/brews/:id", (req, res) => {
     const gone = db.prepare("DELETE FROM brews WHERE id=? AND userId=?").run(req.params.id, uidOf(req)).changes;
-    if (!gone && db.prepare("DELETE FROM brew_drinkers WHERE brewId=? AND userId=?").run(req.params.id, uidOf(req)).changes) markEdited(db, Number(req.params.id));
+    if (!gone) db.transaction(() => {
+      if (!db.prepare("DELETE FROM brew_drinkers WHERE brewId=? AND userId=?").run(req.params.id, uidOf(req)).changes) return;
+      // Made only for them: with nobody else left who drank it, it counts as its brewer's again, as when someone is deleted.
+      db.prepare("UPDATE brews SET brewerDrank=1 WHERE id=? AND brewerDrank=0 AND guests=0 AND NOT EXISTS (SELECT 1 FROM brew_drinkers WHERE brewId=brews.id)").run(req.params.id);
+      markEdited(db, Number(req.params.id));
+    })();
     res.json({ ok: true });
   });
 
@@ -1931,6 +1944,11 @@ export function brewRouter(db: DB) {
     out.brews = each(out.brews, (d) => {
       const was = d.editId == null ? null : brewLog(db, uid, " AND b.id=?", [d.editId])[0];
       if (d.editId != null && !was?.mine) { warn("A change to a brew that isn't in your own log was left out."); return false; }
+      if (was?.brewerDrank === false && (d.rating != null || d.tasteTags.length || d.scales?.length || d.drankMl != null)) {
+        d.rating = null; d.tasteTags = []; d.scales = []; d.drankMl = null;
+        warn("You didn't drink that brew, so there's no rating or taste of yours to add.");
+        if (!Object.entries(d).some(([k, v]) => k !== "editId" && k !== "warnings" && v != null && v !== "" && !(Array.isArray(v) && !v.length))) return false; // nothing else to change
+      }
       links(d, was);
       photoOf(d, was);
       if ((d as any).photoId && (was?.photos?.length ?? 0) >= MAX_BREW_PHOTOS) { (d as any).photoId = null; warn(`That brew already has ${MAX_BREW_PHOTOS} photos. Remove one first.`); }

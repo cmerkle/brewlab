@@ -324,6 +324,22 @@ test("drafts can change existing items, several at once, and actions are checked
   Object.assign(final, { brews: [], bags: [], waters: [], actions: [] });
 });
 
+test("a brew you made for others and didn't drink gets no rating or taste of yours", async () => {
+  use("openai-compatible");
+  next = () => null;
+  const made = (await call("POST", "/api/brews", { doseG: 60, waterG: 1000, guests: 2, brewerDrank: false })).body;
+  const d = { editId: made.id, coffee: null, inventoryId: null, recipeId: null, waterId: null, brewedOn: null, brewerId: null, grinderId: null, doseG: null, waterG: null, tempC: null, grindSetting: null, rating: 4, tasteTags: ["Sweet"], processTags: [], notes: null, totalTimeSec: null };
+  Object.assign(final, { brews: [{ ...d, notes: "They liked it" }], bags: [], waters: [], actions: [] });
+  let r = (await ask()).body;
+  assert.deepEqual([r.brews[0].rating, r.brews[0].tasteTags, r.brews[0].notes], [null, [], "They liked it"]);
+  assert.match(r.brews[0].warnings.join(" "), /didn't drink that brew/);
+  Object.assign(final, { brews: [d] });
+  r = (await ask()).body;
+  assert.equal(r.brews.length, 0, "nothing else to change: no draft"); assert.match(r.warnings.join(" "), /didn't drink that brew/);
+  await call("DELETE", `/api/brews/${made.id}`);
+  Object.assign(final, { brews: [] });
+});
+
 test("bag actions are offered only for a bag they can change", async () => {
   use("openai-compatible");
   next = () => null;

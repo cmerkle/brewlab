@@ -319,6 +319,24 @@ test("API: a recipe changed while the Aiden is read keeps its change", async () 
   assert.deepEqual([(await recipe(id)).aidenProfile.profile.bloomDuration, (await recipe(id)).aidenProfile.profile.ratio], [60, 16]);
 });
 
+test("API: a recipe edited while it's being deleted from the Aiden is kept", async () => {
+  const { id, pid } = await onIt("Edited Cup");
+  const edit = async (notes) => { const was = await recipe(id); return (await api("PUT", `recipes/${id}`, { ...was, notes })).status; };
+  const during = async (hook) => {
+    let go, reached; const wait = new Promise((r) => { go = r; }), there = new Promise((r) => { reached = r; });
+    stub.state[hook] = () => { reached(); return wait; };
+    const del = api("POST", `aiden/recipes/${id}/delete`, {});
+    await there; assert.equal(await edit(hook), 200);
+    stub.state[hook] = null; go();
+    return del;
+  };
+  const before = await during("holdList");
+  assert.deepEqual([before.status, before.body.changed, stub.state.profiles.has(pid), (await recipe(id)).notes], [409, true, true, "holdList"], "nothing was deleted");
+  const after = await during("holdDelete");
+  assert.deepEqual([after.status, after.body.goneThere, stub.state.profiles.has(pid), (await recipe(id)).notes], [409, true, false, "holdDelete"], "gone there, but the edit stays");
+  assert.equal((await api("POST", `aiden/recipes/${id}/delete`, {})).status, 200);
+});
+
 test("API: a recipe that's brewed another way now is left out of the sync", async () => {
   const { id, pid } = await onIt("Handmade Cup"), v60 = (await api("POST", "gear", { type: "brewer", name: "Cone", defaultMethod: "pourover" })).body.id;
   assert.ok(v60);

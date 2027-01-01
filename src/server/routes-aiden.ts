@@ -272,8 +272,12 @@ export function aidenRouter(db: DB) {
         if (!at.profile) return bad(res, "Brewlab can't read it as it is on your Aiden now. Delete it there in Fellow's app.", 409);
         const known = a.onMachine ?? (a.stale ? null : a.profile), seen = req.body?.seen == null ? null : readAidenProfile(req.body.seen).profile;
         if (!(known && sameOnAiden(known, at.profile)) && !(seen && sameOnAiden(seen, at.profile))) return res.status(409).json({ error: "It was changed on your Aiden since Brewlab last saw it.", onAiden: at.profile });
+        // Edited here while the Aiden was asked: that edit wasn't what was being deleted.
+        if (ownRecipe(req)?.updatedAt !== row.updatedAt) return res.status(409).json({ error: CHANGED_ELSEWHERE, changed: true });
         await removeProfile(uid, a.deviceId, a.deviceProfileId);
       }
+      const now = ownRecipe(req);
+      if (now && now.updatedAt !== row.updatedAt) return at ? res.status(409).json({ error: "It's gone from your Aiden, but the recipe was changed in Brewlab meanwhile, so it was kept.", changed: true, goneThere: true }) : res.status(409).json({ error: CHANGED_ELSEWHERE, changed: true });
       deleteRecipe(db, row.id);
       res.json({ ok: true, deviceName: a.deviceName ?? null });
     } catch (e) { fellowFail(res, e); }

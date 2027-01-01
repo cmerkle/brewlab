@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.31.0
+
+- **Guests.** *Who drank this?* counts guests too, with or without a household. They get a part of the brew like anyone else, or untick yourself and it was just for them.
+  They can't rate it. Their coffee counts as yours in *Coffee used* and *Cost of your coffee*, not in your cost per cup or caffeine.
+- When the amounts entered come to less than the brew, it says about how much wasn't drunk.
+- After a brew you didn't drink there's no caffeine summary, and nothing asks you to rate it, the assistant included.
+- Who a brew was for reads better: “You, Sam, and a guest”. Someone else's log names them instead of you.
+- A coffee you only ever brewed for others no longer shows the whole pot as its cost per cup.
+- Fixed: when the only person a brew was for took it out of their log, its brewer couldn't edit it any more. It now counts as the brewer's.
+- Fixed: a recipe edited in another window while it was being deleted from the Aiden lost that edit. It's now kept.
+- Leaving a brew's log form asks first once you've filled in anything, not only a rating or notes.
+
 ## 0.30.0
 
 - **Sync with Aiden.** Recipes → + → *Sync with Aiden* shows what's on your Fellow Aiden: your own profiles, Fellow's Drops and its built-in ones. Tick the ones you want and

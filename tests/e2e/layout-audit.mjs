@@ -639,8 +639,8 @@ async function navChecks(p, v) {
     const mid = (Math.min(...items.map((i) => i.left)) + Math.max(...items.map((i) => i.right))) / 2;
     if (Math.abs(mid - vw / 2) > 2) issues.push(`tab bar items off-centre by ${Math.round(mid - vw / 2)}px`);
     const main = document.querySelector("main");
-    main.scrollTop = main.scrollHeight;
-    await new Promise((res) => setTimeout(res, 80));
+    // Again while the page still grows (a busy machine is still loading it).
+    for (let i = 0, was = -1; i < 20 && was !== main.scrollHeight; i++) { was = main.scrollHeight; main.scrollTop = was; await new Promise((res) => setTimeout(res, 80)); }
     // Items inside a menu that scrolls are clipped by it: the menu's own box is what has to clear the tab bar.
     const all = [...main.querySelectorAll("*")].filter((e) => e.getBoundingClientRect().height > 0 && !e.parentElement?.closest(".menu-pop"));
     const lowest = Math.max(...all.map((e) => e.getBoundingClientRect().bottom));

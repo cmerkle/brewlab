@@ -108,9 +108,13 @@ where they add their own rating and notes (only the brewer edits the dose, grind
 - Each drinker's rating feeds their own Discover taste.
 - **Made it for someone else?** Untick yourself. The brew stays in your log as one you made (marked
   *Made for Sam*), without a rating, scales or tasting notes of yours, and the coffee counts toward
-  the people who drank it, not you. It needs at least one person ticked. Your averages, Taste and the
+  the people in the household who drank it, not you (what guests had stays yours, below). It needs at least one person ticked, or a guest. Your averages, Taste and the
   coffee's Dialing in leave it out, since you didn't rate it.
+- **Guests** are counted, not named, and work without a household too. They split a brew like anyone else, or
+  untick yourself for one that was just for them (*Made for a guest*). They can't rate it. Their coffee counts
+  as the brewer's in **Coffee used** and **Cost of your coffee**, never in anyone's cost per cup or caffeine.
 - A drinker can **Remove** it from their log; the brewer's **Delete** removes it for everyone.
+  A brew made only for someone who then removes it counts as the brewer's own again.
   If someone is removed from the household, the brews they made for others go to the first of
   those drinkers.
 - Always the household's: backups, Prometheus metrics, email and the update check, all managed by
