@@ -32,7 +32,7 @@ try {
   await save();
   const a = await last();
   ok(a.guests === 2 && a.guestMl === 300 && a.drankMl === 200 && a.usedShare === 1 && Math.abs(a.share - 1 / 3) < 1e-9, "saved: your cup a third, the coffee all yours");
-  ok(/For you and 2 guests/.test(await page.getByTestId(`brew-${a.id}`).innerText()), "the log says who it was for");
+  ok(/You and 2 guests/.test(await page.getByTestId(`brew-${a.id}`).innerText()), "the log says who it was for");
   await shot("2-log");
   await page.goto(`${base}/#/brew/log/brew-${a.id}`);
   ok(/You[\s\S]*200 ml[\s\S]*2 guests[\s\S]*300 ml/.test(await page.getByTestId("brew-page-others").innerText()), "its page lists you and them");
@@ -57,6 +57,10 @@ try {
   await page.goto(`${base}/#/brew/log`); await page.reload();
   ok(/Made for a guest/.test(await page.getByTestId(`brew-${a.id}`).innerText()), "and the log says so");
   ok(await page.getByTestId(`brew-${a.id}`).getByRole("button", { name: "Rate", exact: true }).count() === 0, "with nothing to rate");
+  await page.goto(`${base}/#/brew/insights/overview`);
+  await page.getByTestId("chart-cost").getByText(/cups you drank, guests' cups, and Use coffee taps/).waitFor();
+  ok(/Your share of brew doses and your guests’/.test(await page.getByTestId("chart-cum-grams").innerText()), "Insights says guests' coffee is in Coffee used and its cost");
+  await page.getByTestId("chart-cost").scrollIntoViewIfNeeded(); await shot("7-insights");
   await page.goto(`${base}/#/brew/log/brew-${a.id}`);
   ok(await page.getByTestId("brew-rate").innerText() === "Notes" && await page.getByText("Not rated yet").count() === 0, "nor on its page: Notes instead");
   await page.getByTestId("brew-rate").click();
@@ -91,5 +95,15 @@ try {
   await even();
   ok(await page.locator("#bl-drank-2").inputValue() === await page.locator("#bl-drank-guests").inputValue(), "you, Sam and a guest: the same each");
   await who.scrollIntoViewIfNeeded(); await shot("5-household");
+  // Three or more read as a list: "You, Sam, and a guest".
+  await page.route(/\/api\/brews(\?.*)?$/, async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    const r = await route.fetch(), [b, ...rest] = await r.json();
+    await route.fulfill({ response: r, json: [{ ...b, brewerDrank: true, guests: 1, drinkers: [{ ...b.drinkers?.[0], id: 1, name: "You" }, { id: 2, name: "Sam" }] }, ...rest] });
+  });
+  await page.goto(`${base}/#/brew/log`); await page.reload();
+  const people = page.getByTestId("brew-people").first(); await people.waitFor();
+  ok(await people.innerText() === "You, Sam, and a guest", "the log lists you, Sam, and a guest");
+  await shot("6-people");
   console.log(`\nAll ${n} checks passed.`);
 } catch (e) { await shot("failed"); throw e; } finally { await browser.close(); }

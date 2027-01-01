@@ -372,17 +372,17 @@ export function BrewEntry({ b, bag, meId, actions, readOnly = false, coffee = tr
   );
 }
 
-/** "Alex made it for you and Jo" / "For you and Sam" / "Made for Sam" (you didn't drink it): who a shared brew was for. */
-/** "Sam", "Sam and you", "Ana, Sam and you". */
-export const nameList = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
+/** "Sam", "Sam and you", "Ana, Sam, and you". */
+export const nameList = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")}${xs.length > 2 ? "," : ""} and ${xs.at(-1)}`);
 
 /** Someone besides the person whose log it is: made by or for the household's others, or guests. */
 export const forOthers = (b: Brew) => Boolean(b.brewedBy || (b.drinkers?.length ?? 0) > 1 || b.guests);
 
+/** "Alex made it for you and Jo" / "You, Sam, and a guest" / "Made for Sam" (you didn't drink it): who a shared brew was for. */
 export function peopleLine(b: Brew, myId: number | undefined) {
   const guests = guestWords(b.guests), names = [...(b.drinkers ?? []).slice(1).map((d) => (d.id === myId ? "you" : d.name)), ...(guests ? [guests] : [])];
   const list = nameList;
-  return b.brewedBy ? `${b.brewedBy} made it for ${list(names)}` : b.brewerDrank === false ? `Made for ${list(names)}` : `For you and ${list(names)}`;
+  return b.brewedBy ? `${b.brewedBy} made it for ${list(names)}` : b.brewerDrank === false ? `Made for ${list(names)}` : list(["You", ...names]);
 }
 
 /** Everything recorded about a brew, read-only: the details and its pour steps. */

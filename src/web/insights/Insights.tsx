@@ -59,7 +59,7 @@ type Scope = "brewed" | "grams" | "stash" | "all";
 /** What the "Your coffee" charts count. Only those charts; brews and grams follow the period, bags don't. */
 const SCOPES: Record<Scope, { label: string; hint: string }> = {
   brewed: { label: "Cups in this period", hint: "Cups drunk in the period, grouped by their Stash bags." },
-  grams: { label: "Coffee used in this period", hint: "Coffee from cups drunk in the period and Use coffee taps, grouped by Stash bag." },
+  grams: { label: "Coffee used in this period", hint: "Coffee from cups drunk in the period, guests' included, and Use coffee taps, grouped by Stash bag." },
   stash: { label: "Bags in your stash now", hint: "Open and unopened bags today (the period doesn't apply)." },
   all: { label: "Every bag you've had", hint: "All bags, finished ones included (the period doesn't apply)." },
 };
@@ -78,10 +78,10 @@ function ChartKind({ value, onChange, label }: { value: "bars" | "donut"; onChan
 }
 
 /** Under the cost chart: what Cost per cup averages, and what wasn't counted for want of a price. */
-function CostFoot({ priced, unpricedCups, unpricedG, household }: { priced: number; unpricedCups: number; unpricedG: number; household: boolean }) {
+function CostFoot({ priced, unpricedCups, unpricedG, household, guests }: { priced: number; unpricedCups: number; unpricedG: number; household: boolean; guests: boolean }) {
   const parts = [
-    priced ? `The average uses ${priced} ${household ? (priced === 1 ? "brew" : "brews") : (priced === 1 ? "cup" : "cups")}. ${household ? "Each brew uses its full dose." : "Shared brews use the selected drinker’s share."} Use coffee contributes to the chart total.` : null,
-    unpricedG > 0 ? `${Math.round(unpricedG)} g from bags without a price or size isn't counted${unpricedCups ? ` (${unpricedCups} cup${unpricedCups === 1 ? "" : "s"})` : ""}.` : null,
+    priced ? `The average uses ${priced} ${household ? (priced === 1 ? "brew" : "brews") : (priced === 1 ? "cup" : "cups")}. ${household ? "Each brew uses its full dose." : "Shared brews use the selected drinker’s share."} ${guests ? "Guests' coffee and Use coffee count" : "Use coffee counts"} only in the chart.` : null,
+    unpricedG > 0 ? `${Math.round(unpricedG)} g from bags without a price or size isn't counted${unpricedCups && !guests ? ` (${unpricedCups} cup${unpricedCups === 1 ? "" : "s"})` : ""}.` : null,
   ].filter(Boolean);
   return parts.length ? <p className="muted small insight-foot" data-testid="cost-foot">{parts.join(" ")}</p> : null;
 }
@@ -284,6 +284,8 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
   const brewStreak = streak(d.made, now);
   const madeWords = who === "me" ? "brews you made" : person ? `brews ${person.name} made` : "household brews";
   const drankWords = who === "me" ? "cups you drank" : person ? `cups ${person.name} drank` : "household brews";
+  // Guests' coffee counts as the brewer's in Coffee used and the cost chart (never in cost per cup): say so when there is some.
+  const guestsIn = who !== "household" && d.usedInP.some((b) => (b.usedShare ?? 0) > (b.share ?? 1));
   const cupNoun = who === "household" ? "brew" : "cup";
   const cupWord: [string, string] = [cupNoun, `${cupNoun}s`];
   const coffeeWord: [string, string] = fromBrews ? cupWord : ["bag", "bags"];
@@ -458,7 +460,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
         </ChartCard>
 
         <EventChart testId="chart-cum-grams" title="Coffee used" events={used} range={d.range} unit={unit}
-          format={(g) => grams(wholeGrams(g))} sub={who === "household" ? "Full household brew doses" : person ? `${person.name}’s share of brew doses` : me.signin ? "Your share of brew doses" : undefined} onDay={openCoffee}>
+          format={(g) => grams(wholeGrams(g))} sub={who === "household" ? "Full household brew doses" : person ? `${person.name}’s share of brew doses${guestsIn ? " and their guests’" : ""}` : guestsIn ? "Your share of brew doses and your guests’" : me.signin ? "Your share of brew doses" : undefined} onDay={openCoffee}>
           {d.taps.length > 0 && <p className="muted small insight-foot" data-testid="cum-grams-uses">Includes {grams(wholeGrams(d.taps.reduce((sum, u) => sum + u.grams, 0)))} taken with Use coffee.</p>}
         </EventChart>
 
@@ -472,12 +474,12 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
         </EventChart>
 
         <ChartCard testId="chart-cost" title={who === "me" ? `Cost of your coffee per ${unit}` : `Coffee cost per ${unit}`}
-          sub={`${money(costTl.total)} · priced coffee from ${drankWords} and Use coffee taps`}
+          sub={`${money(costTl.total)} · priced coffee from ${drankWords}${guestsIn ? ", guests' cups," : ""} and Use coffee taps`}
           table={{ head: [unit, "Cost", "Coffee (g)", "No price (g)"], rows: costTl.buckets.filter((b) => b.grams || b.unpricedG).map((b) => [b.label, money(b.cost), b.grams, b.unpricedG || "—"]) }}>
           <ColumnChart data={costTl.buckets.map((b) => ({ label: b.label, value: b.cost, detail: b.grams ? `${b.grams} g${b.unpricedG ? `, ${b.unpricedG} g without a price` : ""}` : b.unpricedG ? `${b.unpricedG} g without a price` : undefined,
             open: b.items.length ? () => openCoffee(`Cost of your coffee per ${unit}`, b.label, b.items) : undefined }))}
             unit={["", ""]} format={money} tickFormat={tick} ariaLabel={`Cost of your coffee per ${unit}`} height={190} />
-          <CostFoot priced={d.cost.priced} unpricedCups={d.cost.unpriced} unpricedG={costTl.unpricedG} household={who === "household"} />
+          <CostFoot priced={d.cost.priced} unpricedCups={d.cost.unpriced} unpricedG={costTl.unpricedG} household={who === "household"} guests={guestsIn} />
         </ChartCard>
 
         <ChartCard testId="chart-rating-trend" title={`Average rating per ${unit}`} sub={`Ratings for ${drankWords} · 1★ red to 5★ green`}

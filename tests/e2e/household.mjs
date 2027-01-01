@@ -161,7 +161,7 @@ try {
   await shot("who-drank");
   await p.getByRole("button", { name: "Save brew" }).click();
   await p.locator('[data-testid="brew-people"]').first().waitFor();
-  check((await p.locator('[data-testid="brew-people"]').first().textContent()).includes("For you and Sam"), "the log says who it was for");
+  check((await p.locator('[data-testid="brew-people"]').first().textContent()).includes("You and Sam"), "the log says who it was for");
   {
     const drank = await p.evaluate(async () => (await (await fetch("/api/brews")).json())[0].drinkers.map((d) => [d.drankMl, d.drankShare]));
     check(JSON.stringify(drank) === "[[70,0.25],[140,0.5]]", `each person's amount is saved (${JSON.stringify(drank)})`);
@@ -325,7 +325,7 @@ try {
   await Promise.all([p.waitForEvent("load"), p.getByRole("button", { name: "Sign in" }).click()]);
   // The brewer's Details & rating page for the same brew: the same page, plus Edit brew.
   await p.goto(`${BASE}/#/brew/log`);
-  const forBoth = p.locator('[data-testid^="brew-"]').filter({ has: p.locator('[data-testid="brew-people"]', { hasText: "For you and Sam" }) }).first();
+  const forBoth = p.locator('[data-testid^="brew-"]').filter({ has: p.locator('[data-testid="brew-people"]', { hasText: "You and Sam" }) }).first();
   await forBoth.getByTestId("brew-details-open").click();
   { const who = await p.getByTestId("brew-page-others").innerText();
     check(/Who drank it/i.test(who) && /\(you\)/.test(who) && /Sam\s*(·\s*)?140 ml · 4★/.test(who), `the brew's page lists who drank it, you and Sam with Sam's rating: ${who.replace(/\n/g, " | ")}`); }
