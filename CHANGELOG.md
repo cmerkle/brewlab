@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.31.0
 
 - **Guests.** *Who drank this?* counts guests too, with or without a household. They get a part of the brew like anyone else, or untick yourself and it was just for them.
   They can't rate it. Their coffee counts as yours in *Coffee used* and *Cost of your coffee*, not in your cost per cup or caffeine.

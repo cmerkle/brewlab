@@ -114,6 +114,7 @@ where they add their own rating and notes (only the brewer edits the dose, grind
   untick yourself for one that was just for them (*Made for a guest*). They can't rate it. Their coffee counts
   as the brewer's in **Coffee used** and **Cost of your coffee**, never in anyone's cost per cup or caffeine.
 - A drinker can **Remove** it from their log; the brewer's **Delete** removes it for everyone.
+  A brew made only for someone who then removes it counts as the brewer's own again.
   If someone is removed from the household, the brews they made for others go to the first of
   those drinkers.
 - Always the household's: backups, Prometheus metrics, email and the update check, all managed by

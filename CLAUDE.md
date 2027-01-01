@@ -475,6 +475,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   drinker's own correction isn't undone); a drinker changes only their own.
   Only caffeine uses it (`caffeineShareMg`); `share` (coffee used, cost, cups) is unchanged. Amounts under what the brew makes: the hint says about how much
   wasn't drunk (nobody's caffeine). `tests/e2e/how-much.mjs`.
+- **Deleting a recipe from the Aiden too** (`POST /api/aiden/recipes/:id/delete`): the Aiden goes first, and the recipe is read again around each call to Fellow: edited meanwhile = 409, the edit is kept (`goneThere` when the Aiden's copy is already deleted).
 - **Guests** (owner's choice 2026-12-31): `brews.guests` = how many (no names, at most `MAX_GUESTS`), `guestMl` = what they had together (null = even shares). Set in
   `WhoDrank`, with sign-in off too; only the brewer changes them, a duplicate or re-brew starts with none. They can't rate, and their caffeine is nobody's. Each counts as one
   person in `share`; `usedShare` = your share plus, on your own brews, your guests'. Coffee used, cost over time and what a bag gave use `usedShare` (`gramsOf`, `coffeeBrews`);
