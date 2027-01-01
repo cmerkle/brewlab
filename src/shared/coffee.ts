@@ -138,7 +138,7 @@ export function bagStats(
 ): { usedG: number; cups: number; usualDose: number | null; /** Coffee in one cup of yours: your share of a brew, so a pot for two isn't one cup. */ serving: number | null; cupsLeft: number | null; costPerCup: number | null; lastBrewed: string | null; usualRecipe: { name: string; n: number } | null } {
   const usedG = brews.reduce((a, b) => a + b.doseG * (b.usedShare ?? b.share ?? 1), 0) + uses.reduce((a, u) => a + u.grams, 0);
   const mid = (list: number[]) => { const x = list.filter((d) => d > 0).sort((a, b) => a - b), n = x.length; return !n ? null : n % 2 ? x[(n - 1) / 2] : (x[n / 2 - 1] + x[n / 2]) / 2; };
-  const usualDose = mid(brews.map((b) => b.doseG)), serving = mid(brews.map((b) => b.doseG * (b.share ?? 1))) ?? usualDose;
+  const usualDose = mid(brews.map((b) => b.doseG)), serving = mid(brews.map((b) => b.doseG * (b.share ?? 1))); // none when every brew was for others: a pot isn't a cup of yours
   const cupsLeft = serving && bag.status !== "finished" && bag.remainingG != null && bag.remainingG > 0 ? Math.floor(bag.remainingG / serving) : null;
   // A price of 0 is a free bag (0 a cup), as in Insights' pricePerGram; no price (null) is unknown.
   const costPerCup = serving && bag.price != null && bag.price >= 0 && bag.amountG ? (bag.price / bag.amountG) * serving : null;

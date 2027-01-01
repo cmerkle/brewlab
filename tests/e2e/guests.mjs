@@ -50,7 +50,9 @@ try {
   await page.getByTestId("guests-less").click();
   await page.getByTestId("guests-less").click();
   ok(await page.getByRole("button", { name: "Save brew" }).isDisabled() && await page.getByTestId("who-drank-none").isVisible(), "nobody at all can't be saved");
-  await page.getByTestId("guests-more").click(); await shot("4-only-guest");
+  await page.getByTestId("guests-more").click(); await fill("#bl-drank-guests", "500");
+  ok(/How much did the guest drink\?/.test(await page.getByTestId("drank").innerText()) && await page.getByTestId("drank-even").count() === 0 && !/even share|caffeine/.test(await page.getByTestId("drank-hint").innerText()), "one amount to give: nothing to split");
+  await shot("4-only-guest"); await page.locator("#bl-drank-guests").fill(""); await page.locator("#bl-drank-guests").blur();
   await page.getByRole("button", { name: "Save brew" }).click(); await page.getByText("Brew saved").waitFor();
   const b = await last();
   ok(b.id === a.id && b.guests === 1 && b.guestMl === null && b.brewerDrank === false && b.rating === null && b.usedShare === 1, "made for a guest");
@@ -82,12 +84,29 @@ try {
   await page.getByRole("button", { name: "Save brew" }).click(); await page.getByText(/Brew saved to the log/).waitFor();
   ok((await last()).guestMl === 250, "and saves them");
   ok(await page.getByText(/mg of caffeine today/).count() === 1, "saying what your caffeine comes to today");
+  // Leaving the log form asks first once a guest is in it.
+  await page.goto(`${base}/#/brew/recipes`); await page.reload(); await page.getByTestId(`recipe-${recipe.id}`).getByTestId("recipe-brew").click();
+  await page.getByRole("button", { name: "Log brew", exact: true }).click(); await page.locator("#lg-dose").waitFor(); await page.getByTestId("guests-more").click();
+  let asked = ""; page.removeAllListeners("dialog"); page.once("dialog", (d) => { asked = d.message(); void d.dismiss(); }); await page.getByRole("button", { name: "Discard", exact: true }).click();
+  ok(/Discard this brew/.test(asked) && await page.getByTestId("guests").innerText() === "1", "leaving the log asks before dropping a guest");
+  page.once("dialog", (d) => d.accept()); await page.getByRole("button", { name: "Discard", exact: true }).click(); await page.locator("#lg-dose").waitFor({ state: "detached" });
   // One you didn't drink adds none, so it doesn't bring it up.
   await page.goto(`${base}/#/brew/recipes`); await page.reload(); await page.getByTestId(`recipe-${recipe.id}`).getByTestId("recipe-brew").click();
   await page.getByRole("button", { name: "Log brew", exact: true }).click(); await page.locator("#lg-dose").waitFor();
   await page.getByTestId("guests-more").click(); await page.getByTestId("who-drank-me").uncheck();
   await page.getByRole("button", { name: "Save brew" }).click(); await page.getByText(/Brew saved to the log/).waitFor();
   ok(await page.getByText(/mg of caffeine/).count() === 0 && (await last()).brewerDrank === false, "a brew you didn't drink says nothing about your caffeine");
+
+  // A coffee only ever brewed for guests: used, but no cup of yours on its page or in Insights.
+  const bag = await api("POST", "inventory", { name: "Guest Lot", price: 25, amountG: 250, origin: "Peru" });
+  await api("POST", "brews", { inventoryId: bag.id, doseG: 60, waterG: 1000, method: "batch", guests: 2, brewerDrank: false });
+  await page.goto(`${base}/#/brew/stash/bag-${bag.id}`); await page.reload(); await page.getByTestId("coffee-used").waitFor();
+  ok(/60\s*g/.test(await page.getByTestId("coffee-used").innerText()) && await page.getByTestId("coffee-cost").count() === 0 && await page.getByTestId("coffee-cups-left").count() === 0 && await page.getByTestId("coffee-dial-in").count() === 0, "its page: 60 g used, no cost per cup, nothing to rate");
+  await shot("8-coffee");
+  await page.goto(`${base}/#/brew/insights/coffee`); await page.getByRole("combobox", { name: "Your coffee charts count" }).selectOption("grams");
+  const origins = page.getByTestId("chart-coffee-origin"); await origins.getByRole("button", { name: "Table" }).click();
+  ok(/Brews/.test(await origins.innerText()) && !/Cups/.test(await origins.innerText()), "coffee used counts brews, not cups");
+  await api("DELETE", `inventory/${bag.id}`);
 
   // With a household: beside its people.
   await page.route("**/api/auth/me", async (route) => { const r = await route.fetch(), me = await r.json(); await route.fulfill({ response: r, json: { ...me, signin: true, household: [me.user, { id: 2, name: "Sam", avatar: null, role: "member" }] } }); });

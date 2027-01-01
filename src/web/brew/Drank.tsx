@@ -84,16 +84,18 @@ export function DrankAmounts({ idPrefix, brew, self, mine, onMine, drinkers, the
     if (guests) onGuestMl(each * guests);
   };
   const name = (id: number) => me.household?.find((u) => u.id === id)?.name ?? "Someone";
+  // One amount to give: nothing to split.
+  const only = self || drinkers.length + (guests ? 1 : 0) > 1 ? null : drinkers.length ? name(drinkers[0]) : guests === 1 ? "the guest" : "the guests";
   return (
-    <div className="group" role="group" aria-labelledby={`${idPrefix}-drank-title`} data-testid="drank">
-      <div className="drank-head"><span id={`${idPrefix}-drank-title`}>How much did each drink?</span><UnitSwitch unit={unit} onUnit={setUnit} /></div>
+    <div className="group" role="group" aria-labelledby={`${idPrefix}-drank-title`} aria-describedby={`${idPrefix}-drank-hint`} data-testid="drank">
+      <div className="drank-head"><span id={`${idPrefix}-drank-title`}>How much did {only ?? "each"} drink?</span><UnitSwitch unit={unit} onUnit={setUnit} /></div>
       {self && <Field label="You" htmlFor={`${idPrefix}-drank`}><MlInput id={`${idPrefix}-drank`} unit={unit} value={mine} onChange={onMine} /></Field>}
       {drinkers.map((id) => <Field key={id} label={name(id)} htmlFor={`${idPrefix}-drank-${id}`}>
         <MlInput id={`${idPrefix}-drank-${id}`} unit={unit} value={theirs[id] ?? null} onChange={(ml) => onTheirs({ ...theirs, [id]: ml })} /></Field>)}
       {guests > 0 && <Field label={guests === 1 ? "Guest" : `${guests} guests together`} htmlFor={`${idPrefix}-drank-guests`}><MlInput id={`${idPrefix}-drank-guests`} unit={unit} value={guestMl} onChange={onGuestMl} /></Field>}
-      {made != null && <div className="drank-even"><button type="button" className="link" data-testid="drank-even" onClick={splitEvenly}>Split evenly</button></div>}
-      <p className="hint" data-testid="drank-hint">{made != null && total > made + 1 ? `That's more than this brew makes (about ${say(made)}), so the amounts are scaled down to it.`
-        : `${made != null ? `This brew makes about ${say(made)}${rest ? `, so about ${say(rest)} wasn't drunk` : total ? `; these come to ${say(total)}` : ""}. ` : ""}Empty means an even share. It's for caffeine estimates${drinkers.length ? ", and each person can change their own" : ""}.`}</p>
+      {made != null && !only && <div className="drank-even"><button type="button" className="link" data-testid="drank-even" onClick={splitEvenly}>Split evenly</button></div>}
+      <p className="hint" id={`${idPrefix}-drank-hint`} data-testid="drank-hint">{made != null && total > made + 1 ? `That's more than this brew makes (about ${say(made)}), so the amounts are scaled down to it.`
+        : `${made != null ? `This brew makes about ${say(made)}${rest ? `, so about ${say(rest)} wasn't drunk` : total && !only ? `; these come to ${say(total)}` : ""}. ` : ""}Empty means ${only ? "all of it" : "an even share"}.${self || drinkers.length ? ` It's for caffeine estimates${drinkers.length ? `, and ${only ?? "each person"} can change their own` : ""}.` : ""}`}</p>
     </div>
   );
 }

@@ -333,7 +333,7 @@ try {
   const det = p.locator('[data-testid="brew-details"]');
   await det.waitFor();
   check(/DOSE\s*20 g/i.test(await det.getByTestId("brew-facts").innerText()) && !(await det.locator("#bl-dose").count()), "the brewer's Details & rating page shows the brew read-only");
-  check(/Sam · 4★/.test(await det.getByTestId("brew-household").innerText()), "it shows Sam's own rating");
+  check(/Sam · 140 ml · 4★/.test(await det.getByTestId("brew-household").innerText()), "it shows Sam's own rating");
   // The brewer rates it here too, like everyone else.
   await det.getByRole("radio", { name: "3.5 stars", exact: true }).click();
   await p.getByTestId("save-rating").click();

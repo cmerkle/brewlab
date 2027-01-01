@@ -447,7 +447,7 @@ export function decorateBrews(db: DB, rows: any[], uid: number, whole = false) {
       ...(b.userId === uid && trialSources.has(b.id) ? { trialFrom: trialSources.get(b.id) } : {}),
       mine: b.userId === uid, brewedBy: b.userId === uid ? null : names.get(b.userId) ?? null,
       drinkers: people.map((p, i) => ({ id: p.id, name: names.get(p.id) ?? "?", rating: p.rating, tasteTags: p.tasteTags, drankMl: p.drankMl, drankShare: parts[i], ...(i === 0 && !drank ? { drank: false } : {}) })),
-      share,
+      share, brewerDrank: drank,
       // The coffee that counts as yours: also what the brewer's guests had, which is in nobody else's log.
       usedShare: whole ? 1 : b.userId === uid ? share + guests / Math.max(1, drinking + guests) : share,
     };
@@ -1333,11 +1333,14 @@ export function brewRouter(db: DB) {
     const id = ex.id as number;
     const drinkers = body.drinkers === undefined ? null : drinkerIds(body.drinkers, uid);
     if (typeof drinkers === "string") return { error: drinkers, status: 400 };
-    const p = BrewSchema.safeParse({ ...brewRow(ex), ...body, ...groundAfter(ex, body), ...(body.grindSecondary === undefined && body.grinderId !== undefined && body.grinderId !== ex.grinderId ? { grindSecondary: null } : {}),
+    const has = (db.prepare("SELECT userId FROM brew_drinkers WHERE brewId=?").all(id) as { userId: number }[]).map((x) => x.userId);
+    // Left without anyone who drank it (its only drinker took it out of their log, before that made it the brewer's again).
+    const nobody = ex.brewerDrank === 0 && !ex.guests && !has.length && body.brewerDrank === undefined;
+    const p = BrewSchema.safeParse({ ...brewRow(ex), ...(nobody ? { brewerDrank: true } : {}), ...body, ...groundAfter(ex, body), ...(body.grindSecondary === undefined && body.grinderId !== undefined && body.grinderId !== ex.grinderId ? { grindSecondary: null } : {}),
       ...(body.basket === undefined && body.brewerId !== undefined && body.brewerId !== ex.brewerId ? { basket: null } : {}) });
     if (!p.success) return { error: firstError(p.error), status: 400 };
     if (!mayAttachBrewPhotos(uid, p.data.photos, brewPhotos(ex.photos))) return { error: "Attach photos uploaded from your account.", status: 403 };
-    const stillDrinking = drinkers ?? (db.prepare("SELECT userId FROM brew_drinkers WHERE brewId=?").all(id) as { userId: number }[]).map((x) => x.userId);
+    const stillDrinking = drinkers ?? has;
     if (p.data.brewerDrank === false && !stillDrinking.length && !p.data.guests) return { error: NOBODY_DRANK, status: 400 };
     try {
       p.data.grindSetting = readThirds(db, p.data.grinderId, p.data.grindSetting, ex.grindSetting);
@@ -1504,7 +1507,12 @@ export function brewRouter(db: DB) {
   /** Yours: deleted for everyone who drank it. Someone else's: taken out of your log. */
   r.delete("/brews/:id", (req, res) => {
     const gone = db.prepare("DELETE FROM brews WHERE id=? AND userId=?").run(req.params.id, uidOf(req)).changes;
-    if (!gone && db.prepare("DELETE FROM brew_drinkers WHERE brewId=? AND userId=?").run(req.params.id, uidOf(req)).changes) markEdited(db, Number(req.params.id));
+    if (!gone) db.transaction(() => {
+      if (!db.prepare("DELETE FROM brew_drinkers WHERE brewId=? AND userId=?").run(req.params.id, uidOf(req)).changes) return;
+      // Made only for them: with nobody else left who drank it, it counts as its brewer's again, as when someone is deleted.
+      db.prepare("UPDATE brews SET brewerDrank=1 WHERE id=? AND brewerDrank=0 AND guests=0 AND NOT EXISTS (SELECT 1 FROM brew_drinkers WHERE brewId=brews.id)").run(req.params.id);
+      markEdited(db, Number(req.params.id));
+    })();
     res.json({ ok: true });
   });
 
@@ -1936,6 +1944,11 @@ export function brewRouter(db: DB) {
     out.brews = each(out.brews, (d) => {
       const was = d.editId == null ? null : brewLog(db, uid, " AND b.id=?", [d.editId])[0];
       if (d.editId != null && !was?.mine) { warn("A change to a brew that isn't in your own log was left out."); return false; }
+      if (was?.brewerDrank === false && (d.rating != null || d.tasteTags.length || d.scales?.length || d.drankMl != null)) {
+        d.rating = null; d.tasteTags = []; d.scales = []; d.drankMl = null;
+        warn("You didn't drink that brew, so there's no rating or taste of yours to add.");
+        if (!Object.entries(d).some(([k, v]) => k !== "editId" && k !== "warnings" && v != null && v !== "" && !(Array.isArray(v) && !v.length))) return false; // nothing else to change
+      }
       links(d, was);
       photoOf(d, was);
       if ((d as any).photoId && (was?.photos?.length ?? 0) >= MAX_BREW_PHOTOS) { (d as any).photoId = null; warn(`That brew already has ${MAX_BREW_PHOTOS} photos. Remove one first.`); }

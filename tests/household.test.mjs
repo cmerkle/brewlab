@@ -507,7 +507,13 @@ test("guests: a part of the brew each, their coffee the brewer's, their caffeine
   assert.equal(only.status, 200, JSON.stringify(only.body));
   assert.deepEqual([only.body.brewerDrank, only.body.rating, only.body.share, only.body.usedShare, only.body.drankShare, only.body.drinkers[0].drank], [false, null, 0, 1, 0, false]);
   assert.equal((await admin("PUT", `/api/brews/${only.body.id}`, { guests: 0 })).status, 400, "someone has to have drunk it");
-  for (const id of [made.id, only.body.id]) await admin("DELETE", `/api/brews/${id}`);
+  // Made only for Sam, who takes it out of their log: the brewer's again, and editable. With a guest left, the guest's.
+  const forSam = (await admin("POST", "/api/brews", { ...pot, drinkers: [samId], brewerDrank: false })).body, both = (await admin("POST", "/api/brews", { ...pot, drinkers: [samId], guests: 1, brewerDrank: false })).body;
+  for (const b of [forSam, both]) assert.equal((await sam("DELETE", `/api/brews/${b.id}`)).status, 200);
+  const mine = (await admin("PUT", `/api/brews/${forSam.id}`, { notes: "Still mine" })), theirs = (await admin("PUT", `/api/brews/${both.id}`, { notes: "For company" }));
+  assert.deepEqual([mine.status, mine.body.brewerDrank, mine.body.share, mine.body.drankShare], [200, true, 1, 1]);
+  assert.deepEqual([theirs.status, theirs.body.brewerDrank, theirs.body.share, theirs.body.usedShare], [200, false, 0, 1]);
+  for (const id of [made.id, only.body.id, forSam.id, both.id]) await admin("DELETE", `/api/brews/${id}`);
 });
 
 test("someone else's private recipe or gear: a re-brew keeps the names, not the links", async () => {

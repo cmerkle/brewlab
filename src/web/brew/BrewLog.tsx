@@ -35,7 +35,7 @@ import { ScaleDialog, planFromBrew, type BrewPlan } from "./ScaleDialog";
 import { fmtRatio, ratioOf, scaleSteps, type Step } from "../../shared/brew";
 import { fmtTarget, targetWords } from "../../shared/target";
 import { RatioFields, useHeldRatio } from "./RatioCalculator";
-import { DrankAmounts, DrankField, pickKeys } from "./Drank";
+import { DrankAmounts, DrankField, pickKeys, useDrankUnit } from "./Drank";
 import { grindLabel } from "../grindui";
 import { METHOD_LABELS, type Method } from "../../shared/grind";
 import { BASKETS, AIDEN_LIMITS, AIDEN_PROFILES, AIDEN_START, BASKET_METHOD, aidenPours, aidenRatio, aidenTitle, basketOf, basketTemp, profileFromRecipe, programFor, pulsesLogged, usualProfile, type AidenBasket, type AidenProfile } from "../../shared/aiden";
@@ -183,7 +183,7 @@ export function BrewLog({ bagId = null }: { bagId?: number | null }) {
             {m.brews.map(({ brew: b, extra: x }) => (x ? (
               <ExtraEntry key={x.key} x={x} when={dateBits(x.brewedAt)} readOnly={viewingOther} onEdit={() => setForm(x.drink ? { kind: "caffeine", drink: x.drink } : { kind: "edit-use", use: x.use, name: x.name })} onDuplicate={() => setForm(x.drink ? { kind: "caffeine", copy: x.drink } : { kind: "use", copy: x.use })} onGone={() => void extras.reload()} />
             ) : b && (
-              <BrewEntry key={b.id} b={b} bag={bags.find((x) => x.id === b.inventoryId) ?? null} meId={me.user?.id} actions={dialogs} readOnly={viewingOther} />
+              <BrewEntry key={b.id} b={b} bag={bags.find((x) => x.id === b.inventoryId) ?? null} meId={me.user?.id} actions={dialogs} readOnly={viewingOther} whose={viewingOther ? others.find((u) => String(u.id) === who)?.name : null} />
             )))}
           </ul>
         </section>
@@ -303,8 +303,8 @@ export const dateBits = (iso: string) => {
  * water, one line of numbers, the taste sliders and tags, and the notes in full. The top opens Details.
  * On a coffee's page (`coffee` false) the recipe is the title.
  */
-export function BrewEntry({ b, bag, meId, actions, readOnly = false, coffee = true }: {
-  b: Brew; bag: Bag | null; meId: number | undefined; actions: ReturnType<typeof useBrewDialogs>; readOnly?: boolean; coffee?: boolean;
+export function BrewEntry({ b, bag, meId, actions, readOnly = false, whose = null, coffee = true }: {
+  b: Brew; bag: Bag | null; meId: number | undefined; actions: ReturnType<typeof useBrewDialogs>; readOnly?: boolean; whose?: string | null; coffee?: boolean;
 }) {
   const { gear } = useData(), remove = useDelete();
   const temp = useTemp();
@@ -354,7 +354,7 @@ export function BrewEntry({ b, bag, meId, actions, readOnly = false, coffee = tr
         {stepSummary.length > 0 && <div className="small muted brew-line" data-testid="entry-pours">
           {stepSummary.join(" · ")}
         </div>}
-        {forOthers(b) && <div className="small brew-people" data-testid="brew-people">{peopleLine(b, meId)}</div>}
+        {forOthers(b) && <div className="small brew-people" data-testid="brew-people">{peopleLine(b, meId, whose)}</div>}
         <SliderDots values={b.sliders} compact offMiddle />
         {(b.tasteTags?.length || b.processTags?.length) ? (
           <div className="small muted" data-testid="brew-tags">
@@ -378,11 +378,15 @@ export const nameList = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.
 /** Someone besides the person whose log it is: made by or for the household's others, or guests. */
 export const forOthers = (b: Brew) => Boolean(b.brewedBy || (b.drinkers?.length ?? 0) > 1 || b.guests);
 
-/** "Alex made it for you and Jo" / "You, Sam, and a guest" / "Made for Sam" (you didn't drink it): who a shared brew was for. */
-export function peopleLine(b: Brew, myId: number | undefined) {
+/**
+ * "Alex made it for you and Jo" / "You, Sam, and a guest" / "Made for Sam" (you didn't drink it): who a shared brew was for.
+ * `whose`: the person whose log it's read in, when that isn't yours.
+ */
+export function peopleLine(b: Brew, myId: number | undefined, whose?: string | null) {
   const guests = guestWords(b.guests), names = [...(b.drinkers ?? []).slice(1).map((d) => (d.id === myId ? "you" : d.name)), ...(guests ? [guests] : [])];
   const list = nameList;
-  return b.brewedBy ? `${b.brewedBy} made it for ${list(names)}` : b.brewerDrank === false ? `Made for ${list(names)}` : list(["You", ...names]);
+  const maker = b.userId === myId ? "You" : b.brewedBy ?? whose ?? "You";
+  return b.brewedBy ? `${maker} made it for ${list(names)}` : b.brewerDrank === false ? (maker === "You" ? `Made for ${list(names)}` : `${maker} made it for ${list(names)}`) : list([maker, ...names]);
 }
 
 /** Everything recorded about a brew, read-only: the details and its pour steps. */
@@ -452,6 +456,9 @@ function BrewDetails({ brew: b, whose, readOnly, selfId, onClose, onEdit, onRebr
   const [roasterScores, setRoasterScores] = useState<RoasterNoteScore[]>(kept?.roasterScores ?? b.roasterNoteScores ?? []);
   useKeepForReload(readOnly ? null : "brew-details", b.id, { drankMl, rating, notes, taste, sliders, process, roasterScores });
   const own = !readOnly && b.mine !== false;
+  const { exact } = useDrankUnit();
+  // Someone's log, and they didn't drink it (or, in the household's, only guests did): no rating to show.
+  const noCup = readOnly && b.share === 0;
   // Your own brew you made for others and didn't drink: nothing of yours to rate, only notes and how it went.
   const notMine = own && b.brewerDrank === false;
   const { settings, bags } = useData();
@@ -491,15 +498,15 @@ function BrewDetails({ brew: b, whose, readOnly, selfId, onClose, onEdit, onRebr
       <div className="stack grouped" data-testid="brew-details">
         <p className="muted small">
           {fmtDate(b.brewedAt)}
-          {readOnly ? ` · ${b.brewedBy ?? (b.userId === me.user?.id ? "You" : whose ?? "A household member")} made this brew`
+          {readOnly ? ` · ${b.userId === me.user?.id ? "You" : b.brewedBy ?? whose ?? "A household member"} made this brew`
             : forOthers(b) ? ` · ${peopleLine(b, me.user?.id).replace("made it for", "made this brew for")}` : ""}
         </p>
         {/* Yours to fill in comes first; what was brewed is below it. Someone else's log leads with the brew. */}
         {readOnly && facts}
-        {readOnly ? (
+        {readOnly ? (!noCup || b.notes || b.processTags?.length > 0) && (
           <section className="card stack tight">
-            <h3 className="eyebrow">{household ? "Household rating" : `${whose}'s rating`}</h3>
-            {b.rating != null ? <Stars value={b.rating} /> : <p className="muted small">Not rated</p>}
+            <h3 className="eyebrow">{noCup ? "Notes" : household ? "Household rating" : `${whose}'s rating`}</h3>
+            {noCup ? null : b.rating != null ? <Stars value={b.rating} /> : <p className="muted small">Not rated</p>}
             <SliderDots values={b.sliders} />
             <RoasterNoteResults scores={b.roasterNoteScores} />
             {!household && b.tasteTags?.length > 0 && <p className="small">Tasted: {b.tasteTags.join(", ")}</p>}
@@ -523,11 +530,12 @@ function BrewDetails({ brew: b, whose, readOnly, selfId, onClose, onEdit, onRebr
             {theirs && <p className="hint">{b.brewedBy} made this brew, so only your rating, tags and notes are yours to change.</p>}
           </div>
         )}
-        {others.length > 0 && (
+        {(others.length > 0 || !!b.guests) && (
           <section className="card stack tight drank-it" data-testid="brew-household">
-            <h3 className="eyebrow">{household || notMine ? "Drank it" : "Also drank it"}</h3>
+            <h3 className="eyebrow">{household || notMine || noCup ? "Drank it" : "Also drank it"}</h3>
             <ul className="plain small">
-              {others.map((d) => <li key={d.id}><strong>{d.name}</strong>{d.rating != null ? ` · ${fmtRating(d.rating)}★` : " · not rated yet"}{d.tasteTags?.length ? ` · ${d.tasteTags.join(", ")}` : ""}</li>)}
+              {others.map((d) => <li key={d.id}><strong>{d.name}</strong>{d.drankMl != null ? ` · ${exact(d.drankMl)}` : ""}{d.rating != null ? ` · ${fmtRating(d.rating)}★` : " · not rated yet"}{d.tasteTags?.length ? ` · ${d.tasteTags.join(", ")}` : ""}</li>)}
+              {!!b.guests && <li><strong>{b.guests === 1 ? "Guest" : `${b.guests} guests`}</strong>{b.guestMl != null ? ` · ${exact(b.guestMl)}` : ""}</li>}
             </ul>
           </section>
         )}

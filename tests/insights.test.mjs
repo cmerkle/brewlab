@@ -173,6 +173,7 @@ test("what guests had counts as coffee you used and paid for, never as your cup"
   assert.deepEqual([drank, used], [[withGuest], [withGuest, onlyGuests]]);
   assert.equal(I.kpis(log, [], r, [], drank, used).grams, 50);
   assert.equal(I.costPerCup(drank, bags).avg, 1.5, "your half of 30 g at $0.10");
+  assert.equal(I.costPerCup([{ ...drank[0], share: 0.5, usedShare: 1 }, { ...drank[0], share: 0, usedShare: 1 }], bags, true).avg, 3, "the household's cost per brew: full doses, guests' included");
   assert.equal(I.costTimeline(used, [], bags, r, "day").total, 5);
   assert.deepEqual(I.coffeeBrews(log, "household"), log);
 });

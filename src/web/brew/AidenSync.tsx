@@ -130,7 +130,8 @@ export function AidenDeleteSheet({ recipe, onClose }: { recipe: Recipe; onClose:
       else await api.del(`/api/recipes/${recipe.id}`);
     } catch (e: any) {
       setSeen(e instanceof ApiError ? e.body?.onAiden ?? null : null);
-      setError(!(e instanceof ApiError) ? UNREACHED : e.body?.onAiden ? null : `Nothing was deleted. ${e.message}`);
+      setError(!(e instanceof ApiError) ? UNREACHED : e.body?.onAiden ? null : e.body?.goneThere ? e.message : `Nothing was deleted. ${e.message}`);
+      if (e instanceof ApiError && e.body?.changed) await reload(["recipes"]).catch(() => {});
       return setBusy(false);
     }
     toast(there ? `Deleted, also from ${name}` : "Recipe deleted");

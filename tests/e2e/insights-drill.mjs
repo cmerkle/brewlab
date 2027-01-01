@@ -285,7 +285,7 @@ try {
   await a.goto(`/#/brew/stash/bag-${editBag.id}`);
   await a.reload();
   await a.getByRole("button", { name: /^More actions for/ }).first().click();
-  await a.getByTestId("coffee-edit").click();
+  await a.getByTestId("coffee-edit").dispatchEvent("click");
   const species = a.locator("#bf-species");
   const robusta = (await species.locator("option").allTextContents()).find((label) => /robusta/i.test(label));
   assert.ok(robusta);

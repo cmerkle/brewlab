@@ -404,15 +404,17 @@ export const pricePerGram = (bag: { price: number | null; amountG: number | null
 /**
  * Cost per cup over the period's brews: your share of each brew's coffee priced by its bag (a brew you made for someone
  * else costs you nothing and isn't your cup). `avg` = total ÷ priced cups; cups without a bag, price or size are
- * `unpriced` (left out and counted, never guessed). Use coffee taps aren't cups and don't count here.
+ * `unpriced` (left out and counted, never guessed). Use coffee taps aren't cups and don't count here. `whole`: the
+ * household's cost per brew, each at its full dose, with what guests had.
  */
-export function costPerCup(brews: InsightBrew[], bags: Map<number, InsightBag>): { avg: number | null; total: number; priced: number; unpriced: number } {
+export function costPerCup(brews: InsightBrew[], bags: Map<number, InsightBag>, whole = false): { avg: number | null; total: number; priced: number; unpriced: number } {
   let total = 0, priced = 0, unpriced = 0;
   for (const b of brews) {
-    if ((b.share ?? 1) <= 0 || !b.doseG) continue;
+    const share = whole ? 1 : b.share ?? 1;
+    if (share <= 0 || !b.doseG) continue;
     const ppg = pricePerGram(brewBag(b, bags));
     if (ppg == null) { unpriced++; continue; }
-    total += b.doseG * (b.share ?? 1) * ppg;
+    total += b.doseG * share * ppg;
     priced++;
   }
   return { avg: priced ? total / priced : null, total, priced, unpriced };

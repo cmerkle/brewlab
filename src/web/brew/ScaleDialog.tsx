@@ -745,7 +745,9 @@ export function ScaleDialog({ plan: given, onClose, onEditGrinder, resume, origi
     setPhase("setup"); setStartAt(null); setEndAt(null);
   };
   /** Leaving the log form for good: a timed brew, or anything typed, is only here. */
-  const mayDiscard = () => !(startAt || notes.trim() || rating != null) || confirm("Discard this brew? It hasn't been saved.");
+  const typed = notes.trim() || rating != null || guests > 0 || drinkers.length > 0 || !brewerDrank || drankMl != null || photos.length > 0
+    || tasteTags.length > 0 || processTags.length > 0 || roasterNoteScores.length > 0 || Object.keys(sliders).length > 0;
+  const mayDiscard = () => !(startAt || typed) || confirm("Discard this brew? It hasn't been saved.");
   const close = () => {
     // A brew logged without the timer goes back to setup (nothing is lost but the log form).
     if (phase === "log" && !startAt && (!resume || notStarted(resume))) { setPhase("setup"); return; }

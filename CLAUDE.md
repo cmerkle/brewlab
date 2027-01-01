@@ -132,7 +132,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   (`openOnBrew`: `openedDate` = the brew's local day, not before `roastDate`; open or finished bags are left alone).
   **Coffee page** (`#/brew/stash/bag-<id>`, `src/web/brew/Coffee.tsx`; the card's name is a link stretched over the card, its
   buttons above it): header (*Brew* = the Stash card's recipe picker, `BagRecipePicker`; *Log brew* = the form), Freshness and Remaining, Dialing in, stat cards, Brews and Recipes, then Timeline, notes and Details.
-  Stat cards use `bagStats` in coffee.ts (used, cups left and cost per cup at `serving` = the median of dose × your share, so a shared pot isn't one cup, pace, last brewed, usual recipe).
+  Stat cards use `bagStats` in coffee.ts (used, cups left and cost per cup at `serving` = the median of dose × your share, so a shared pot isn't one cup, and neither shown when every brew was for others; pace, last brewed, usual recipe).
   *Dialing in* (`DialIn.tsx`, logic in `src/shared/dialin.ts`; tabs
   Best / Settings / Compare / Compass / Progress, a per-device pref: *Next cup* (`nextCup` over the cups like the latest = same brewer
   and grinder (`comparableTo`, owner's choice; recipe and water vary): repeat / back to the best (`changesBetween`) / same (the best had the latest's exact settings: brew it again) / adjust = the first change `adviseFromRules` gives, the rest
@@ -306,7 +306,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   (from the person's accent via `palette()`: 3:1 on cards and chroma ≥ 0.1 (`chartBase`) — a muted accent is too low-chroma for marks;
   Copper's (the default) hand-tuned light #a85a22 / dark #cf7f3e), bars ≤ 24px with 4px rounded data ends, solid hairline grid on
   `niceTicks`, a hover/focus tooltip on every mark, and a Table view per card. Card grids are at most two columns with paired cards the same height (Overview: eight half-width cards in pairs — Brews per day + When you brew, Coffee used + Spent on beans, Cost per day + Average rating per day, Brew ratings + Brew ratios; Day/Week/Month sits with the period); an odd Setup card out is `wide`. **Cost of your coffee** (owner's choice 2026-12-16): `pricePerGram` = bag price ÷ size; Overview's *Cost per cup* tile = `costPerCup` (your
-  share of each brew's coffee priced by its bag ÷ your cups; a brew you made for someone else (`share` 0) isn't your cup; taps aren't cups) and the
+  share of each brew's coffee priced by its bag ÷ your cups; a brew you made for someone else (`share` 0) isn't your cup; taps aren't cups; the household's = full doses ÷ brews, guests included) and the
   *Cost of your coffee per day/week/month* card = `costTimeline` (brews' share + Use coffee taps); coffee without a price or size is left out
   and counted, never guessed. Running totals
   (`cumulative`: grams from cups and Use coffee taps, spend from bag prices on their purchase date) are 2px lines with a
@@ -478,7 +478,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
 - **Guests** (owner's choice 2026-12-31): `brews.guests` = how many (no names, at most `MAX_GUESTS`), `guestMl` = what they had together (null = even shares). Set in
   `WhoDrank`, with sign-in off too; only the brewer changes them, a duplicate or re-brew starts with none. They can't rate, and their caffeine is nobody's. Each counts as one
   person in `share`; `usedShare` = your share plus, on your own brews, your guests'. Coffee used, cost over time and what a bag gave use `usedShare` (`gramsOf`, `coffeeBrews`);
-  cost per cup, a serving and caffeine use `share` / `drankShare`. Just for guests = `brewerDrank` 0 with nobody else ticked. `tests/e2e/guests.mjs`.
+  cost per cup, a serving and caffeine use `share` / `drankShare`. Just for guests = `brewerDrank` 0 with nobody else ticked. Grams count "brews", never "cups", since they include guests'. In someone else's log `peopleLine` names its owner, not you. `tests/e2e/guests.mjs`.
 - **For next time** (brew improvement suggestions; `src/shared/suggest.ts` rules, `src/server/advice.ts`,
   `src/web/brew/Advice.tsx`): brews have `tasteTags` (each drinker's own; `brew_drinkers.tasteTags`) and
   `processTags` (the brewer's), JSON tag lists, plus `timeline` (planned vs actual step starts from the timer).
@@ -888,7 +888,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   counts once in the stash); `brews.brewerDrank` 0 = made for the others, not drunk by the brewer (owner's choice 2026-12-16: "Who drank
   this?" lets you untick yourself; then `brewValues` keeps no rating/tasteTags/sliders of the brewer's, someone else must be ticked
   (`NOBODY_DRANK`), the brewer is still `drinkers[0]` with `drank: false`, their `share` is 0 and the others' 1 ÷ those who drank;
-  Dialing in, Taste and averages leave it out as unrated (option 1, not the drinkers' rating); a removed last drinker sets it back to 1); `brewLog(db, uid)`/`decorateBrews` add `mine`, `brewedBy`, `drinkers`, `share`
+  Dialing in, Taste and averages leave it out as unrated (option 1, not the drinkers' rating); a last drinker who is removed, or takes the brew out of their own log, sets it back to 1 unless guests had it); `brewLog(db, uid)`/`decorateBrews` add `mine`, `brewedBy`, `drinkers`, `share`
   (Insights grams = `gramsOf`: dose × share). Bag rating/notes are per person in `bag_notes` (`setBagNotes`;
   `moveBagNotes` moves any left on `inventory_items` to the bag's owner at startup/restore/demo).
   Profile pictures: `users.avatar` (`PUT /api/auth/me/avatar`, raw image checked by its bytes; `AvatarCrop` (drag / pinch /

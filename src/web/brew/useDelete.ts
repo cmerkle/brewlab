@@ -1,6 +1,7 @@
 // Deleting something, for its ⋯ menu and its editor alike: the same question, the same reload. Each gives whether it was deleted.
 import { api, type Brew, type CaffeineDrink, type CoffeeFilter, type CoffeeUse, type Gear, type WaterRecipe } from "../api";
 import { useData } from "../ui";
+import { nameList } from "./BrewLog";
 
 export function useDelete() {
   const { act, reload, recipes, setFilters } = useData();
@@ -15,7 +16,7 @@ export function useDelete() {
       async () => { await api.del(`/api/filters/${f.id}`); setFilters((x) => x.filter((y) => y.id !== f.id)); await reload(["recipes", "brews"]); }, `${f.name} deleted`),
     water: (w: Pick<WaterRecipe, "id" | "name">) => gone(`Delete ${w.name}? Recipes and brews that used it keep its name.`,
       async () => { await api.del(`/api/water/${w.id}`); await reload(["water", "recipes", "brews"]); }, "Water deleted"),
-    brew: (b: Pick<Brew, "id" | "drinkers">) => gone((b.drinkers?.length ?? 0) > 1 ? `Delete this brew? It's also gone from ${b.drinkers!.slice(1).map((d) => d.name).join(" and ")}'s log.` : "Delete this brew?",
+    brew: (b: Pick<Brew, "id" | "drinkers">) => gone((b.drinkers?.length ?? 0) > 1 ? `Delete this brew? It's also gone from ${nameList(b.drinkers!.slice(1).map((d) => d.name))}'s log.` : "Delete this brew?",
       async () => { await api.del(`/api/brews/${b.id}`); await reload(["brews", "bags", "water"]); }, "Brew deleted"),
     /** Whoever lists them reads them again. */
     drink: (d: Pick<CaffeineDrink, "id" | "name">) => gone(`Delete ${d.name}?`, () => api.del(`/api/caffeine-drinks/${d.id}`), "Caffeine deleted"),

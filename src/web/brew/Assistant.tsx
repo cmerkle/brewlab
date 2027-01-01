@@ -393,6 +393,8 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
   const changes = (kind: Kind, d: any, was: any): Record<string, any> => {
     if (kind === "brews") {
       const f = only(d, ["coffee", "inventoryId", "recipeId", "waterId", "brewerId", "grinderId", "doseG", "waterG", "tempC", "grindSetting", "preGround", "grindSize", "grindTimeSec", "rating", "notes", "totalTimeSec", "tasteTags", "processTags", "drink", "milkG", "milkType", "drankMl"]);
+      const noCup = was?.brewerDrank === false; // you didn't drink it (perhaps changed since the reply): nothing of yours to rate
+      if (noCup) for (const k of ["rating", "tasteTags", "drankMl"]) delete f[k];
       switchGrinder(f, d, was);
       if (d.inventoryId != null && d.coffee == null) f.coffee = bagName(d.inventoryId) ?? "";
       if (d.recipeId != null) f.recipeName = recipes.find((r) => r.id === d.recipeId)?.name ?? "";
@@ -406,7 +408,7 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
       if (d.basket) f.basket = d.basket;
       else if (d.brewerId != null && d.brewerId !== was.brewerId && was.basket) { const own = basketOn(gear.find((g) => g.id === d.brewerId)?.baskets, { name: was.basket.name }); f.basket = own ? usedBasket(own) : null; }
       if (d.photo && !was?.photos?.includes(d.photo)) f.photos = [...(was?.photos ?? []), d.photo].slice(0, MAX_BREW_PHOTOS);
-      if (d.scales?.length) f.sliders = { ...(was?.sliders ?? {}), ...Object.fromEntries(d.scales.map((x: any) => [x.id, x.stop])) };
+      if (d.scales?.length && !noCup) f.sliders = { ...(was?.sliders ?? {}), ...Object.fromEntries(d.scales.map((x: any) => [x.id, x.stop])) };
       return { f, ...(d.brewedOn ? { brewedOn: d.brewedOn } : {}) };
     }
     if (kind === "recipes") {

@@ -79,7 +79,7 @@ export function DrillSheet({ d, onClose, onOpen, onDrink }: { d: Drill; onClose:
                 </span>
               ) : null}
             </span>
-            <span className="taste-cup-rating">{b.rating != null ? `${fmtRating(b.rating)}★` : <span className="muted small">not rated</span>}</span>
+            <span className="taste-cup-rating">{b.rating != null ? `${fmtRating(b.rating)}★` : b.share === 0 ? null : <span className="muted small">not rated</span>}</span>
           </button>
         </li>
       ))}

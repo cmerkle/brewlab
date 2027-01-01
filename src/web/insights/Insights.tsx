@@ -231,8 +231,8 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
       bag: brewBag(b, bagMap), rating: b.rating, recipe: b.recipeName, coffee: b.coffee, water: b.waterName ?? null, basket: basketWords(b.basket), filters: filterNames(b.filters) ?? [],
       brewer: b.brewerName, grinder: groundWith(b), brew: b,
     }));
-    const cost = costPerCup(drankInP, bagMap);
-    const costPrev = prev ? costPerCup(inRange(drank, prev), bagMap) : null;
+    const cost = costPerCup(drankInP, bagMap, who === "household");
+    const costPrev = prev ? costPerCup(inRange(drank, prev), bagMap, who === "household") : null;
     return { range, made, madeInP, drank, drankInP, usedInP, taps, k, kPrev, coffeeItems, ratedWithBag, bagMap, cost, costPrev };
   }, [brews, subject, bags, p, scope, uses, day]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -303,7 +303,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
     return () => setDrill({ title: value, testId: "insights-drill", period: periodLabel, cups, noun: "brew", groups: together.length ? groups : undefined });
   };
   const openCoffee = (title: string, value: string, items: CoffeeUse<Brew>[]) => openDrill(title, value, {
-    cups: items.flatMap((x) => x.brew ? [x.brew] : []), uses: items.flatMap((x) => x.use ? [x.use] : []), noun: cupNoun, coffeeGrams: true,
+    cups: items.flatMap((x) => x.brew ? [x.brew] : []), uses: items.flatMap((x) => x.use ? [x.use] : []), noun: "brew", coffeeGrams: true,
   });
 
   const rankRows = (r: { rows: Ranked[] }, word: [string, string]) =>
@@ -555,7 +555,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
       {!viewingLoading && tab === "coffee" && <>
       <div className="insight-section-head">
         <div>
-          <h2 className="insight-section">{fromBrews ? (person ? `Coffee ${person.name} drank` : who === "household" ? "Household coffee" : "Your coffee") : sharedStash ? "Shared stash" : "Your stash"}</h2>
+          <h2 className="insight-section">{fromBrews ? (person ? (scope === "grams" ? `${person.name}’s coffee` : `Coffee ${person.name} drank`) : who === "household" ? "Household coffee" : "Your coffee") : sharedStash ? "Shared stash" : "Your stash"}</h2>
           <div className="muted small" data-testid="coffee-scope-hint">{fromBrews && who === "household"
             ? scope === "grams" ? "Full brew doses and Use coffee taps, grouped by Stash bag." : "One entry per household brew, grouped by Stash bag."
             : SCOPES[scope].hint}{fromBrews && who !== "me" && !sharedStash && " Only bags visible to you are used for coffee attributes."}</div>
@@ -586,12 +586,12 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
           const show = showAllOf(`coffee-${f.field}`, full.rows.length, r.rows.length - 1, full.rows.length > r.rows.length);
           const shown = show?.open ? full : r;
           const shareUnit = byGrams ? "coffee used" : coffeeWord[1];
-          const rowsOf = (x: typeof r) => (byGrams ? gramRows(x, cupWord) : rankRows(x, coffeeWord)).map((row, i) => {
+          const rowsOf = (x: typeof r) => (byGrams ? gramRows(x) : rankRows(x, coffeeWord)).map((row, i) => {
             const group = x.rows[i];
             const coverage = split ? `${pct(group.share)} of ${shareUnit}` : undefined;
             return { ...row, sliceValue: group.foldedValue, coverage,
               open: () => openDrill(f.label, row.label, fromBrews ? {
-                coverage, noun: cupNoun, coffeeGrams: byGrams, cups: group.items.flatMap((x) => x.brew ? [{ ...x.brew, bag: x.bag }] : []),
+                coverage, noun: byGrams ? "brew" : cupNoun, coffeeGrams: byGrams, cups: group.items.flatMap((x) => x.brew ? [{ ...x.brew, bag: x.bag }] : []),
                 uses: group.items.flatMap((x) => x.use ? [x.use] : []),
               } : {
                 coverage, bags: group.items.flatMap((x) => x.bag ? [x.bag] : []),
@@ -603,7 +603,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
           const shareHeading = split ? `Share of ${shareUnit}` : "Share";
           const noBag = fromBrews ? d.coffeeItems.filter((x) => !x.bag && !x.use).length : 0;
           const what = f.label.replace(/s$/, "");
-          const countLabel = fromBrews ? who === "household" ? "Brews" : "Cups" : "Bags";
+          const countLabel = fromBrews ? who === "household" || byGrams ? "Brews" : "Cups" : "Bags";
           return (
             // An odd card out takes the full width, like the Setup tab's, so the grid has no gap.
             <ChartCard key={f.field} wide={COFFEE_FIELDS.length % 2 === 1 && i === COFFEE_FIELDS.length - 1} testId={`chart-coffee-${f.field}`} title={f.label}

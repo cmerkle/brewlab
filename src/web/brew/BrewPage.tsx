@@ -138,7 +138,7 @@ function BrewView({ b }: { b: Brew }) {
               <li key={d.id}>
                 <span>{!d.you ? d.name : me.signin ? `${d.name} (you)` : "You"}</span>
                 {d.drank === false ? <span className="muted small">made it for {list(madeFor)}, didn't drink it</span>
-                  : <span className="nobr">{d.drankMl != null && <span className="muted" data-testid="brew-page-drank">{drank.exact(d.drankMl)} · </span>}{d.rating != null ? `${fmtRating(d.rating)}★` : <span className="muted small">not rated yet</span>}{"tasteTags" in d && d.tasteTags?.length ? <span className="muted small"> · {d.tasteTags.join(", ")}</span> : null}</span>}
+                  : <span className="nobr">{d.drankMl != null && <span className="muted" data-testid="brew-page-drank">{drank.exact(d.drankMl)} · </span>}{d.rating != null ? `${fmtRating(d.rating)}★` : <span className="muted small keep">not rated yet</span>}{"tasteTags" in d && d.tasteTags?.length ? <span className="muted small"> · {d.tasteTags.join(", ")}</span> : null}</span>}
               </li>
             ))}
             {guests && <li data-testid="brew-page-guests"><span>{b.guests === 1 ? "Guest" : `${b.guests} guests`}</span>{b.guestMl != null && <span className="muted nobr">{drank.exact(b.guestMl)}</span>}</li>}
